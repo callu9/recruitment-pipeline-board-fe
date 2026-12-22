@@ -60,7 +60,7 @@ import {
 function canLeaveWorkspaceDraft() {
   return (
     !document.querySelector('[data-draft-error="true"]') ||
-    window.confirm('초안을 보관하지 못했습니다. 작성 내용을 버리고 이동할까요?')
+    window.confirm('작성 중인 내용이 저장되지 않았습니다. 버리고 이동할까요?')
   )
 }
 
@@ -316,17 +316,14 @@ function App() {
     await refetchApplicants({ cancelRefetch: false })
     setRetryingApplicants(false)
   }
-  const tabs: Array<{ id: View; label: string; count: number; unit: string }> = [
+  const tabs: Array<{ id: View; label: string; count?: number; unit?: string }> = [
     { id: 'applicants', label: '지원자', count: applicants.length, unit: '명' },
     { id: 'today', label: '오늘 할 일', count: todayActionable.length, unit: '명' },
     { id: 'calendar', label: '캘린더', count: getCalendarEvents(applicants).length, unit: '건' },
     { id: 'positions', label: '포지션', count: positions.length, unit: '개' },
     {
       id: 'insights',
-      label: '기록 분석',
-      count: applicants.filter((applicant) => applicant.timeline?.some((event) => event.fromStage))
-        .length,
-      unit: '명',
+      label: '리포트',
     },
     {
       id: 'archive',
@@ -340,7 +337,6 @@ function App() {
       <main className={styles.shell}>
         <div className={styles.loadingState} aria-busy="true" role="status">
           <h1>지원자 정보를 불러오는 중입니다.</h1>
-          <p>채용 운영 데이터를 준비하고 있습니다.</p>
         </div>
       </main>
     )
@@ -371,7 +367,7 @@ function App() {
         <div className={styles.headerMeta}>
           <span>{getWorkspaceHeaderLabel(today)}</span>
           <label>
-            로컬 처리자
+            사용자
             <NativeSelect
               value={actor}
               onChange={(event) => setActor(event.target.value as ApplicantOwner)}
@@ -381,10 +377,9 @@ function App() {
               ))}
             </NativeSelect>
           </label>
-          <span className={styles.liveDot}>● 이 브라우저의 로컬 데이터 · 인증/공유 없음</span>
         </div>
       </header>
-      <nav className={styles.mainTabs} aria-label="워크스페이스 메뉴">
+      <nav className={styles.mainTabs} aria-label="주 메뉴">
         {tabs.map((tab) => (
           <button
             type="button"
@@ -396,10 +391,12 @@ function App() {
             }}
           >
             {tab.label}
-            <span>
-              {tab.count}
-              {tab.unit}
-            </span>
+            {tab.count !== undefined && (
+              <span>
+                {tab.count}
+                {tab.unit}
+              </span>
+            )}
           </button>
         ))}
       </nav>
@@ -407,18 +404,17 @@ function App() {
         <div className={styles.workspaceContent}>
           {view !== 'applicants' && (
             <section className={styles.metrics} aria-label="요약 지표">
-              <Metric label="전체 지원자" value={applicants.length} detail="전체 파이프라인" />
-              <Metric label="진행 중" value={activeApplicants.length} detail="종료 단계 제외" />
+              <Metric label="전체 지원자" value={applicants.length} />
+              <Metric label="진행 중" value={activeApplicants.length} />
               <Metric
-                label="오늘 인터뷰"
+                label="오늘 면접"
                 value={todayInterviews.length}
                 detail={fullDateLabel(today)}
               />
-              <Metric label="평가 대기" value={missingEvaluations.length} detail="후속 조치 필요" />
+              <Metric label="평가 대기" value={missingEvaluations.length} />
               <Metric
                 label="최종합격"
                 value={applicants.filter(({ stage }) => stage === 'HIRED').length}
-                detail="입사 전환 대상"
               />
             </section>
           )}

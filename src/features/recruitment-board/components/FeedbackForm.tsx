@@ -83,7 +83,7 @@ export function FeedbackForm({
   if (!editing)
     return (
       <button type="button" disabled={isPending} onClick={() => setEditing(true)}>
-        평가 정정
+        평가 수정
       </button>
     )
   return (
@@ -178,7 +178,7 @@ export function FeedbackForm({
       </label>
       {evaluation.status === 'SUBMITTED' && (
         <label>
-          평가 정정 사유
+          수정 사유
           <Input
             required
             value={correctionReason}
@@ -189,10 +189,8 @@ export function FeedbackForm({
           />
         </label>
       )}
-      {draftError && (
-        <p role="alert">초안 저장 공간이 부족합니다. 창을 닫기 전에 평가를 저장해 주세요.</p>
-      )}
-      <small>초안은 이 탭에 보관되어 상세를 다시 열면 이어서 작성할 수 있습니다.</small>
+      {draftError && <p role="alert">임시 저장에 실패했습니다. 창을 닫기 전에 저장해 주세요.</p>}
+      <small>작성 중인 내용은 자동 저장됩니다.</small>
       {criteriaUnavailable && (
         <p role="alert">
           포지션 평가 기준을 확인하지 못했습니다. 포지션 정보를 다시 불러온 뒤 저장해 주세요.{' '}

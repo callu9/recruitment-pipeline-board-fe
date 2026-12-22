@@ -15,10 +15,11 @@ export { getLocalDateString }
 
 export function getWorkspaceHeaderLabel(today = getLocalDateString()) {
   const [year, month, date] = today.split('-').map(Number)
-  const value = new Date(year, month - 1, date)
-  const weekday = value.toLocaleDateString('en-US', { weekday: 'short' }).toUpperCase()
-  const monthLabel = value.toLocaleDateString('en-US', { month: 'short' }).toUpperCase()
-  return `${weekday} · ${monthLabel} ${String(date).padStart(2, '0')}, ${year}`
+  return new Intl.DateTimeFormat('ko-KR', {
+    month: 'long',
+    day: 'numeric',
+    weekday: 'short',
+  }).format(new Date(year, month - 1, date))
 }
 
 export function getWorkspaceWeekDays(today = getLocalDateString()) {
@@ -312,7 +313,7 @@ export function getCalendarEvents(applicants: Applicant[]): CalendarEvent[] {
         date: applicant.reconnectDate,
         time: '09:00',
         type: 'FOLLOW_UP',
-        label: '인재풀 재접촉',
+        label: '인재풀 재연락',
       })
     for (const task of applicant.archivedAt ? (applicant.followUps ?? []) : []) {
       if (isPendingFollowUp(applicant, task))
@@ -379,7 +380,7 @@ export function getCalendarEvents(applicants: Applicant[]): CalendarEvent[] {
         date: applicant.schedule.date,
         time: applicant.schedule.startTime,
         type: 'INTERVIEW',
-        label: `인터뷰 · ${applicant.schedule.format === 'VIDEO' ? '화상' : '대면'}`,
+        label: `면접 · ${applicant.schedule.format === 'VIDEO' ? '화상' : '대면'}`,
       })
     }
     for (const evaluation of (applicant.evaluations ?? []).filter(
@@ -407,7 +408,7 @@ export function getCalendarEvents(applicants: Applicant[]): CalendarEvent[] {
         date: applicant.dueDate,
         time: '17:00',
         type: 'OFFER',
-        label: '처우안 마감',
+        label: '오퍼 응답 기한',
       })
     }
   }

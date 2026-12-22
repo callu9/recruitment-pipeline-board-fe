@@ -21,7 +21,6 @@ export function PositionsView({
     <section className={styles.view} aria-labelledby="positions-heading">
       <div className={styles.viewHeader}>
         <div>
-          <span className={styles.eyebrow}>HEADCOUNT</span>
           <h2 id="positions-heading">포지션</h2>
           <p>포지션별 채용 목표와 파이프라인 현황입니다.</p>
         </div>

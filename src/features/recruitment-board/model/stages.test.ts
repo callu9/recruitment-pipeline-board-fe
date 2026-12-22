@@ -28,7 +28,7 @@ test('rejects skipped, previous, and terminal-stage moves', () => {
 })
 
 test('derives destination action labels from the ordered stage policy', () => {
-  expect(getForwardActionLabel('DOCUMENT_REVIEW')).toBe('면접 집행')
+  expect(getForwardActionLabel('DOCUMENT_REVIEW')).toBe('면접 진행')
   expect(getForwardActionLabel('INTERVIEW')).toBe('처우 협의')
   expect(getForwardActionLabel('OFFER')).toBe('최종 합격')
 })
@@ -49,7 +49,7 @@ test('updates stage, next action, timeline, and rejection details as one transit
     experienceYears: 3,
     skills: ['React'],
     note: '',
-    nextAction: '인터뷰 준비',
+    nextAction: '면접 준비',
     timeline: [{ id: 'initial', at: '2026-09-01', label: '지원서 접수' }],
   }
 
