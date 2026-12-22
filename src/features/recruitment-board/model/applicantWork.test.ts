@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest'
 import { createSeedApplicants } from '../../../mocks/seedApplicants'
-import { getApplicantWork } from './applicantWork'
+import type { Applicant } from './applicant.types'
+import { getApplicantWork, getPrimaryOperationTitles } from './applicantWork'
 const base = createSeedApplicants(1, '2026-10-07')[0]
 test('routes active evaluation to feedback instead of advancing the stage', () => {
   expect(getApplicantWork(base).target).toBe('evaluation')
@@ -107,4 +108,33 @@ test('G17 R6: an on-hold applicant with a pending assignment is routed to the st
     '2026-10-07',
   )
   expect(work.target).toBe('지원 상태 관리')
+})
+
+test('shows the forms each stage needs up front and always the work target', () => {
+  const titles = (stage: Applicant['stage']) => [
+    ...getPrimaryOperationTitles(
+      { ...base, stage, evaluations: [], followUps: [] },
+      {
+        label: '',
+        reason: '',
+        target: 'progress',
+      },
+    ),
+  ]
+  expect(titles('DOCUMENT_REVIEW')).toEqual(
+    expect.arrayContaining(['담당 업무 편집', '평가 계획·재평가', '과제 관리', '연락 기록']),
+  )
+  expect(titles('INTERVIEW')).toEqual(
+    expect.arrayContaining(['면접 일정 관리', '평가 계획·재평가', '연락 기록']),
+  )
+  expect(titles('OFFER')).toEqual(expect.arrayContaining(['오퍼 관리', '연락 기록', '입사 관리']))
+  expect(titles('HIRED')).toEqual(expect.arrayContaining(['입사 관리', '후속 업무 관리']))
+  expect(titles('REJECTED')).toEqual(expect.arrayContaining(['연락 기록', '보관·복원']))
+  expect(titles('HIRED')).not.toContain('오퍼 관리')
+  expect(
+    getPrimaryOperationTitles(
+      { ...base, stage: 'HIRED' },
+      { label: '', reason: '', target: '오퍼 관리' },
+    ),
+  ).toContain('오퍼 관리')
 })
