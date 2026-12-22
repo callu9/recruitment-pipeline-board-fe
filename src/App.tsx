@@ -113,12 +113,12 @@ function App() {
   const [retryingApplicants, setRetryingApplicants] = useState(false)
   const today = getLocalDateString()
   const tabsRef = useRef<HTMLElement | null>(null)
-  // On a narrow screen the tab row scrolls sideways; keep the current tab in sight.
+  // On a narrow screen the tab row scrolls sideways; keep the current tab in sight, also after the badges widen it.
   useEffect(() => {
     tabsRef.current
       ?.querySelector('[aria-current="page"]')
       ?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
-  }, [view])
+  }, [view, applicantsPending])
   const detailTrigger = useRef<HTMLButtonElement | null>(null)
   const applicantsHeading = useRef<HTMLHeadingElement | null>(null)
   const restoreTrigger = useRef<{ trigger: HTMLButtonElement | null } | null>(null)

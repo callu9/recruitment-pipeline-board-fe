@@ -60,82 +60,86 @@ export function CalendarView({
           </p>
         </div>
         <div className={styles.calendarFilters}>
-          <Button
-            variant="outline"
-            type="button"
-            onClick={() => {
-              const date = new Date(`${calendarStart}T12:00:00`)
-              date.setDate(date.getDate() - 7)
-              setCalendarStart(getLocalDateString(date))
-            }}
-          >
-            이전 주
-          </Button>
-          <Button variant="outline" type="button" onClick={() => setCalendarStart(today)}>
-            오늘
-          </Button>
-          <Button
-            variant="outline"
-            type="button"
-            onClick={() =>
-              setCalendarStart(
-                getLocalDateString(
-                  new Date(
-                    new Date(`${calendarStart}T12:00:00`).setDate(
-                      new Date(`${calendarStart}T12:00:00`).getDate() + 7,
+          <div>
+            <Button
+              variant="outline"
+              type="button"
+              onClick={() => {
+                const date = new Date(`${calendarStart}T12:00:00`)
+                date.setDate(date.getDate() - 7)
+                setCalendarStart(getLocalDateString(date))
+              }}
+            >
+              이전 주
+            </Button>
+            <Button variant="outline" type="button" onClick={() => setCalendarStart(today)}>
+              오늘
+            </Button>
+            <Button
+              variant="outline"
+              type="button"
+              onClick={() =>
+                setCalendarStart(
+                  getLocalDateString(
+                    new Date(
+                      new Date(`${calendarStart}T12:00:00`).setDate(
+                        new Date(`${calendarStart}T12:00:00`).getDate() + 7,
+                      ),
                     ),
                   ),
+                )
+              }
+            >
+              다음 주
+            </Button>
+            <label>
+              표시 시작일
+              <Input
+                className="h-9 max-sm:h-11"
+                type="date"
+                value={calendarStart}
+                onChange={(event) => {
+                  if (event.target.value) setCalendarStart(event.target.value)
+                }}
+              />
+            </label>
+          </div>
+          <div>
+            <NativeSelect
+              aria-label="이벤트 유형 필터"
+              value={type}
+              onChange={(event) => setType(event.target.value as typeof type)}
+            >
+              <NativeSelectOption value="ALL">모든 유형</NativeSelectOption>
+              {(['INTERVIEW', 'EVALUATION', 'OFFER', 'START_DATE', 'FOLLOW_UP'] as const).map(
+                (value) => (
+                  <NativeSelectOption key={value} value={value}>
+                    {typeLabel(value)}
+                  </NativeSelectOption>
                 ),
-              )
-            }
-          >
-            다음 주
-          </Button>
-          <label>
-            표시 시작일
-            <Input
-              className="h-9 max-sm:h-11"
-              type="date"
-              value={calendarStart}
-              onChange={(event) => {
-                if (event.target.value) setCalendarStart(event.target.value)
-              }}
-            />
-          </label>
-          <NativeSelect
-            aria-label="이벤트 유형 필터"
-            value={type}
-            onChange={(event) => setType(event.target.value as typeof type)}
-          >
-            <NativeSelectOption value="ALL">모든 유형</NativeSelectOption>
-            {(['INTERVIEW', 'EVALUATION', 'OFFER', 'START_DATE', 'FOLLOW_UP'] as const).map(
-              (value) => (
-                <NativeSelectOption key={value} value={value}>
-                  {typeLabel(value)}
-                </NativeSelectOption>
-              ),
-            )}
-          </NativeSelect>
-          <NativeSelect
-            aria-label="캘린더 직무 필터"
-            value={role}
-            onChange={(event) => setRole(event.target.value as typeof role)}
-          >
-            <NativeSelectOption value="ALL">모든 직무</NativeSelectOption>
-            {APPLICANT_ROLES.map((value) => (
-              <NativeSelectOption key={value}>{value}</NativeSelectOption>
-            ))}
-          </NativeSelect>
-          <NativeSelect
-            aria-label="캘린더 담당자 필터"
-            value={owner}
-            onChange={(event) => setOwner(event.target.value)}
-          >
-            <NativeSelectOption value="ALL">모든 담당자</NativeSelectOption>
-            {APPLICANT_OWNERS.map((value) => (
-              <NativeSelectOption key={value}>{value}</NativeSelectOption>
-            ))}
-          </NativeSelect>
+              )}
+            </NativeSelect>
+            <NativeSelect
+              aria-label="캘린더 직무 필터"
+              value={role}
+              onChange={(event) => setRole(event.target.value as typeof role)}
+            >
+              <NativeSelectOption value="ALL">모든 직무</NativeSelectOption>
+              {APPLICANT_ROLES.map((value) => (
+                <NativeSelectOption key={value}>{value}</NativeSelectOption>
+              ))}
+            </NativeSelect>
+            <NativeSelect
+              aria-label="캘린더 담당자 필터"
+              value={owner}
+              onChange={(event) => setOwner(event.target.value)}
+            >
+              <NativeSelectOption value="ALL">모든 담당자</NativeSelectOption>
+              {APPLICANT_OWNERS.map((value) => (
+                <NativeSelectOption key={value}>{value}</NativeSelectOption>
+              ))}
+            </NativeSelect>
+          </div>
         </div>
       </div>
       <div className={styles.calendarGrid}>

@@ -6,7 +6,7 @@ import { saveApplicants } from './mocks/mockDb'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { StrictMode } from 'react'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { afterEach, expect, test } from 'vitest'
+import { afterEach, expect, test, vi } from 'vitest'
 import { toast } from 'sonner'
 import { http, HttpResponse } from 'msw'
 import App from './App'
@@ -130,6 +130,41 @@ test('renders the header and tabs before applicants load, with empty tab badges'
   release()
   await waitFor(() => expect(screen.queryByRole('status')).not.toBeInTheDocument())
   expect(nav.getByRole('button', { name: /^캘린더/ })).toHaveTextContent(/\d+건/)
+})
+
+test('scrolls the current tab into view again once the badges appear', async () => {
+  const scrollIntoView = vi.fn()
+  Element.prototype.scrollIntoView = scrollIntoView
+  let release: () => void = () => {}
+  const gate = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  server.use(
+    http.get('*/api/applicants', async () => {
+      await gate
+      return HttpResponse.json(createSeedApplicants(12))
+    }),
+    http.get('*/api/positions', () => HttpResponse.json(SEED_POSITIONS)),
+  )
+  try {
+    render(
+      <QueryClientProvider
+        client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+      >
+        <App />
+      </QueryClientProvider>,
+    )
+    const nav = within(screen.getByRole('navigation', { name: '워크스페이스 메뉴' }))
+    expect(scrollIntoView).toHaveBeenCalledTimes(1)
+    expect(scrollIntoView.mock.contexts[0]).toBe(nav.getByRole('button', { name: '지원자' }))
+    release()
+    await screen.findByRole('table', { name: '지원자 목록' })
+    expect(scrollIntoView).toHaveBeenCalledTimes(2)
+    expect(scrollIntoView.mock.contexts[1]).toBe(nav.getByRole('button', { name: /^지원자/ }))
+  } finally {
+    // @ts-expect-error jsdom has no scrollIntoView; remove the stub
+    delete Element.prototype.scrollIntoView
+  }
 })
 
 test('keeps the header and tabs when applicants fail to load', async () => {
