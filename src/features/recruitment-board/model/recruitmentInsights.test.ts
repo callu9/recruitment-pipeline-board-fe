@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 import { createSeedApplicants } from '../../../mocks/seedApplicants'
-import { getRecruitmentInsights } from './recruitmentInsights'
+import { countReasons, getRecruitmentInsights } from './recruitmentInsights'
 import { applyStageTransition } from './stages'
 import { applyApplicantOperation } from './operations'
 
@@ -173,4 +173,18 @@ test('G18 R8: reports stored actual starts that precede the application instead 
     employment: { plannedStartDate: '2026-10-09', actualStartDate: '2026-10-09', active: true },
   }
   expect(getRecruitmentInsights([base])).toMatchObject({ startDays: [], invalidStarts: 1 })
+})
+test('countReasons groups equal reasons, most frequent first, ties in 가나다 order', () => {
+  expect(
+    countReasons(['타사 합류', '복지', '타사 합류', '가족 사정', '복지', '타사 합류']),
+  ).toEqual([
+    { reason: '타사 합류', count: 3 },
+    { reason: '복지', count: 2 },
+    { reason: '가족 사정', count: 1 },
+  ])
+  expect(countReasons(['나', '가'])).toEqual([
+    { reason: '가', count: 1 },
+    { reason: '나', count: 1 },
+  ])
+  expect(countReasons([])).toEqual([])
 })
