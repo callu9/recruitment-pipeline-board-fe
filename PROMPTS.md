@@ -4767,10 +4767,11 @@ UIXU, 실험 설명, 억지 한글화나 slop이 많은 문장들 등 개선점�
 
 - 처음 받은 `node_modules`에 rolldown 네이티브 바인딩이 없어 test·build가 시작되지 않았다. `node_modules`를 지우고 `npm ci`로 다시 설치했다(성공, `package-lock.json` 변경 없음).
 - `node -v`: v24.18.0. `npm run lint`: 통과. `npm run build`: 통과.
-- `npm run test`: 머신 부하(load average 90~230)로 기본 5초 timeout 테스트가 `src/App.test.tsx`에서 1건 실패했다. `npx vitest run src/App.test.tsx`를 다시 돌리자 3건이 timeout으로 실패했고, `--testTimeout=120000`으로 같은 파일을 돌리자 41개가 모두 통과했다. 설정은 바꾸지 않았다. 부하 없는 조건의 전체 통과는 미검증이며 PR의 GitHub `verify` 결과로 확인한다.
+- `npm run test`: 관찰은 다음과 같다. 실행 중 load average가 90~230이었고, 전체 실행에서 `src/App.test.tsx`의 5초 timeout 테스트 1건이 실패했다(16개 파일 통과). 그 파일만 다시 돌리자 3건이 timeout으로 실패했고, `--testTimeout=120000`으로 같은 파일을 돌리자 41개가 모두 통과했다. 원인은 머신 부하로 추정하지만 확인하지 않았다(추정). 설정은 바꾸지 않았다. 부하 없는 조건의 전체 통과는 미검증이며 PR의 GitHub `verify` 결과로 확인한다.
 - `node --test .agents/skills/prompt-record/prompt-record.test.mjs`: 5개 통과.
 - YAML 확인: PR 실행은 `Verify and deploy to GitHub Pages-refs/pull/N/merge`, `dev` push 실행은 `...-refs/heads/dev` 그룹이라 서로 취소하지 않는다. deploy job만 `pages` 그룹을 쓴다.
 - Node 26에서의 실패 원인(내장 `localStorage`가 jsdom 것을 가림)은 고치지 않았다.
+- 독립 리뷰(1회차, Codex): 리뷰어가 head 2d6898b, Node v24.18.0에서 직접 실행한 결과다(내가 실행한 것이 아니다). `npm run lint` exit 0, `npm run test` exit 0(17개 파일, 341개 테스트, 74.04s), `npm run build` exit 0. 지적은 위 테스트 timeout 원인을 사실처럼 쓴 문구 1건이었고 이 커밋에서 고쳤다.
 - 사용자 수동 검증: 미검증 (사용자가 완료까지 진행을 지시)
 
 ### 연결 커밋
