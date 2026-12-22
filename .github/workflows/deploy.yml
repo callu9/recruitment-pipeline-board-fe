@@ -8,8 +8,9 @@ on:
 permissions:
   contents: read
 
+# 같은 ref의 이전 실행만 취소한다. PR 실행이 dev push 실행을 취소하지 않는다.
 concurrency:
-  group: pages
+  group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -21,7 +22,8 @@ jobs:
       - name: Set up Node
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
         with:
-          node-version: lts/*
+          # shortcut: Node 26에서 내장 localStorage 전역이 jsdom 것을 가려 테스트가 깨져 24로 고정, 테스트 환경을 고친 뒤 .nvmrc를 올린다.
+          node-version-file: .nvmrc
           cache: npm
       - name: Install dependencies
         run: npm ci
@@ -39,6 +41,9 @@ jobs:
   deploy:
     if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
     needs: verify
+    concurrency:
+      group: pages
+      cancel-in-progress: false
     permissions:
       contents: read
       pages: write

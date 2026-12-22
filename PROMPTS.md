@@ -4727,3 +4727,62 @@ Codex에서 넘어온 미완료 작업이다. 다음 지시서를 먼저 읽고 
   ```
 
 - 해시: 최종 동기화 대기
+
+## [ci-node-version] CI Node 버전 고정과 배포 실행 취소 방지
+
+### 기록 출처
+
+- hook 생성 기록이 아니다. 이 세션에는 `PROMPT_LOG_SESSION_ID` hook이 없어 수동으로 기록한다. 가짜 ID나 다른 세션 로그를 쓰지 않고, 에픽 #15에 적힌 사용자 원문을 그대로 옮긴다.
+- 사용자가 완료까지 진행하라고 지시해 AGENTS.md의 사용자 검증 대기·명시적 커밋 요청 게이트는 이 에픽에서 건너뛴다.
+
+### 프롬프트 1 — 사용자 원문
+
+```text
+UIXU, 실험 설명, 억지 한글화나 slop이 많은 문장들 등 개선점이 많아 보인다. 
+머지되지 않은 PR들도 다 머지해서 정리하고, 주니어 프론트엔드 엔지니어의 채용 ATS 내부 서비스 구현 실험을 목표로 프로젝트의 전반적인 개선이 필요해 보임. md 파일들 뒤져서 과제 목표 한번 더 확인하고.
+꼼꼼히 분석해서 개선점 제안 먼저.
+```
+
+### 프롬프트 2 — 사용자 원문 (분석과 개선 제안, 진행 순서를 보고받은 뒤)
+
+```text
+응 쭉쭉 진행해. 완료까지.
+```
+
+### 프롬프트 3 — 작업 지시
+
+작업 지시: https://github.com/callu9/recruitment-pipeline-board-fe/issues/16
+
+- `deploy.yml`의 `node-version: lts/*`가 Node 26으로 풀려 `npm run test`가 실패했다(`localStorage.clear` 오류).
+- 워크플로 전체가 `pages` concurrency 하나를 써서 PR 실행이 `dev` push의 배포 실행을 취소한다.
+- `.nvmrc`(`24`)를 추가하고 `node-version-file`로 읽는다. concurrency는 같은 ref끼리만 취소하고 deploy job만 `pages` 그룹을 쓴다.
+- 테스트·앱 코드, 의존성, `DECISIONS.md`는 바꾸지 않는다.
+
+### AI 출력 요지
+
+- `.nvmrc`에 `24`를 추가했다.
+- `deploy.yml`: setup-node를 `node-version-file: .nvmrc`로 바꾸고 임시 조치와 올릴 조건을 `# shortcut:` 주석 한 줄로 남겼다. 워크플로 concurrency를 `${{ github.workflow }}-${{ github.ref }}`로 바꿔 같은 ref의 이전 실행만 취소하게 했고, deploy job에 `pages` 그룹(`cancel-in-progress: false`)을 따로 두었다. 액션 SHA 고정은 그대로다.
+
+### 리뷰 / 검증
+
+- 처음 받은 `node_modules`에 rolldown 네이티브 바인딩이 없어 test·build가 시작되지 않았다. `node_modules`를 지우고 `npm ci`로 다시 설치했다(성공, `package-lock.json` 변경 없음).
+- `node -v`: v24.18.0. `npm run lint`: 통과. `npm run build`: 통과.
+- `npm run test`: 머신 부하(load average 90~230)로 기본 5초 timeout 테스트가 `src/App.test.tsx`에서 1건 실패했다. `npx vitest run src/App.test.tsx`를 다시 돌리자 3건이 timeout으로 실패했고, `--testTimeout=120000`으로 같은 파일을 돌리자 41개가 모두 통과했다. 설정은 바꾸지 않았다. 부하 없는 조건의 전체 통과는 미검증이며 PR의 GitHub `verify` 결과로 확인한다.
+- `node --test .agents/skills/prompt-record/prompt-record.test.mjs`: 5개 통과.
+- YAML 확인: PR 실행은 `Verify and deploy to GitHub Pages-refs/pull/N/merge`, `dev` push 실행은 `...-refs/heads/dev` 그룹이라 서로 취소하지 않는다. deploy job만 `pages` 그룹을 쓴다.
+- Node 26에서의 실패 원인(내장 `localStorage`가 jsdom 것을 가림)은 고치지 않았다.
+- 사용자 수동 검증: 미검증 (사용자가 완료까지 진행을 지시)
+
+### 연결 커밋
+
+- 예정 메시지:
+
+  ```text
+  fix(ci-node-version): CI Node 버전 고정과 PR의 배포 실행 취소 방지
+
+  - .nvmrc로 Node 24를 고정해 Node 26에서 깨지는 테스트를 피함
+  - 워크플로 concurrency를 ref별로 나눠 PR 실행이 dev 배포를 취소하지 않게 함
+  - deploy job만 pages 그룹을 사용
+  ```
+
+- 해시: 최종 동기화 대기
