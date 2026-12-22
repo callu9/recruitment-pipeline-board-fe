@@ -40,9 +40,12 @@
 .mainTabs {
   display: flex;
   gap: 4px;
+  overflow-x: auto;
   border-bottom: 1px solid #d9e0e8;
 }
 .mainTabs button {
+  flex: none;
+  white-space: nowrap;
   min-height: 46px;
   padding: 0 17px;
   border: 0;
@@ -65,6 +68,9 @@
   color: #748196;
   background: #edf1f5;
   font-size: 12px;
+}
+.mainTabs button:focus-visible {
+  outline-offset: -3px;
 }
 .mainTabs button:hover,
 .mainTabs .activeMainTab {
@@ -493,7 +499,18 @@
 .calendarFilters {
   display: flex;
   flex-wrap: wrap;
+  align-items: flex-end;
   gap: 6px;
+}
+.calendarFilters > div {
+  display: contents;
+}
+.calendarFilters label {
+  display: grid;
+  gap: 2px;
+  color: #748196;
+  font-size: 12px;
+  font-weight: 700;
 }
 .calendarFilters select:not([data-slot]) {
   height: 32px;
@@ -783,9 +800,6 @@ textarea:focus-visible {
   .metric strong {
     font-size: 21px;
   }
-  .mainTabs {
-    overflow-x: auto;
-  }
   .mainTabs button {
     padding: 0 12px;
   }
@@ -887,10 +901,44 @@ textarea:focus-visible {
 .confirmationDialog [data-slot='native-select-wrapper'] {
   width: 100%;
 }
-@media (max-width: 560px) {
-  .calendarFilters [data-slot='native-select-wrapper'] {
+/* One row of seven controls needs about 1120px; below that use two rows, never three. */
+@media (max-width: 1120px) {
+  .calendarFilters {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .calendarFilters > div {
+    display: flex;
+    align-items: flex-end;
+    gap: 6px;
+  }
+  .calendarFilters label {
     flex: 1;
     min-width: 0;
+  }
+  .calendarFilters [data-slot='native-select-wrapper'] {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+}
+/* From 561px the full text fits; on phones the controls share the row instead of scrolling the page. */
+@media (min-width: 561px) and (max-width: 1120px) {
+  .calendarFilters label {
+    min-width: 9.5rem;
+  }
+  .calendarFilters [data-slot='native-select-wrapper'] {
+    min-width: 7rem;
+  }
+}
+/* The heading and the two-row toolbar need about 730px side by side; below that the calendar toolbar gets its own line (other screens keep the 560px rule). */
+@media (max-width: 760px) {
+  .calendarHeader {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .calendarFilters {
+    width: 100%;
   }
 }
 
