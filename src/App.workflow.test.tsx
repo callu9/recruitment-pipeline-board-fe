@@ -65,6 +65,8 @@ const openForm = (name: string) => {
     fireEvent.click(screen.getByRole('tab', { name: '지원 정보' }))
   else if (screen.queryByRole('tab', { name: '업무' }))
     fireEvent.click(screen.getByRole('tab', { name: '업무' }))
+  const toggle = screen.queryByRole('button', { name: '다른 작업' })
+  if (toggle?.getAttribute('aria-expanded') === 'false') fireEvent.click(toggle)
   const summary = screen.getByText(name, { selector: 'summary' })
   summary.parentElement!.setAttribute('open', '')
   return within(summary.parentElement!).getByRole('form', { name })

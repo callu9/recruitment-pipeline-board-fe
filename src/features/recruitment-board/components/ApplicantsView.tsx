@@ -65,16 +65,17 @@ export function StageActionButtons({
   isPending,
   onMove,
   onReject,
-  secondary = false,
+  onOpenDetail,
 }: {
   applicant: Applicant
   isPending: boolean
   onMove: (stage: ApplicantStage, trigger?: HTMLButtonElement) => void
   onReject: (trigger?: HTMLButtonElement) => void
-  secondary?: boolean
+  onOpenDetail?: (trigger?: HTMLButtonElement) => void
 }) {
   const nextStage = getAllowedNextStages(applicant.stage).find((stage) => stage !== 'REJECTED')
   const trigger = useRef<HTMLButtonElement>(null)
+  const keepFocus = useRef(false)
   const [container, setContainer] = useState<HTMLDialogElement | undefined>()
   if (applicant.archivedAt || (applicant.lifecycle && applicant.lifecycle !== 'ACTIVE'))
     return (
@@ -87,7 +88,7 @@ export function StageActionButtons({
       </span>
     )
   if (isTerminalStage(applicant.stage))
-    return <span className="text-sm text-muted-foreground">종료됨</span>
+    return <span className="text-sm text-muted-foreground">종료</span>
   const label = applicantName(applicant)
   return (
     <div
@@ -98,7 +99,7 @@ export function StageActionButtons({
       {nextStage && (
         <Button
           type="button"
-          variant={secondary ? 'ghost' : 'outline'}
+          variant="outline"
           aria-label={`${getForwardActionLabel(applicant.stage)} · ${label}`}
           disabled={isPending}
           onClick={(event) => onMove(nextStage, event.currentTarget)}
@@ -120,7 +121,27 @@ export function StageActionButtons({
             <EllipsisIcon />
           </Button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent container={container} align="end">
+        <DropdownMenuContent
+          container={container}
+          align="end"
+          onCloseAutoFocus={(event) => {
+            // Only an opened detail panel that already took focus keeps it; otherwise focus returns to the trigger.
+            if (keepFocus.current && document.activeElement?.closest('dialog'))
+              event.preventDefault()
+            keepFocus.current = false
+          }}
+        >
+          {onOpenDetail && (
+            <DropdownMenuItem
+              aria-label={`상세 보기 · ${label}`}
+              onSelect={() => {
+                keepFocus.current = true
+                queueMicrotask(() => onOpenDetail(trigger.current ?? undefined))
+              }}
+            >
+              상세 보기
+            </DropdownMenuItem>
+          )}
           <DropdownMenuItem
             variant="destructive"
             aria-label={`불합격 처리 · ${label}`}
@@ -662,27 +683,29 @@ export function ApplicantsView({
                       )}
                     </TableCell>
                     <TableCell>
-                      <div className="grid justify-items-start gap-1">
-                        <Button
-                          type="button"
-                          disabled={pendingIds.has(applicant.id)}
-                          aria-label={`${getApplicantWork(applicant, today).label} · ${applicantName(applicant)}`}
-                          onClick={(event) =>
-                            onSelect(
-                              applicant.id,
-                              event.currentTarget,
-                              getApplicantWork(applicant, today).target,
-                            )
-                          }
-                        >
-                          {getApplicantWork(applicant, today).label}
-                        </Button>
+                      <div className="flex items-center gap-2">
+                        {!isTerminalStage(applicant.stage) && (
+                          <Button
+                            type="button"
+                            disabled={pendingIds.has(applicant.id)}
+                            aria-label={`${getApplicantWork(applicant, today).label} · ${applicantName(applicant)}`}
+                            onClick={(event) =>
+                              onSelect(
+                                applicant.id,
+                                event.currentTarget,
+                                getApplicantWork(applicant, today).target,
+                              )
+                            }
+                          >
+                            {getApplicantWork(applicant, today).label}
+                          </Button>
+                        )}
                         <StageActionButtons
-                          secondary
                           applicant={applicant}
                           isPending={pendingIds.has(applicant.id)}
                           onMove={(stage, trigger) => onMove(applicant, stage, trigger)}
                           onReject={(trigger) => onReject(applicant, trigger)}
+                          onOpenDetail={(trigger) => onSelect(applicant.id, trigger)}
                         />
                       </div>
                     </TableCell>

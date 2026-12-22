@@ -3,7 +3,13 @@ import { Input } from '@/components/ui/input'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { EVALUATION_TYPE_LABELS, EVALUATION_STATUS_LABELS } from '../model/stages'
 import { Button } from '@/components/ui/button'
+import { ChevronDownIcon } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import {
+  getApplicantWork,
+  getOperationPane,
+  getPrimaryOperationTitles,
+} from '../model/applicantWork'
 import { useQueryClient } from '@tanstack/react-query'
 import { applicantsQueryKey } from '../api/useApplicantsQuery'
 import {
@@ -265,7 +271,10 @@ export function OperationForm<T>({
   }
   return (
     <details data-operation-title={title} className={styles.detailSection}>
-      <summary>{title}</summary>
+      <summary className={styles.operationSummary}>
+        {title}
+        <ChevronDownIcon aria-hidden="true" />
+      </summary>
       <form
         ref={ref}
         className={styles.feedbackForm}
@@ -350,14 +359,21 @@ export function ApplicantOperations({
   save,
   positions,
   pane = 'work',
+  today,
 }: {
   pane?: 'work' | 'support'
+  today?: string
   positions: Position[]
   applicant: Applicant
   actor: ApplicantOwner
   pending: boolean
   save: (operation: ApplicantOperation, actor: ApplicantOwner) => Promise<string | null>
 }) {
+  const [othersOpen, setOthersOpen] = useState(false)
+  const primaryTitles = getPrimaryOperationTitles(applicant, getApplicantWork(applicant, today))
+  const primaryItems: ReactNode[] = []
+  const otherItems: ReactNode[] = []
+  const supportItems: ReactNode[] = []
   // scope separates remounts and drafts when the same form edits a different record (e.g. another position's assignment).
   const form = (
     title: string,
@@ -366,35 +382,37 @@ export function ApplicantOperations({
     scope?: string,
     selection?: RecordSelection<ApplicantOperation>,
     stored?: Record<string, string>,
-  ) => (
-    <div
-      key={scope}
-      hidden={
-        ([
-          '포지션 배정 변경',
-          '지원 정보 편집',
-          '지원 상태 관리',
-          '보관·복원',
-          '지원 건 삭제',
-        ].includes(title)
-          ? 'support'
-          : 'work') !== pane
-      }
-    >
-      <OperationForm
-        clearAfterSave={title === '담당 업무 편집' ? ['note'] : undefined}
-        id={scope ? `${applicant.id}:${scope}` : applicant.id}
-        title={title}
-        pending={pending}
-        build={build}
-        save={(operation) => save(operation, actor)}
-        selection={selection}
-        stored={stored}
+  ) => {
+    const inSupport = getOperationPane(applicant, title) === 'support'
+    const item = (
+      <div
+        key={`${title}:${scope ?? ''}`}
+        data-operation-group={inSupport || primaryTitles.has(title) ? undefined : 'other'}
+        hidden={
+          (inSupport ? 'support' : 'work') !== pane ||
+          (!inSupport && !primaryTitles.has(title) && !othersOpen)
+        }
       >
-        {children}
-      </OperationForm>
-    </div>
-  )
+        <OperationForm
+          clearAfterSave={title === '담당 업무 편집' ? ['note'] : undefined}
+          id={scope ? `${applicant.id}:${scope}` : applicant.id}
+          title={title}
+          pending={pending}
+          build={build}
+          save={(operation) => save(operation, actor)}
+          selection={selection}
+          stored={stored}
+        >
+          {children}
+        </OperationForm>
+      </div>
+    )
+    // Same-parent keys let a form move between the groups without remounting its draft.
+    if (inSupport) supportItems.push(item)
+    else if (primaryTitles.has(title)) primaryItems.push(item)
+    else otherItems.push(item)
+    return null
+  }
   const client = useQueryClient()
   // Read from the Query cache so a save's result is visible before this component re-renders.
   const latest = () =>
@@ -474,7 +492,7 @@ export function ApplicantOperations({
     id: assignmentId,
     label: assignmentLabel,
   } = getAssignmentStatus(applicant, positions) ?? {}
-  return (
+  const rest = (
     <>
       {form(
         '포지션 배정 변경',
@@ -1118,6 +1136,29 @@ export function ApplicantOperations({
           {schedule.startTime} · {SCHEDULE_STATUS_LABELS[schedule.status ?? 'PLANNED']}
         </p>
       ))}
+    </>
+  )
+  return (
+    <>
+      {[
+        ...primaryItems,
+        otherItems.length > 0 && pane === 'work' && (
+          <Button
+            key="others-toggle"
+            type="button"
+            variant="ghost"
+            aria-expanded={othersOpen}
+            data-others-toggle
+            onClick={() => setOthersOpen(!othersOpen)}
+          >
+            다른 작업
+            <ChevronDownIcon aria-hidden="true" className={othersOpen ? 'rotate-180' : undefined} />
+          </Button>
+        ),
+        ...otherItems,
+      ]}
+      {supportItems}
+      {rest}
     </>
   )
 }

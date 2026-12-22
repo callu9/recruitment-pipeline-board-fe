@@ -509,6 +509,7 @@ function App() {
           <ApplicantDetail
             onRetryPositions={() => void refetchPositions()}
             initialTarget={detailRequest.target}
+            today={today}
             key={`${selectedApplicant.id}:${detailRequest.sequence}`}
             applications={applicants}
             onRelatedSelect={(id) => selectApplicant(id)}
