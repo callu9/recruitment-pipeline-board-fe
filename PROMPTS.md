@@ -5416,12 +5416,16 @@ UIXU, 실험 설명, 억지 한글화나 slop이 많은 문장들 등 개선점�
 - 사용자 수동 검증: 미검증. 사용자가 이 범위의 미검증을 명시적으로 수락한 것은 아니다. "완료까지 진행" 지시에 따라 조율 세션이 사용자 검증 대기 단계를 건너뛰었고, 수락 여부는 사용자 확인을 기다린다.
 - 브라우저 점검은 하지 않았다(테스트 전용 변경).
 - 독립 리뷰 1회차(리뷰어 Codex의 실행이며 내가 실행한 것이 아니다. head 63bcf70, Node v24.18.0):
-  - `npx vitest run src/App.workflow.test.tsx` 3회, 모두 종료 코드 0, 50개 통과. `hold=false`/`hold=true`: 2602/2461ms, 2031/2154ms, 2467/2558ms.
+  - `npx vitest run src/App.workflow.test.tsx --reporter=verbose` 3회, 모두 종료 코드 0, 50개 통과. `hold=false`/`hold=true`: 2602/2461ms, 2031/2154ms, 2467/2558ms.
   - `npm run lint` 종료 코드 0. `npm run build` 종료 코드 0.
   - `npm run test` 첫 실행은 종료 코드 1, 369개 중 363개 통과. 다른 테스트 여섯 개(`App.test.tsx` 250, 715, 787행, `App.workflow.test.tsx` 79, 97, 152행)가 5000ms 제한에 걸렸다. 이때 리뷰 머신의 1분 부하 평균이 201이었다. 대상 두 건은 통과했다. 같은 head에서 두 번째 `npm run test`는 종료 코드 0, 20파일 369개 통과(52.83초).
+  - 첫 전체 실행이 실패한 뒤 파일별로 다시 돌린 별도 검사(옵션 없음): `npx vitest run src/App.workflow.test.tsx` 종료 코드 0, 50개 통과, 39.28초. `npx vitest run src/App.test.tsx` 종료 코드 0, 51개 통과, 52.33초.
   - 그 여섯 개가 같은 부하에서 dev에서도 시간 초과가 되는지는 확인하지 않았다. 미검증.
   - 지적 2건(이 커밋에서 고쳤다): (1) 위 CI 기록 문장이 PR #29 첫 실행의 5808ms를 빼고 5030ms를 최대로 적었다. (2) PR 본문이 결정 이유를 "PR 본문에만 기록"이라 썼지만 같은 이유가 `PROMPTS.md`와 커밋 메시지에도 있다. (2)는 PR 본문 문구만 바꿨다(커밋 변경 아님).
   - 이 후속 커밋은 `PROMPTS.md`만 바꾼다. 63bcf70 이후 코드 변경이 없어 전체 테스트는 다시 돌리지 않았다.
+- 독립 리뷰 2회차(리뷰어 Codex의 실행이며 내가 실행한 것이 아니다. head 2648f74, Node v24.18.0): 63bcf70 이후 코드 변경이 없어 `npm run lint`, `npm run test`, `npm run build`, 집중 Vitest 3회는 의도적으로 다시 돌리지 않았다.
+  - `node --test .agents/skills/prompt-record/prompt-record.test.mjs` 종료 코드 0, 5개 통과. `git diff --check origin/dev...HEAD` 종료 코드 0, 출력 없음. `git diff --stat 63bcf70..HEAD` 종료 코드 0, `PROMPTS.md` 1개 파일, 8줄 추가·1줄 삭제.
+  - 지적 1건(이 커밋에서 고쳤다): 1회차 집중 검증 3회의 명령에서 `--reporter=verbose`가 빠져 있었다. 위 1회차 항목에 명령을 그대로 적고, 옵션 없이 파일별로 다시 돌린 검사는 별도 줄로 나눴다.
 
 ### 연결 커밋
 
