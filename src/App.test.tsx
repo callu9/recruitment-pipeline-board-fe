@@ -994,3 +994,18 @@ test('opening the detail from the row menu with the keyboard leaves focus inside
   await new Promise((resolve) => setTimeout(resolve, 100))
   expect(dialog).toContainElement(document.activeElement as HTMLElement)
 })
+
+test('choosing 상세 보기 on the row whose panel is open closes it and returns focus to the menu button', async () => {
+  setMockApiTestConfig({ delayMs: 0, failureRate: 0 })
+  renderApp(createSeedApplicants(2))
+  const row = (await screen.findAllByRole('row'))[1]
+  fireEvent.click(within(row).getByRole('button', { name: /지원자 상세 보기:/ }))
+  await screen.findByRole('dialog')
+  const menu = within(row).getByRole('button', { name: /더 보기/ })
+  menu.focus()
+  fireEvent.keyDown(menu, { key: 'Enter' })
+  fireEvent.click(await screen.findByRole('menuitem', { name: /상세 보기/ }))
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+  await new Promise((resolve) => setTimeout(resolve, 100))
+  expect(document.activeElement).toBe(menu)
+})

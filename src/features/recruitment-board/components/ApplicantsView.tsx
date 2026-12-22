@@ -125,8 +125,9 @@ export function StageActionButtons({
           container={container}
           align="end"
           onCloseAutoFocus={(event) => {
-            // The opened detail panel owns focus; the menu must not pull it back to its trigger.
-            if (keepFocus.current) event.preventDefault()
+            // Only an opened detail panel that already took focus keeps it; otherwise focus returns to the trigger.
+            if (keepFocus.current && document.activeElement?.closest('dialog'))
+              event.preventDefault()
             keepFocus.current = false
           }}
         >
