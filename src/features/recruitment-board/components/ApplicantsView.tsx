@@ -66,12 +66,14 @@ export function StageActionButtons({
   onMove,
   onReject,
   onOpenDetail,
+  className = '',
 }: {
   applicant: Applicant
   isPending: boolean
   onMove: (stage: ApplicantStage, trigger?: HTMLButtonElement) => void
   onReject: (trigger?: HTMLButtonElement) => void
   onOpenDetail?: (trigger?: HTMLButtonElement) => void
+  className?: string
 }) {
   const nextStage = getAllowedNextStages(applicant.stage).find((stage) => stage !== 'REJECTED')
   const trigger = useRef<HTMLButtonElement>(null)
@@ -92,7 +94,7 @@ export function StageActionButtons({
   const label = applicantName(applicant)
   return (
     <div
-      className="flex items-center gap-2"
+      className={`flex items-center gap-2 ${className}`}
       aria-label={`${label} 단계 작업`}
       aria-busy={isPending}
     >
@@ -683,10 +685,11 @@ export function ApplicantsView({
                       )}
                     </TableCell>
                     <TableCell>
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-2 max-sm:flex-col max-sm:items-end">
                         {!isTerminalStage(applicant.stage) && (
                           <Button
                             type="button"
+                            className="max-[329px]:h-auto max-[329px]:min-h-9 max-[329px]:max-w-23 max-[329px]:break-keep max-[329px]:whitespace-normal"
                             disabled={pendingIds.has(applicant.id)}
                             aria-label={`${getApplicantWork(applicant, today).label} · ${applicantName(applicant)}`}
                             onClick={(event) =>
@@ -706,6 +709,7 @@ export function ApplicantsView({
                           onMove={(stage, trigger) => onMove(applicant, stage, trigger)}
                           onReject={(trigger) => onReject(applicant, trigger)}
                           onOpenDetail={(trigger) => onSelect(applicant.id, trigger)}
+                          className="max-sm:flex-col max-sm:items-end"
                         />
                       </div>
                     </TableCell>

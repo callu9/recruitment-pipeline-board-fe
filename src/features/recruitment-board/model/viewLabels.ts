@@ -36,6 +36,13 @@ export function stageLabel(stage: ApplicantStage) {
   return STAGES.find(({ code }) => code === stage)?.label ?? stage
 }
 
+// 으로/로: 받침이 없거나 ㄹ 받침이면 '로'.
+export function stageWithDirection(stage: ApplicantStage) {
+  const label = stageLabel(stage)
+  const jong = (label.charCodeAt(label.length - 1) - 0xac00) % 28
+  return `${label}${jong === 0 || jong === 8 ? '로' : '으로'}`
+}
+
 // Interview rounds share a type, so the round tells them apart in the list and the form name.
 export function stageLabelForEvaluation(type: EvaluationType, round?: number) {
   return type === 'INTERVIEW'
