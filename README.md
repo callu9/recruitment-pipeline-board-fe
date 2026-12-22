@@ -23,12 +23,13 @@ npm run build
 
 ### 데모 데이터를 처음 상태로 되돌리기
 
-지원자와 포지션은 브라우저 `localStorage`에 저장된다. 개발자 도구 콘솔에서 아래 키를 지우고 새로고침하면 시드 데이터가 다시 만들어진다(`src/mocks/mockDb.ts`). 코드로 확인했고 이 문서를 쓰면서 브라우저에서 실행하지는 않았다(`미검증`).
+지원자와 포지션은 브라우저 `localStorage`에 저장된다. 개발자 도구 콘솔에서 아래 키를 지우고 새로고침하면 시드 데이터가 다시 만들어진다(`src/mocks/mockDb.ts`). 이 방법은 지원자·포지션 데이터만 되돌린다. 입력 중이던 평가·운영 폼 초안은 그 탭의 `sessionStorage`에 남아 있어 같은 시드 ID의 폼에 다시 채워진다(`FeedbackForm.tsx:31`, `ApplicantOperations.tsx:79`). 초안까지 지우려면 탭을 닫거나 `sessionStorage.clear()`를 실행한다. 코드로 확인했고 브라우저에서 실행하지는 않았다(`미검증`).
 
 ```js
 localStorage.removeItem('recruitment-pipeline-board:applicants:v1')
 localStorage.removeItem('recruitment-pipeline-board:applicants:v1:1000') // 1,000건 모드
 localStorage.removeItem('recruitment-pipeline-board:positions:v1')
+sessionStorage.clear() // 입력 중이던 폼 초안
 ```
 
 ## 화면 구성
@@ -44,7 +45,7 @@ localStorage.removeItem('recruitment-pipeline-board:positions:v1')
 | 리포트 | 단계별 전환율, 단계별 소요 기간, 종료 사유 |
 | 보관·인재풀 | 보관한 지원자와 인재풀 |
 
-지원자 탭은 `표`와 `보드` 두 가지 보기로 볼 수 있다. 기본은 `표`이고, `보드`를 고르면 서류검토·면접·처우협의·최종합격·불합격 다섯 컬럼에 지원자 카드가 나온다. 선택한 보기는 주소(`?layout=board`)에 남는다. 표는 한 번에 20명(20·50·100 중 선택)씩 보이고, 보드는 컬럼마다 50장을 그린 뒤 `더 보기`로 50장씩 늘린다.
+지원자 탭에서는 `표`와 `보드` 중 하나를 고른다. 기본은 `표`이고, `보드`를 고르면 서류검토·면접·처우협의·최종합격·불합격 다섯 컬럼에 지원자 카드가 나온다. 고른 쪽은 주소(`?layout=board`)에 남는다. 표는 한 번에 20명(20·50·100 중 선택)씩 보이고, 보드는 컬럼마다 50장을 그린 뒤 `더 보기`로 50장씩 늘린다.
 
 ## 과제 요구 대응표
 
@@ -55,22 +56,22 @@ localStorage.removeItem('recruitment-pipeline-board:positions:v1')
 | Must 1. 보드·컬럼·카드 (이름, 직무, 지원일, 현재 단계) | 구현 | `features/recruitment-board/components/ApplicantBoard.tsx`, `model/applicantBoard.ts` | `ApplicantBoard.test.tsx` "switches to the board and shows five columns with applicant cards" |
 | Must 2. 단계 이동(명시적 버튼), 새로고침 후 유지 | 구현 | `components/ApplicantsView.tsx`의 `StageActionButtons`, `api/useMoveApplicantStage.ts`, `src/mocks/handlers.ts`, `mockDb.ts` | `handlers.test.ts` "persists a successful PATCH", "keeps two successful PATCH changes after a later GET". 브라우저 새로고침 확인은 `미검증` |
 | Must 3. 낙관적 업데이트, 실패 시 복구와 알림 | 구현 | `api/useMoveApplicantStage.ts`, `model/applicantCache.ts`, `App.tsx`(토스트) | `applicantCache.test.ts`, `App.test.tsx` "keeps optimistic rollback scoped to the failed applicant", `ApplicantBoard.test.tsx` "returns the same card to its column with focus and a failure alert when the move fails" |
-| Must 4. 이름 검색, 직무 필터 | 구현 | `components/ApplicantsView.tsx`, `model/workspaceSelectors.ts`의 `filterWorkspaceApplicants` | `App.test.tsx` "combines owner, no-schedule, and overdue filters and resets them", "resets same-count searches and preserves tab context", `ApplicantBoard.test.tsx` "applies the name search to board cards" |
+| Must 4. 이름 검색, 직무 필터 | 구현 | `components/ApplicantsView.tsx`, `model/workspaceSelectors.ts`의 `filterWorkspaceApplicants` | 이름 검색: `App.test.tsx` "resets same-count searches and preserves tab context", `ApplicantBoard.test.tsx` "applies the name search to board cards". 직무 필터: 조건식은 `workspaceSelectors.ts:227`에 있다. `App.test.tsx`의 "resets the page at the %s change event"는 직무를 바꾸면 페이지가 1로 돌아가는 것만 확인하고, 직무를 골라 걸러진 결과를 확인하는 테스트는 없다(`미검증`) |
 | Must 4. 200건 이상에서 체감 지연 없음 | 일부 | 표 페이지네이션(`model/workspaceSelectors.ts`의 `paginateApplicants`), 보드 컬럼당 50장 | `App.test.tsx` "pages all 240 IDs once without fetching or changing the full cache/storage"는 동작만 확인한다. 체감 지연은 이 저장소의 현재 코드 기준 측정이 없어 `미검증` |
-| Must 5. 상세 보기 | 구현 | `components/ApplicantDetail.tsx` | `App.test.tsx` "opens the context-preserving detail panel and restores trigger focus" |
+| Must 5. 상세 보기 | 구현 | `components/ApplicantDetail.tsx` | 표 행에서 열기: `App.test.tsx` "opens the context-preserving detail panel and restores trigger focus". 보드 카드에서 열기: `ApplicantBoard.test.tsx` "starts on the board when the URL has layout=board and opens the detail panel" |
 | Must 6. 로딩·오류·빈 상태 | 구현 | `App.tsx`(로딩·오류), `components/ApplicantsView.tsx`(빈 상태) | `App.test.tsx` "renders the header and tabs before applicants load, with empty tab badges", "keeps the header and tabs when applicants fail to load", "retries applicants after one initial failure and exposes the active refetch", "preserves the dedicated original-empty state" |
 | Should. 경쟁 상태 처리 | 구현 | `api/useMoveApplicantStage.ts`의 `pendingIdsRef`, `api/applicantPending.ts` | `App.test.tsx` "allows page navigation while pending, blocks the same ID, and rolls back only A after B succeeds on another page" |
 | Should. 1,000건 성능 | 일부 | 1,000건 모드(`.env.performance`), 표 페이지네이션, 보드 컬럼당 50장 | 가상 스크롤은 없다. 현재 코드의 성능 측정은 없다(`미검증`). 아래 "1,000건 모드" 참고 |
 | Should. Undo | 기각 | 없음 | 이유는 `DECISIONS.md`의 "기각한 것" |
 | Should. 테스트 | 구현 | `src/**/*.test.ts(x)` (Vitest + React Testing Library + MSW) | 낙관적 롤백은 위 Must 3 행. `npm run test` 결과는 PR 본문에 있다 |
-| Should. 웹 접근성(키보드만으로 단계 이동·상세 열람) | 일부 | 드래그 대신 버튼 방식, 시맨틱 요소, 포커스 복원 | `App.test.tsx` "opening the detail from the row menu with the keyboard leaves focus inside the panel", `ApplicantBoard.test.tsx` "moves a card optimistically, keeps it after success, and keeps keyboard focus on it". 스크린리더 확인은 `미검증` |
+| Should. 웹 접근성(키보드만으로 단계 이동·상세 열람) | 일부 | 단계 이동 버튼과 행 메뉴(`components/ApplicantsView.tsx`의 `StageActionButtons`), 보드 카드(`components/ApplicantBoard.tsx`), 확인 창(`components/StageConfirmationDialog.tsx`), 상세 패널(`components/ApplicantDetail.tsx`) | 키보드로 상세 열기: `App.test.tsx` "opening the detail from the row menu with the keyboard leaves focus inside the panel". 이동 뒤 포커스 유지: `ApplicantBoard.test.tsx` "moves a card optimistically, keeps it after success, and keeps keyboard focus on it"는 버튼에 포커스를 준 뒤 `fireEvent.click`으로 누르므로 키보드 입력 자체는 확인하지 않는다. 키보드로 단계를 옮기는 테스트는 없고(`미검증`), 이동 버튼이 `button` 요소라는 점만 코드로 확인했다. 스크린리더 확인도 `미검증` |
 
-## mock API
+## 모의 API
 
 - 지연: 요청마다 200~800ms(`src/mocks/mockConfig.ts`의 `MIN_DELAY_MS`, `MAX_DELAY_MS`).
-- 실패율: 기본 0.15(`DEFAULT_FAILURE_RATE`). 실패는 저장하기 전에 정하므로 실패한 요청은 저장소를 바꾸지 않는다.
-- 저장: 성공한 변경은 `localStorage`에 쓴다. 지원자는 `recruitment-pipeline-board:applicants:v1`(1,000건 모드는 `:1000`을 붙인 키), 포지션은 `recruitment-pipeline-board:positions:v1`이다.
-- 단계 이동 규칙(`model/stages.ts`): 서류검토 → 면접·불합격, 면접 → 처우협의·불합격, 처우협의 → 최종합격·불합격. 최종합격과 불합격은 끝난 상태다. 최종합격·불합격으로 옮길 때만 확인 창을 거친다.
+- 실패율: 기본 0.15(`DEFAULT_FAILURE_RATE`). 실패한 단계 변경은 지원자 데이터에 저장되지 않는다(실패를 정한 뒤에야 저장한다, `src/mocks/handlers.ts:160-170`). 다만 포지션 데이터가 아직 없으면 요청을 확인하는 중에 포지션 시드가 먼저 저장될 수 있다(`mockDb.ts:205`).
+- 저장: 성공한 변경은 `localStorage`에 쓴다. 지원자는 `recruitment-pipeline-board:applicants:v1`(1,000건 모드는 `:1000`을 붙인 키), 포지션은 `recruitment-pipeline-board:positions:v1`이다. 포지션 키는 1,000건 모드도 같다.
+- 단계 이동 규칙(`model/stages.ts`): 서류검토 → 면접·불합격, 면접 → 처우협의·불합격, 처우협의 → 최종합격·불합격. 최종합격과 불합격은 끝난 상태다. 보통은 다음 단계 버튼(예: `면접 진행`)이나 행 메뉴의 `불합격 처리`로 옮긴다. 확인 창은 최종합격·불합격으로 옮길 때, 미작성 평가 같은 경고가 있을 때, 단계를 정정할 때 열린다(`src/App.tsx:245-267`, `App.workflow.test.tsx` "requires rationale for missing evaluation and persists the confirmed transition").
 - 실패를 강제로 재현하려면 `.env.local`(저장소에 올라가지 않는다)에 `VITE_MOCK_FAILURE_RATE`를 적고 개발 서버를 다시 시작한다. `0`은 항상 성공, `1`은 항상 실패다. 0~1 밖의 값은 범위로 잘리고 숫자가 아니면 기본값 0.15를 쓴다(`resolveFailureRate`).
 - 시드 데이터는 처음 만들 때의 오늘 날짜를 기준으로 계산한다(`src/mocks/seedApplicants.ts`). 지원일은 오늘로부터 7~56일 전, 면접은 오늘 또는 1~7일 뒤, 평가 기한은 2일 전 또는 1~12일 뒤, 포지션 마감은 대부분 10~45일 뒤이고 한 곳은 10일 전이다. 한 번 저장된 뒤에는 날짜가 바뀌지 않는다. 기본 시드는 지원자 30명(`DEFAULT_APPLICANT_SEED_SIZE`)이다.
 
@@ -84,7 +85,7 @@ npm run build -- --mode performance     # 빌드
 npm run preview                         # 빌드 결과 확인
 ```
 
-`vite --mode performance`가 `.env.performance`의 `VITE_APPLICANT_SEED_SIZE=1000`을 읽는다. 이 모드는 기본 모드와 저장 키가 달라서 두 데이터가 섞이지 않는다.
+`vite --mode performance`가 `.env.performance`의 `VITE_APPLICANT_SEED_SIZE=1000`을 읽는다. 지원자 저장 키만 기본 모드와 다르다. 포지션은 두 모드가 같은 키를 쓰므로, 한 모드에서 만든 포지션이 다른 모드에도 보인다(`src/mocks/mockDb.ts:32`, `:196`, `:267`).
 
 - 확인할 수 있는 것: 지원자 1,000명에서 표 페이지네이션(20·50·100명), 보드의 컬럼당 50장 제한과 `더 보기`, 필터·정렬 반응.
 - 확인한 것: 모드 설정을 읽는 테스트(`mockConfig.test.ts` "uses VITE_APPLICANT_SEED_SIZE after reloading the module")가 있다. `npm run build -- --mode performance`는 exit 0으로 끝났다.
@@ -95,7 +96,7 @@ npm run preview                         # 빌드 결과 확인
 
 - React 19, TypeScript, Vite 8
 - 서버 상태: TanStack Query 5
-- mock API: MSW 2, `localStorage`
+- 모의 API: MSW 2, `localStorage`
 - 화면: Tailwind CSS 4, shadcn 기반 컴포넌트(Radix), CSS Modules(`src/App.module.css`), 토스트는 Sonner
 - 테스트: Vitest 4, React Testing Library, jsdom
 
@@ -115,9 +116,9 @@ npm run preview                         # 빌드 결과 확인
 
 1. 지원자 목록은 TanStack Query cache 하나에서만 관리한다.
 2. 낙관적 단계 이동에서 실패한 지원자 한 명만 되돌리고, 같은 지원자의 겹치는 요청은 막는다.
-3. MSW와 `localStorage`로 지연·실패가 있는 mock API를 만든다.
-4. 드래그 대신 단계 선택과 버튼을 쓰고, 결과는 지원자별 진행 표시와 토스트로 알린다.
-5. 과제 범위를 운영 workspace로 넓히되, 과제의 컬럼 보드는 보기 전환으로 둔다.
+3. MSW와 `localStorage`로 지연·실패가 있는 모의 API를 만든다.
+4. 드래그 대신 단계 이동 버튼을 쓰고, 결과는 지원자별 진행 표시와 토스트로 알린다.
+5. 과제 범위를 채용 운영 화면으로 넓히되, 과제의 컬럼 보드는 보기 전환으로 둔다.
 
 기각한 것(Undo)과 끝내지 못한 것(1,000건 성능)도 `DECISIONS.md`에 있다.
 
@@ -137,5 +138,5 @@ npm run preview                         # 빌드 결과 확인
 - 스크린리더와 실기기 모바일: 확인하지 않았다(`[recruitment-workspace-ux]`, `[workspace-ui-audit]`, `[workspace-workflow]`, `[workspace-shell]`).
 - 1,000건 성능: 현재 코드에서 측정하지 않았다(`[recruitment-workspace-ux]`, `[board-view]`, `[seed-relative-dates]`).
 - 폭 320px 캘린더 화면: 날짜 입력과 담당자 필터의 글자가 일부 잘린다(`[workspace-shell]`).
-- 예전 저장 데이터: 시드 템플릿 이전에 저장된 지원자는 타임라인과 메모를 제외한 나머지 필드를 시드 템플릿 값으로 채운다(`[seed-relative-dates]`).
+- 예전 저장 데이터: 이전에 저장된 지원자는 자기 값을 그대로 유지한다. 담당자, 포지션, 다음 행동, 기한, 일정, 평가 중 저장 데이터에 없는 값만 시드 템플릿에서 채운다(`src/mocks/mockDb.ts:102`, `[seed-relative-dates]`).
 - 테스트 시간 초과: CI의 `verify` 작업이 한 번 `src/App.workflow.test.tsx`의 5초 시간 초과로 실패했다(실행 50976880116, `dev` 푸시 `d5b5980`). 이어진 `dev` 푸시 실행 50977490578(`73c8ff9`)은 통과했다. 원인은 확인하지 못했다. 이 항목은 `PROMPTS.md`의 `[submission-review]`에 기록했다.

@@ -5411,7 +5411,7 @@ UIXU, 실험 설명, 억지 한글화나 slop이 많은 문장들 등 개선점�
 ### AI 출력 요지
 
 - `README.md`를 열 개 절로 다시 썼다. 각 사실은 쓰기 전에 코드에서 확인했다(시드 크기 `mockConfig.ts:4`, 지연·실패율 `mockConfig.ts:1-3`, 탭 목록 `App.tsx:320-335`, scripts `package.json`, Node 버전 `.nvmrc`, 배포 base `vite.config.ts`).
-- `docs/decision-log.md`를 새로 만들어 기존 `DECISIONS.md`를 그대로 옮기고 첫머리에 두 줄만 덧붙였다. 새 `DECISIONS.md`는 결정 5개, 기각한 것(Undo), 끝내지 못한 것(1,000건 성능)으로 줄였다.
+- `docs/decision-log.md`를 새로 만들어 기존 `DECISIONS.md`를 그대로 옮기고 첫머리에 안내 두 줄을 덧붙였다. 1차 리뷰 뒤에 깨진 상대 링크의 대체 링크 한 줄을 더했다. 새 `DECISIONS.md`는 결정 5개, 기각한 것(Undo), 끝내지 못한 것(1,000건 성능)으로 줄였다.
 - `PROMPTS.md`의 해시 대기 항목 38건 중 36건에 해시를 쓰고(후속 커밋이 있는 섹션은 `후속 커밋:` 줄 추가) 2건은 그대로 두었다. 사용자 수동 검증 줄 3곳(`[ci-node-version]`, `[code-format]`, `[view-split]`)을 지정 문구로 바꿨다.
 - `docs/PRD.md`, `docs/TECH_SPEC.md` 첫머리에 `과제 원문과의 차이` 절을 넣었다. 본문은 고치지 않았다.
 
@@ -5433,6 +5433,11 @@ UIXU, 실험 설명, 억지 한글화나 slop이 많은 문장들 등 개선점�
   - `git diff --check`: 이 섹션을 쓰기 전에는 exit 0. 섹션을 추가한 뒤에는 프롬프트 1 원문 끝 공백 때문에 exit 2(`PROMPTS.md` trailing whitespace)였고, 그 공백을 빼고 다시 실행해 exit 0이었다. 섹션 추가 뒤에 `node --test .agents/skills/prompt-record/prompt-record.test.mjs`도 다시 실행해 5개 통과(exit 0)했다.
   - `git diff --stat -- src package.json package-lock.json .github`: 변경 없음.
   - `curl -s -o /dev/null -w "%{http_code}" -I https://callu9.github.io/recruitment-pipeline-board-fe/`: 200.
+- 독립 리뷰 1회차(리뷰어 Codex의 실행이며 내가 실행한 것이 아니다. head 6edbc60, Node v24.18.0):
+  - `npm run lint` exit 0. `npm run test` exit 1: 369개 중 354개 통과, 3개 파일에서 15개 실패(5초 시간 초과 14개, 버튼 탐색 실패 1개), 141.40s. 리뷰 머신의 1분 부하 평균은 196이었고 원인은 확정하지 못했다. 실패한 세 파일을 각각 단독으로 다시 실행하자 모두 exit 0이었다(7/7, 50/50, 51/51). `npm run build` exit 0. `npm run build -- --mode performance` exit 0. 프롬프트 계약 테스트 5/5. 변경된 해시 36개가 모두 섹션과 일치했다.
+  - 지적 12건과 처리: (1) 확인 창이 최종합격·불합격에서만 열린다는 문장과 "단계를 고르고 버튼을 누른다"는 설명이 틀렸다. 경고가 있거나 단계 정정일 때도 열리고, 보통 이동은 다음 단계 버튼이나 `불합격 처리` 메뉴다. 고쳤다. (2) 1,000건 모드도 포지션 저장 키는 기본 모드와 공유한다. 고쳤다. (3) 예전 저장 데이터는 자기 값을 유지하고 없는 필드 여섯 개만 시드로 채운다. 고쳤다. (4) 직무 필터 행에 인용한 테스트가 직무 결과를 확인하지 않았다. 직무 결과 검증을 `미검증`으로 바꾸고 코드 위치를 적었다(테스트는 추가하지 않았다). (5) "실패한 요청은 저장소를 바꾸지 않는다"에는 포지션 시드 저장이라는 예외가 있다. 보장 범위를 "실패한 단계 변경은 지원자 데이터에 저장되지 않는다"로 좁혔다. (6) 초기화 안내가 `sessionStorage`의 폼 초안을 남긴다. 범위를 적고 `sessionStorage.clear()`를 추가했다. (7) 실패 토스트는 같은 지원자의 재시도가 성공하면 교체된다. 고쳤다. (8) 상세 보기 행에 보드 카드 테스트를 더하고, 접근성 행에 구현 파일과 "키보드 입력 자체는 확인하지 않음"을 적었다. (9) `docs/TECH_SPEC.md`에 잘못 옮긴 예시를 실제 본문의 차이(9장 `filterApplicants`, 10장 컬럼 보드 기준)로 바꿨다. (10) `docs/decision-log.md`의 깨진 상대 링크는 원문을 두고 첫머리에 대체 링크 한 줄을 더했다. (11) 영어 소제목 `mock API`를 `모의 API`로, "운영 workspace"를 "채용 운영 화면"으로, "두 가지 보기로 볼 수 있다"를 "중 하나를 고른다"로 바꿨다. 1~11번은 이 후속 커밋에서 고쳤다. (12) PR 본문의 "마지막 두 줄" 표현은 PR 본문에서만 고쳤다(커밋 변경 아님).
+- 후속 커밋의 실행 결과(Node v24.18.0, 이 섹션을 고치기 직전, 모두 내가 실행): `npm run lint` exit 0. `npm run test` exit 0, 20파일 369개 통과(64.14s), 시간 초과 없음. `npm run build` exit 0. `npm run build -- --mode performance` exit 0. `git diff --check` exit 0. `git diff --stat origin/dev -- src package.json package-lock.json .github` 변경 없음. 이 기록을 쓴 뒤 프롬프트 계약 테스트와 `git diff --check`를 다시 실행한다(결과는 PR 본문에 적는다).
+- 확인하지 않은 것(`미검증`): 브라우저에서 README의 실행
 - 확인하지 않은 것(`미검증`): 브라우저에서 README의 실행·초기화·강제 실패 절차를 따라 해 보는 것, 1,000건 모드의 실제 화면과 성능, 스크린리더, 실기기 모바일.
 - 사용자 수동 검증: 미검증 (사용자가 완료까지 진행을 지시)
 - 사용자 수동 검증: 미검증. 사용자가 이 범위의 미검증을 명시적으로 수락한 것은 아니다. "완료까지 진행" 지시에 따라 조율 세션이 사용자 검증 대기 단계를 건너뛰었고, 수락 여부는 사용자 확인을 기다린다.
@@ -5448,6 +5453,18 @@ UIXU, 실험 설명, 억지 한글화나 slop이 많은 문장들 등 개선점�
   - 결정 기록 원문을 docs/decision-log.md로 옮기고 DECISIONS.md를 핵심 결정 5개로 정리
   - PROMPTS.md의 대기 해시 36건을 실제 커밋에 연결하고 수동 검증 문구 3곳을 수정
   - PRD와 TECH_SPEC 첫머리에 과제 원문과의 차이를 추가
+  ```
+
+- 해시: 최종 동기화 대기
+- 예정 메시지(후속):
+
+  ```text
+  docs(submission-review): 1차 리뷰 지적 반영, 확인 창·저장 범위·초기화 설명 정정
+
+  - 확인 창이 열리는 경우와 단계 이동 방식, 실패 토스트 교체를 코드에 맞게 수정
+  - 1,000건 모드의 포지션 키 공유, 초기화 범위, 예전 저장 데이터 설명을 정정
+  - 직무 필터 검증을 미검증으로 바로잡고 접근성 행에 구현 위치와 한계를 추가
+  - 깨진 링크 대체, TECH_SPEC 차이 설명, 영어 소제목과 용어 정리
   ```
 
 - 해시: 최종 동기화 대기
