@@ -1,4 +1,6 @@
 import { getApplicantWork, type ApplicantWorkTarget } from '../model/applicantWork'
+import { ApplicantBoard } from './ApplicantBoard'
+import type { ApplicantLayout } from '../model/useWorkspaceNavigation'
 import { formatWorkspaceDueDate } from '../model/workspaceSelectors'
 import { useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import { EllipsisIcon, XIcon } from 'lucide-react'
@@ -137,6 +139,9 @@ export function ApplicantsView({
   emptyContext = 'applicants',
   applicants,
   pagination,
+  layout,
+  onLayoutChange,
+  boardApplicants,
   pageSize,
   sort,
   onSortChange,
@@ -160,6 +165,9 @@ export function ApplicantsView({
   emptyContext?: 'applicants' | 'archive'
   applicants: Applicant[]
   pagination: ReturnType<typeof paginateApplicants>
+  layout: ApplicantLayout
+  onLayoutChange: (layout: ApplicantLayout) => void
+  boardApplicants: Applicant[]
   pageSize: ApplicantPageSize
   sort: ApplicantSort
   onSortChange: (sort: ApplicantSort) => void
@@ -179,6 +187,8 @@ export function ApplicantsView({
   refetchPositions: () => Promise<unknown>
   today: string
 }) {
+  const isBoard = layout === 'board' && emptyContext === 'applicants'
+  const total = isBoard ? boardApplicants.length : pagination.total
   const baseFiltered = filterWorkspaceApplicants(applicants, { ...filters, stage: 'ALL' }, today)
   const counts = getStageCounts(baseFiltered)
   const focusedRowControl = useRef<HTMLElement | null>(null)
@@ -215,7 +225,7 @@ export function ApplicantsView({
       reset: 'ALL',
     },
   ] as const
-  const activeFilters = active.filter(({ value }) => value)
+  const activeFilters = active.filter(({ key, value }) => value && !(isBoard && key === 'stage'))
   const update = (key: keyof WorkspaceFilters, value: string | boolean) =>
     setFilters({ ...filters, [key]: value })
 
@@ -225,8 +235,22 @@ export function ApplicantsView({
       !focusedRowControl.current.isConnected &&
       document.activeElement === document.body &&
       !hasOpenDialog
-    )
-      headingRef.current?.focus({ preventScroll: true })
+    ) {
+      // A moved board card remounts in its new column, so follow it by applicant id.
+      const id = focusedRowControl.current
+        .closest('[data-applicant-id]')
+        ?.getAttribute('data-applicant-id')
+      const card = id
+        ? [...document.querySelectorAll<HTMLElement>('[data-applicant-id]')].find(
+            (item) => item.dataset.applicantId === id,
+          )
+        : undefined
+      ;(card?.querySelector<HTMLElement>('[data-applicant-trigger]') ?? headingRef.current)?.focus({
+        preventScroll: true,
+      })
+      // On a narrow screen the new column can be outside the board's visible part.
+      card?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
+    }
   })
 
   function navigate(page: number) {
@@ -333,6 +357,26 @@ export function ApplicantsView({
               추가 필터{extraCount > 0 ? ` · ${extraCount}` : ''}
             </Button>
           </CollapsibleTrigger>
+          {emptyContext === 'applicants' && (
+            <div className="flex gap-1" role="group" aria-label="보기 방식">
+              {(
+                [
+                  ['table', '표'],
+                  ['board', '보드'],
+                ] as const
+              ).map(([value, label]) => (
+                <Button
+                  key={value}
+                  type="button"
+                  variant={layout === value ? 'secondary' : 'outline'}
+                  aria-pressed={layout === value}
+                  onClick={() => onLayoutChange(value)}
+                >
+                  {label}
+                </Button>
+              ))}
+            </div>
+          )}
           <Button
             type="button"
             variant="ghost"
@@ -408,31 +452,35 @@ export function ApplicantsView({
           ))}
         </div>
       )}
-      <nav className="mt-4 mb-4 flex gap-1 overflow-x-auto" aria-label="단계별 지원자 필터">
-        <Button
-          type="button"
-          variant={filters.stage === 'ALL' ? 'secondary' : 'ghost'}
-          aria-pressed={filters.stage === 'ALL'}
-          onClick={() => update('stage', 'ALL')}
-        >
-          전체 <span>{baseFiltered.length}</span>
-        </Button>
-        {STAGES.map((stage) => (
+      {!isBoard && (
+        <nav className="mt-4 mb-4 flex gap-1 overflow-x-auto" aria-label="단계별 지원자 필터">
           <Button
             type="button"
-            key={stage.code}
-            variant={filters.stage === stage.code ? 'secondary' : 'ghost'}
-            aria-pressed={filters.stage === stage.code}
-            onClick={() => update('stage', stage.code)}
+            variant={filters.stage === 'ALL' ? 'secondary' : 'ghost'}
+            aria-pressed={filters.stage === 'ALL'}
+            onClick={() => update('stage', 'ALL')}
           >
-            {stage.label} <span>{counts[stage.code]}</span>
+            전체 <span>{baseFiltered.length}</span>
           </Button>
-        ))}
-      </nav>
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+          {STAGES.map((stage) => (
+            <Button
+              type="button"
+              key={stage.code}
+              variant={filters.stage === stage.code ? 'secondary' : 'ghost'}
+              aria-pressed={filters.stage === stage.code}
+              onClick={() => update('stage', stage.code)}
+            >
+              {stage.label} <span>{counts[stage.code]}</span>
+            </Button>
+          ))}
+        </nav>
+      )}
+      <div
+        className={`mb-3 flex flex-wrap items-center justify-between gap-3 ${isBoard ? 'mt-4' : ''}`}
+      >
         <p className="text-sm text-muted-foreground" role="status" aria-label="지원자 페이지 상태">
-          총 {pagination.total}명
-          {pagination.total > 0 && (
+          총 {total}명
+          {!isBoard && pagination.total > 0 && (
             <>
               {' '}
               · {pagination.from}–{pagination.to}명
@@ -443,7 +491,7 @@ export function ApplicantsView({
             </>
           )}
         </p>
-        {pagination.total > 0 && (
+        {!isBoard && pagination.total > 0 && (
           <label className="flex items-center gap-2 text-sm">
             <span className="sr-only">페이지당 표시</span>
             <NativeSelect
@@ -462,7 +510,7 @@ export function ApplicantsView({
           </label>
         )}
       </div>
-      {pagination.total === 0 ? (
+      {total === 0 ? (
         <div className="grid min-h-64 content-center justify-items-center gap-3 rounded-lg border bg-background p-6 text-center">
           <h3>
             {applicants.length === 0
@@ -483,6 +531,27 @@ export function ApplicantsView({
               필터 초기화
             </Button>
           )}
+        </div>
+      ) : isBoard ? (
+        <div
+          onFocusCapture={(event) => {
+            focusedRowControl.current = event.target as HTMLElement
+          }}
+        >
+          <ApplicantBoard
+            applicants={boardApplicants}
+            selectedId={selectedId}
+            pendingIds={pendingIds}
+            onSelect={onSelect}
+            renderActions={(applicant) => (
+              <StageActionButtons
+                applicant={applicant}
+                isPending={pendingIds.has(applicant.id)}
+                onMove={(stage, trigger) => onMove(applicant, stage, trigger)}
+                onReject={(trigger) => onReject(applicant, trigger)}
+              />
+            )}
+          />
         </div>
       ) : (
         <>
