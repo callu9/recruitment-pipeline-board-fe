@@ -914,11 +914,11 @@ textarea:focus-visible {
   }
   .calendarFilters label {
     flex: 1;
-    min-width: 0;
+    min-width: 9.5rem;
   }
   .calendarFilters [data-slot='native-select-wrapper'] {
     flex: 1 1 0;
-    min-width: 0;
+    min-width: 7rem;
   }
 }
 
