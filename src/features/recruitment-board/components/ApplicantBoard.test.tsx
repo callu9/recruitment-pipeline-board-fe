@@ -96,33 +96,85 @@ test('starts on the board when the URL has layout=board and opens the detail pan
   expect(screen.getByRole('dialog', { name: new RegExp(first.name) })).toBeInTheDocument()
 })
 
-test('moves a card to the next column and updates the counts', async () => {
-  const [first] = renderBoard(2, '/?layout=board')
-  fireEvent.click(
-    await screen.findByRole('button', { name: `면접 집행 · ${first.name} · ${first.id}` }),
-  )
-  await screen.findByText(/님을 .+으로 이동했습니다\./)
-  expect(column('서류검토 1명')).toBeInTheDocument()
-  expect(
-    within(column('면접 1명')).getByRole('button', {
-      name: new RegExp(`상세 보기: ${first.name}`),
+const holdMove = (respond: (applicantId: string) => Response) => {
+  let release!: () => void
+  const held = new Promise<void>((resolve) => (release = resolve))
+  server.use(
+    http.patch('*/api/applicants/:applicantId/stage', async ({ params }) => {
+      await held
+      return respond(String(params.applicantId))
     }),
-  ).toBeInTheDocument()
+  )
+  return release
+}
+const moveButton = (applicant: { name: string; id: string }) =>
+  screen.findByRole('button', { name: `면접 집행 · ${applicant.name} · ${applicant.id}` })
+
+test('moves a card optimistically, keeps it after success, and keeps keyboard focus on it', async () => {
+  const [first] = renderBoard(2, '/?layout=board')
+  const release = holdMove(() => HttpResponse.json({ ...first, stage: 'INTERVIEW' }))
+  const action = await moveButton(first)
+  action.focus()
+  fireEvent.click(action)
+
+  const moved = within(await screen.findByRole('region', { name: '면접 1명' }))
+    .getByRole('button', { name: new RegExp(`상세 보기: ${first.name}`) })
+    .closest('li')!
+  expect(column('서류검토 1명')).toBeInTheDocument()
+  expect(moved).toHaveAttribute('aria-busy', 'true')
+  expect(within(moved).getByText('저장 중').closest('button')).toBeDisabled()
+
+  release()
+  await screen.findByText(/님을 .+으로 이동했습니다\./)
+  expect(column('면접 1명')).toBeInTheDocument()
+  expect(column('서류검토 1명')).toBeInTheDocument()
+  const settled = within(column('면접 1명'))
+    .getByRole('button', { name: new RegExp(`상세 보기: ${first.name}`) })
+    .closest('li')!
+  expect(settled).toHaveAttribute('aria-busy', 'false')
+  expect(settled.contains(document.activeElement)).toBe(true)
 })
 
-test('returns the card to its column and shows the failure alert when the move fails', async () => {
+test('returns the same card to its column with focus and a failure alert when the move fails', async () => {
   const [first] = renderBoard(2, '/?layout=board')
-  server.use(
-    http.patch('*/api/applicants/:applicantId/stage', () =>
-      HttpResponse.json({ message: 'fail' }, { status: 503 }),
-    ),
+  const release = holdMove(() => HttpResponse.json({ message: 'fail' }, { status: 503 }))
+  const action = await moveButton(first)
+  action.focus()
+  fireEvent.click(action)
+
+  const pending = within(await screen.findByRole('region', { name: '면접 1명' })).getByRole(
+    'button',
+    { name: new RegExp(`상세 보기: ${first.name}`) },
   )
-  fireEvent.click(
-    await screen.findByRole('button', { name: `면접 집행 · ${first.name} · ${first.id}` }),
-  )
+  expect(pending.closest('li')).toHaveAttribute('aria-busy', 'true')
+  expect(column('서류검토 1명')).toBeInTheDocument()
+
+  release()
   expect(await screen.findByText(/이전 상태로 복원했습니다/)).toBeInTheDocument()
   await waitFor(() => expect(column('서류검토 2명')).toBeInTheDocument())
   expect(column('면접 0명')).toBeInTheDocument()
+  const back = within(column('서류검토 2명'))
+    .getByRole('button', { name: new RegExp(`상세 보기: ${first.name}`) })
+    .closest('li')!
+  expect(back).toHaveAttribute('aria-busy', 'false')
+  expect(back.contains(document.activeElement)).toBe(true)
+})
+
+test('keeps the board layout when browser back closes the detail panel', async () => {
+  const [first] = renderBoard(2, '/?layout=board')
+  fireEvent.click(
+    await screen.findByRole('button', { name: new RegExp(`지원자 상세 보기: ${first.name}`) }),
+  )
+  expect(new URLSearchParams(window.location.search).get('applicant')).toBe(first.id)
+  const popped = new Promise((resolve) =>
+    window.addEventListener('popstate', resolve, { once: true }),
+  )
+  window.history.back()
+  await popped
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+  expect(window.location.search).toBe('?layout=board')
+  expect(column('서류검토 2명')).toBeInTheDocument()
+  expect(screen.queryByRole('table')).not.toBeInTheDocument()
 })
 
 test('applies the name search to board cards', async () => {

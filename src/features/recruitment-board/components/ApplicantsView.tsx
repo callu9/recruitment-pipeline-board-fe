@@ -235,8 +235,20 @@ export function ApplicantsView({
       !focusedRowControl.current.isConnected &&
       document.activeElement === document.body &&
       !hasOpenDialog
-    )
-      headingRef.current?.focus({ preventScroll: true })
+    ) {
+      // A moved board card remounts in its new column, so follow it by applicant id.
+      const id = focusedRowControl.current
+        .closest('[data-applicant-id]')
+        ?.getAttribute('data-applicant-id')
+      const card = id
+        ? [...document.querySelectorAll<HTMLElement>('[data-applicant-id]')].find(
+            (item) => item.dataset.applicantId === id,
+          )
+        : undefined
+      ;(card?.querySelector<HTMLElement>('[data-applicant-trigger]') ?? headingRef.current)?.focus({
+        preventScroll: true,
+      })
+    }
   })
 
   function navigate(page: number) {
@@ -519,20 +531,26 @@ export function ApplicantsView({
           )}
         </div>
       ) : isBoard ? (
-        <ApplicantBoard
-          applicants={boardApplicants}
-          selectedId={selectedId}
-          pendingIds={pendingIds}
-          onSelect={onSelect}
-          renderActions={(applicant) => (
-            <StageActionButtons
-              applicant={applicant}
-              isPending={pendingIds.has(applicant.id)}
-              onMove={(stage, trigger) => onMove(applicant, stage, trigger)}
-              onReject={(trigger) => onReject(applicant, trigger)}
-            />
-          )}
-        />
+        <div
+          onFocusCapture={(event) => {
+            focusedRowControl.current = event.target as HTMLElement
+          }}
+        >
+          <ApplicantBoard
+            applicants={boardApplicants}
+            selectedId={selectedId}
+            pendingIds={pendingIds}
+            onSelect={onSelect}
+            renderActions={(applicant) => (
+              <StageActionButtons
+                applicant={applicant}
+                isPending={pendingIds.has(applicant.id)}
+                onMove={(stage, trigger) => onMove(applicant, stage, trigger)}
+                onReject={(trigger) => onReject(applicant, trigger)}
+              />
+            )}
+          />
+        </div>
       ) : (
         <>
           <div

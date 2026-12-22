@@ -43,11 +43,13 @@ export function ApplicantBoard({
                   {items.slice(0, limit).map((applicant) => (
                     <li
                       key={applicant.id}
+                      data-applicant-id={applicant.id}
                       aria-busy={pendingIds.has(applicant.id)}
                       data-state={selectedId === applicant.id ? 'selected' : undefined}
                       className="grid gap-2 rounded-lg border bg-background p-3 data-[state=selected]:border-ring"
                     >
                       <Button
+                        data-applicant-trigger
                         type="button"
                         variant="applicant"
                         size="applicant"
