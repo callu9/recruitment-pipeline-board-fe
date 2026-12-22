@@ -5368,3 +5368,75 @@ UIXU, 실험 설명, 억지 한글화나 slop이 많은 문장들 등 개선점�
   ```
 
 - 해시: 최종 동기화 대기
+
+## [workflow-test-timeout] 워크플로 테스트의 CI 시간 초과 완화
+
+### 기록 출처
+
+- hook 생성 기록이 아니다. 이 세션에는 `PROMPT_LOG_SESSION_ID` hook이 없어 수동으로 기록한다. 가짜 ID나 다른 세션 로그를 쓰지 않고, 사용자가 실제로 보낸 원문만 그대로 옮긴다.
+- 사용자가 완료까지 진행하라고 지시해 AGENTS.md의 사용자 검증 대기·커밋 요청 대기 게이트는 이번 에픽에서 건너뛴다.
+
+### 프롬프트 1 — 최초 요청
+
+```text
+UIXU, 실험 설명, 억지 한글화나 slop이 많은 문장들 등 개선점이 많아 보인다.
+머지되지 않은 PR들도 다 머지해서 정리하고, 주니어 프론트엔드 엔지니어의 채용 ATS 내부 서비스 구현 실험을 목표로 프로젝트의 전반적인 개선이 필요해 보임. md 파일들 뒤져서 과제 목표 한번 더 확인하고.
+꼼꼼히 분석해서 개선점 제안 먼저.
+```
+
+### 프롬프트 2 — 진행 지시
+
+```text
+응 쭉쭉 진행해. 완료까지.
+```
+
+### 작업 지시
+
+- https://github.com/callu9/recruitment-pipeline-board-fe/issues/31 (에픽 #15)
+- `src/App.workflow.test.tsx`의 `returns resumed evaluation to Today through hold=%s ...`(it.each 2건)가 CI에서 기본 제한 5초를 넘겨 두 번 실패했다. 같은 CI 실행에서 한 건은 통과했다.
+- 먼저 로컬에서 시간이 어디에 쓰이는지 잰다. 고칠 만한 낭비가 있으면 없애고, 없으면 이 저장소가 쓰는 방식대로 이 it.each에만 명시적 제한 `15_000`을 준다. 전역 `testTimeout`은 바꾸지 않는다.
+- 단언은 지우거나 약하게 만들지 않는다. 테스트 대상 코드와 다른 파일은 바꾸지 않는다.
+- 같은 파일에서 CI 4초 초과 이력이 있는 다른 테스트는 보고만 한다.
+
+### AI 출력 요지
+
+- 이 테스트는 `delayMs: 0, failureRate: 0`으로 mock API를 돌리고 고정 대기(`setTimeout` 등)가 없다. 시간은 화면 렌더링과 `waitFor` 여러 번에 쓰인다. 없앨 만한 대기가 없어서 테스트 본문은 그대로 두었다.
+- 이 it.each 호출의 마지막 인자로 `15_000`을 주었다(`src/App.workflow.test.tsx`, 1줄 추가). 전역 설정과 다른 테스트는 바꾸지 않았다.
+
+### 리뷰 / 검증
+
+- 아래 명령은 모두 내가 실행했고 Node v24.18.0이다. 작업 시작 때 `package-lock.json`이 바뀌어 있어 `git checkout package-lock.json`과 `npm ci`(종료 코드 0)를 실행했다. 잠금 파일은 커밋하지 않는다.
+- 변경 전 `npx vitest run src/App.workflow.test.tsx --reporter=verbose` 3회, 모두 종료 코드 0, 50개 통과. 대상 테스트 소요 시간 `hold=false` / `hold=true`: 1회 1769 / 1905ms, 2회 1812 / 2613ms, 3회 1706 / 2424ms. 같은 파일에서 두 건 다음으로 긴 테스트는 약 1.4초였다.
+- 변경 뒤 같은 명령 3회, 모두 종료 코드 0, 50개 통과. `hold=false` / `hold=true`: 1회 1899 / 2004ms, 2회 1670 / 2343ms, 3회 1783 / 2058ms. 이 측정은 로컬 소요 시간이며 CI 러너의 시간은 아니다.
+- `git diff`에서 삭제된 줄 0개, `expect` 삭제 0건.
+- `npm run lint`: 종료 코드 0. `npm run test`: 종료 코드 0, 20파일 369개 통과, 47.57초. `npm run build`: 종료 코드 0, 청크 500kB 초과 경고만 있었다. `npx prettier --check src/App.workflow.test.tsx`: 통과.
+- 로컬 소요 시간(약 2초)은 이슈에 적힌 CI 기록(PR #29 첫 실행 5808ms가 최대, dev push 실행은 최대 5030ms)보다 짧다. CI에서 느린 원인은 확인하지 못했다(추정: 러너 CPU 속도 차이). 제한을 15초로 올린 것이 CI의 시간 초과를 없앴는지는 미검증이다. CI 한 번의 통과는 증거가 되지 않는다.
+- 같은 파일에서 CI 4초 초과 이력이 있는 다른 테스트: 이슈에 적힌 CI 로그 외에는 확인하지 않았다. 미검증.
+- 사용자 수동 검증: 미검증 (사용자가 완료까지 진행을 지시)
+- 사용자 수동 검증: 미검증. 사용자가 이 범위의 미검증을 명시적으로 수락한 것은 아니다. "완료까지 진행" 지시에 따라 조율 세션이 사용자 검증 대기 단계를 건너뛰었고, 수락 여부는 사용자 확인을 기다린다.
+- 브라우저 점검은 하지 않았다(테스트 전용 변경).
+- 독립 리뷰 1회차(리뷰어 Codex의 실행이며 내가 실행한 것이 아니다. head 63bcf70, Node v24.18.0):
+  - `npx vitest run src/App.workflow.test.tsx --reporter=verbose` 3회, 모두 종료 코드 0, 50개 통과. `hold=false`/`hold=true`: 2602/2461ms, 2031/2154ms, 2467/2558ms.
+  - `npm run lint` 종료 코드 0. `npm run build` 종료 코드 0.
+  - `npm run test` 첫 실행은 종료 코드 1, 369개 중 363개 통과. 다른 테스트 여섯 개(`App.test.tsx` 250, 715, 787행, `App.workflow.test.tsx` 79, 97, 152행)가 5000ms 제한에 걸렸다. 이때 리뷰 머신의 1분 부하 평균이 201이었다. 대상 두 건은 통과했다. 같은 head에서 두 번째 `npm run test`는 종료 코드 0, 20파일 369개 통과(52.83초).
+  - 첫 전체 실행이 실패한 뒤 파일별로 다시 돌린 별도 검사(옵션 없음): `npx vitest run src/App.workflow.test.tsx` 종료 코드 0, 50개 통과, 39.28초. `npx vitest run src/App.test.tsx` 종료 코드 0, 51개 통과, 52.33초.
+  - 그 여섯 개가 같은 부하에서 dev에서도 시간 초과가 되는지는 확인하지 않았다. 미검증.
+  - 지적 2건(이 커밋에서 고쳤다): (1) 위 CI 기록 문장이 PR #29 첫 실행의 5808ms를 빼고 5030ms를 최대로 적었다. (2) PR 본문이 결정 이유를 "PR 본문에만 기록"이라 썼지만 같은 이유가 `PROMPTS.md`와 커밋 메시지에도 있다. (2)는 PR 본문 문구만 바꿨다(커밋 변경 아님).
+  - 이 후속 커밋은 `PROMPTS.md`만 바꾼다. 63bcf70 이후 코드 변경이 없어 전체 테스트는 다시 돌리지 않았다.
+- 독립 리뷰 2회차(리뷰어 Codex의 실행이며 내가 실행한 것이 아니다. head 2648f74, Node v24.18.0): 63bcf70 이후 코드 변경이 없어 `npm run lint`, `npm run test`, `npm run build`, 집중 Vitest 3회는 의도적으로 다시 돌리지 않았다.
+  - `node --test .agents/skills/prompt-record/prompt-record.test.mjs` 종료 코드 0, 5개 통과. `git diff --check origin/dev...HEAD` 종료 코드 0, 출력 없음. `git diff --stat 63bcf70..HEAD` 종료 코드 0, `PROMPTS.md` 1개 파일, 8줄 추가·1줄 삭제.
+  - 지적 1건(이 커밋에서 고쳤다): 1회차 집중 검증 3회의 명령에서 `--reporter=verbose`가 빠져 있었다. 위 1회차 항목에 명령을 그대로 적고, 옵션 없이 파일별로 다시 돌린 검사는 별도 줄로 나눴다.
+
+### 연결 커밋
+
+- 예정 메시지:
+
+  ```text
+  test(workflow-test-timeout): 재개 평가 워크플로 테스트에 명시적 제한 시간 부여
+
+  - CI에서 기본 5초를 넘겨 실패한 it.each 2건에 15_000ms 제한을 지정
+  - 고정 대기 없이 렌더링과 waitFor에 시간이 쓰여 줄일 낭비는 없었음
+  - 전역 testTimeout과 단언은 그대로 둠
+  ```
+
+- 해시: 최종 동기화 대기

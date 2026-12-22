@@ -363,6 +363,7 @@ test.each([false, true])(
     expect(screen.queryByRole('dialog', { name: '단계 변경 확인' })).not.toBeInTheDocument()
     await waitFor(() => expect(loadApplicants()[0].stage).toBe('INTERVIEW'))
   },
+  15_000,
 )
 
 test('includes active talent pool records in archive count and listing', async () => {
