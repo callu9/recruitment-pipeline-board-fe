@@ -12,6 +12,7 @@ import { resetMockApiTestConfig, setMockApiTestConfig } from '../../../mocks/moc
 import { saveApplicants } from '../../../mocks/mockDb'
 import { createSeedApplicants, SEED_POSITIONS } from '../../../mocks/seedApplicants'
 import { server } from '../../../test/server'
+import type { ApplicantStage } from '../model/applicant.types'
 
 if (!HTMLDialogElement.prototype.showModal)
   HTMLDialogElement.prototype.showModal = function showModal() {
@@ -23,11 +24,11 @@ if (!HTMLDialogElement.prototype.close)
     this.dispatchEvent(new Event('close'))
   }
 
-const renderBoard = (count = 2, url = '/') => {
+const renderBoard = (count = 2, url = '/', stage: ApplicantStage = 'DOCUMENT_REVIEW') => {
   window.history.replaceState(null, '', url)
   const applicants = createSeedApplicants(count).map((item, index) => ({
     ...item,
-    stage: 'DOCUMENT_REVIEW' as const,
+    stage,
     appliedAt: `2026-09-0${index + 1}`,
     // A submitted screening review lets the move go through without a confirmation dialog.
     evaluations: [
@@ -66,27 +67,35 @@ afterEach(() => {
   window.history.replaceState(null, '', '/')
 })
 
-test('switches to the board and shows five columns with applicant cards', async () => {
+test('opens on the board with five columns of one-button cards and switches to the list', async () => {
   const [first] = renderBoard()
-  await screen.findByRole('table', { name: '지원자 목록' })
+  await screen.findByRole('region', { name: '서류검토 2명' })
   const toggle = screen.getByRole('group', { name: '보기 방식' })
-  expect(within(toggle).getByRole('button', { name: '표' })).toHaveAttribute('aria-pressed', 'true')
-  fireEvent.click(within(toggle).getByRole('button', { name: '보드' }))
-
+  expect(within(toggle).getByRole('button', { name: '보드' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  )
   expect(screen.queryByRole('table')).not.toBeInTheDocument()
-  expect(window.location.search).toBe('?layout=board')
+  expect(window.location.search).toBe('')
   ;['서류검토 2명', '면접 0명', '처우협의 0명', '최종합격 0명', '불합격 0명'].forEach((name) =>
     expect(column(name)).toBeInTheDocument(),
   )
   const card = within(column('서류검토 2명'))
     .getByRole('button', { name: new RegExp(`지원자 상세 보기: ${first.name}`) })
     .closest('li')!
-  expect(card).toHaveTextContent(first.name)
-  expect(card).toHaveTextContent(first.role)
-  expect(card).toHaveTextContent('지원 2026.09.01')
-  expect(card).toHaveTextContent('서류검토')
+  // A card is the name, 직무 · 담당 and the next action, as one button: no badge, move button or menu.
+  expect(card.textContent).toMatch(
+    new RegExp(`^${first.name}${first.role} · ${first.owner}전형 진행 검토( · .+)?$`),
+  )
+  expect(within(card).getAllByRole('button')).toHaveLength(1)
+  expect(card).not.toHaveTextContent('서류검토')
   expect(within(column('면접 0명')).getByText('지원자 없음')).toBeInTheDocument()
   expect(screen.queryByRole('navigation', { name: '단계별 지원자 필터' })).not.toBeInTheDocument()
+
+  fireEvent.click(within(toggle).getByRole('button', { name: '목록' }))
+  expect(await screen.findByRole('table', { name: '지원자 목록' })).toBeInTheDocument()
+  expect(window.location.search).toBe('?layout=table')
+  expect(screen.queryByRole('region', { name: '서류검토 2명' })).not.toBeInTheDocument()
 })
 
 test('starts on the board when the URL has layout=board and opens the detail panel', async () => {
@@ -108,16 +117,28 @@ const holdMove = (respond: (applicantId: string) => Response) => {
   )
   return release
 }
-const moveButton = (applicant: { name: string; id: string }) =>
-  screen.findByRole('button', { name: `면접 진행 · ${applicant.name} · ${applicant.id}` })
+// The card has no move button: the move starts from the detail panel the card opens.
+const openMove = async (applicant: { name: string }) => {
+  const card = await screen.findByRole('button', {
+    name: new RegExp(`지원자 상세 보기: ${applicant.name}`),
+  })
+  card.focus()
+  fireEvent.click(card)
+  const detail = screen.getByRole('dialog', { name: new RegExp(applicant.name) })
+  expect(within(detail).getByLabelText('이동할 단계')).toHaveValue('INTERVIEW')
+  const action = within(detail).getByRole('button', { name: '이동' })
+  action.focus()
+  return { detail, action }
+}
+const closeDetail = (detail: HTMLElement) =>
+  fireEvent.click(within(detail).getByRole('button', { name: '상세 패널 닫기' }))
 
-test('moves a card optimistically, keeps it after success, and keeps keyboard focus on it', async () => {
+test('moves a card optimistically from its detail, keeps it after success, and returns focus to it', async () => {
   const [first] = renderBoard(2, '/?layout=board')
   const scrollIntoView = vi.fn()
   HTMLElement.prototype.scrollIntoView = scrollIntoView
   const release = holdMove(() => HttpResponse.json({ ...first, stage: 'INTERVIEW' }))
-  const action = await moveButton(first)
-  action.focus()
+  const { detail, action } = await openMove(first)
   fireEvent.click(action)
 
   const moved = within(await screen.findByRole('region', { name: '면접 1명' }))
@@ -125,7 +146,9 @@ test('moves a card optimistically, keeps it after success, and keeps keyboard fo
     .closest('li')!
   expect(column('서류검토 1명')).toBeInTheDocument()
   expect(moved).toHaveAttribute('aria-busy', 'true')
-  expect(within(moved).getByText('저장 중').closest('button')).toBeDisabled()
+  const moveRow = within(within(detail).getByRole('group', { name: '현재 채용 단계' }))
+  expect(moveRow.getByRole('button', { name: '저장 중' })).toBeDisabled()
+  expect(moveRow.getByLabelText('이동할 단계')).toBeDisabled()
 
   release()
   await screen.findByText(/님을 .+으로 이동했습니다\./)
@@ -135,16 +158,18 @@ test('moves a card optimistically, keeps it after success, and keeps keyboard fo
     .getByRole('button', { name: new RegExp(`상세 보기: ${first.name}`) })
     .closest('li')!
   expect(settled).toHaveAttribute('aria-busy', 'false')
-  expect(settled.contains(document.activeElement)).toBe(true)
-  expect(scrollIntoView.mock.contexts).toContain(settled)
+  // The panel holds focus while it is open; closing it hands focus to the card in its new column.
+  expect(detail.contains(document.activeElement)).toBe(true)
+  closeDetail(detail)
+  await waitFor(() => expect(settled.contains(document.activeElement)).toBe(true))
+  expect(scrollIntoView.mock.contexts).toContain(within(settled).getByRole('button'))
   expect(scrollIntoView).toHaveBeenCalledWith({ block: 'nearest', inline: 'nearest' })
 })
 
-test('returns the same card to its column with focus and a failure alert when the move fails', async () => {
+test('returns the same card to its column with a failure alert when the move fails, and focus on close', async () => {
   const [first] = renderBoard(2, '/?layout=board')
   const release = holdMove(() => HttpResponse.json({ message: 'fail' }, { status: 503 }))
-  const action = await moveButton(first)
-  action.focus()
+  const { detail, action } = await openMove(first)
   fireEvent.click(action)
 
   const pending = within(await screen.findByRole('region', { name: '면접 1명' })).getByRole(
@@ -162,7 +187,11 @@ test('returns the same card to its column with focus and a failure alert when th
     .getByRole('button', { name: new RegExp(`상세 보기: ${first.name}`) })
     .closest('li')!
   expect(back).toHaveAttribute('aria-busy', 'false')
-  expect(back.contains(document.activeElement)).toBe(true)
+  // The panel is back on the first stage and can retry the same move.
+  expect(within(detail).getByRole('button', { name: '이동' })).toBeEnabled()
+  expect(within(detail).getByLabelText('이동할 단계')).toHaveValue('INTERVIEW')
+  closeDetail(detail)
+  await waitFor(() => expect(back.contains(document.activeElement)).toBe(true))
 })
 
 test('keeps the board layout when browser back closes the detail panel', async () => {
@@ -200,4 +229,30 @@ test('draws 50 cards per column and loads 50 more on demand', async () => {
   expect(within(todo).getAllByRole('listitem')).toHaveLength(51)
   fireEvent.click(within(todo).getByRole('button', { name: '더 보기' }))
   expect(within(todo).getAllByRole('listitem')).toHaveLength(101)
+})
+
+test('an ended column shows name and role only, three cards first, and opens the rest on request', async () => {
+  const applicants = renderBoard(5, '/', 'REJECTED')
+  const ended = await screen.findByRole('region', { name: '불합격 5명' })
+  const cards = () => within(ended).getAllByRole('button', { name: /지원자 상세 보기:/ })
+  expect(cards()).toHaveLength(3)
+  fireEvent.click(within(ended).getByRole('button', { name: '2명 더 보기' }))
+  expect(cards()).toHaveLength(5)
+  expect(within(ended).queryByRole('button', { name: /더 보기/ })).not.toBeInTheDocument()
+  expect(
+    cards()
+      .map((card) => card.textContent)
+      .sort(),
+  ).toEqual(applicants.map(({ name, role }) => `${name}${role}`).sort())
+})
+
+test('a long ended column names only what the next click opens, then pages by 50', async () => {
+  renderBoard(120, '/', 'REJECTED')
+  const ended = await screen.findByRole('region', { name: '불합격 120명' })
+  const cards = () => within(ended).getAllByRole('button', { name: /지원자 상세 보기:/ })
+  expect(cards()).toHaveLength(3)
+  fireEvent.click(within(ended).getByRole('button', { name: '47명 더 보기' }))
+  expect(cards()).toHaveLength(50)
+  fireEvent.click(within(ended).getByRole('button', { name: '더 보기' }))
+  expect(cards()).toHaveLength(100)
 })

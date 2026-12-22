@@ -5,7 +5,6 @@ import {
   canTransitionTo,
   getAllowedNextStages,
   getCurrentStageEvaluation,
-  getForwardActionLabel,
   getLocalDateString,
   submitApplicantEvaluation,
 } from './stages'
@@ -25,12 +24,6 @@ test('rejects skipped, previous, and terminal-stage moves', () => {
   expect(canTransitionTo('INTERVIEW', 'DOCUMENT_REVIEW')).toBe(false)
   expect(canTransitionTo('HIRED', 'REJECTED')).toBe(false)
   expect(canTransitionTo('REJECTED', 'INTERVIEW')).toBe(false)
-})
-
-test('derives destination action labels from the ordered stage policy', () => {
-  expect(getForwardActionLabel('DOCUMENT_REVIEW')).toBe('면접 진행')
-  expect(getForwardActionLabel('INTERVIEW')).toBe('처우 협의')
-  expect(getForwardActionLabel('OFFER')).toBe('최종 합격')
 })
 
 test('formats a local date without making pure calendar transforms depend on the clock', () => {

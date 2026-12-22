@@ -42,7 +42,8 @@ export function readWorkspaceUrl(search: string): NavigationState {
   const size = Number(p.get('size'))
   return {
     view: views.includes(p.get('view') as View) ? (p.get('view') as View) : 'applicants',
-    layout: p.get('layout') === 'board' ? 'board' : 'table',
+    // The board is the default; an old ?layout=board link still opens it.
+    layout: p.get('layout') === 'table' ? 'table' : 'board',
     filters: {
       ...EMPTY_FILTERS,
       name: p.get('name') ?? '',
@@ -50,16 +51,17 @@ export function readWorkspaceUrl(search: string): NavigationState {
         ? (p.get('role') as WorkspaceFilters['role'])
         : 'ALL',
       owner: APPLICANT_OWNERS.includes(p.get('owner') as never) ? p.get('owner')! : 'ALL',
-      stage: STAGES.some(({ code }) => code === p.get('stage'))
-        ? (p.get('stage') as WorkspaceFilters['stage'])
-        : 'ALL',
+      stage:
+        p.get('stage') === 'ALL' || STAGES.some(({ code }) => code === p.get('stage'))
+          ? (p.get('stage') as WorkspaceFilters['stage'])
+          : EMPTY_FILTERS.stage,
       positionId: p.get('position') ?? '',
       noSchedule: p.get('noSchedule') === '1',
       overdue: p.get('overdue') === '1',
     },
     sort: ['APPLIED', 'DUE', 'OVERDUE'].includes(p.get('sort') ?? '')
       ? (p.get('sort') as ApplicantSort)
-      : 'APPLIED',
+      : 'OVERDUE',
     page: Number.isSafeInteger(page) && page > 0 ? page : 1,
     pageSize: [20, 50, 100].includes(size) ? (size as ApplicantPageSize) : 20,
     selectedId: p.get('applicant') || null,
@@ -73,15 +75,15 @@ function stateUrl(state: NavigationState) {
     if (value !== fallback) url.searchParams.set(key, value)
   }
   put('view', state.view, 'applicants')
-  put('layout', state.layout, 'table')
+  put('layout', state.layout, 'board')
   put('name', state.filters.name)
   put('role', state.filters.role, 'ALL')
   put('owner', state.filters.owner, 'ALL')
-  put('stage', state.filters.stage, 'ALL')
+  put('stage', state.filters.stage, EMPTY_FILTERS.stage)
   put('position', state.filters.positionId)
   if (state.filters.noSchedule) put('noSchedule', '1')
   if (state.filters.overdue) put('overdue', '1')
-  put('sort', state.sort, 'APPLIED')
+  put('sort', state.sort, 'OVERDUE')
   put('page', String(state.page), '1')
   put('size', String(state.pageSize), '20')
   put('applicant', state.selectedId ?? '')

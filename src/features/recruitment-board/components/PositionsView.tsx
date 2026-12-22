@@ -59,15 +59,7 @@ export function PositionsView({
                   {fullDateLabel(position.deadline)}
                 </td>
                 <td>
-                  <StatusPill
-                    tone={
-                      position.status === 'OPEN'
-                        ? 'green'
-                        : position.status === 'PAUSED'
-                          ? 'amber'
-                          : 'neutral'
-                    }
-                  >
+                  <StatusPill>
                     {position.status === 'OPEN'
                       ? '채용 중'
                       : position.status === 'PAUSED'

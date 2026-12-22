@@ -1,19 +1,11 @@
-import { getApplicantWork, type ApplicantWorkTarget } from '../model/applicantWork'
+import { getApplicantWorkLine } from '../model/applicantWork'
 import { ApplicantBoard } from './ApplicantBoard'
 import type { ApplicantLayout } from '../model/useWorkspaceNavigation'
-import { formatWorkspaceDueDate } from '../model/workspaceSelectors'
 import { useLayoutEffect, useRef, useState, type RefObject } from 'react'
-import { EllipsisIcon, XIcon } from 'lucide-react'
+import { XIcon } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { Badge } from '@/components/ui/badge'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { Pagination, PaginationContent, PaginationItem } from '@/components/ui/pagination'
 import {
@@ -24,138 +16,26 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
+import styles from '../../../App.module.css'
 import {
   APPLICANT_OWNERS,
   APPLICANT_ROLES,
   type Applicant,
-  type ApplicantStage,
   type Position,
 } from '../model/applicant.types'
-import {
-  getLocalDateString,
-  getAllowedNextStages,
-  getForwardActionLabel,
-  isTerminalStage,
-  STAGES,
-} from '../model/stages'
+import { isTerminalStage, STAGES } from '../model/stages'
+import { stageLabel } from '../model/viewLabels'
 import {
   EMPTY_FILTERS,
-  isCurrentInterviewSchedule,
   filterWorkspaceApplicants,
   getStageCounts,
-  getWorkDueDates,
   isRecruiting,
   hasPendingEvaluation,
-  isOverdue,
   type ApplicantPageSize,
   type ApplicantSort,
   type paginateApplicants,
   type WorkspaceFilters,
 } from '../model/workspaceSelectors'
-
-function dateLabel(value?: string) {
-  return value ? getLocalDateString(value).replaceAll('-', '.') : '미정'
-}
-function applicantName(applicant: Applicant) {
-  return `${applicant.name} · ${applicant.id}`
-}
-
-export function StageActionButtons({
-  applicant,
-  isPending,
-  onMove,
-  onReject,
-  onOpenDetail,
-  className = '',
-}: {
-  applicant: Applicant
-  isPending: boolean
-  onMove: (stage: ApplicantStage, trigger?: HTMLButtonElement) => void
-  onReject: (trigger?: HTMLButtonElement) => void
-  onOpenDetail?: (trigger?: HTMLButtonElement) => void
-  className?: string
-}) {
-  const nextStage = getAllowedNextStages(applicant.stage).find((stage) => stage !== 'REJECTED')
-  const trigger = useRef<HTMLButtonElement>(null)
-  const keepFocus = useRef(false)
-  const [container, setContainer] = useState<HTMLDialogElement | undefined>()
-  if (applicant.archivedAt || (applicant.lifecycle && applicant.lifecycle !== 'ACTIVE'))
-    return (
-      <span className="text-sm text-muted-foreground">
-        {applicant.archivedAt
-          ? '보관됨'
-          : { ON_HOLD: '보류', WITHDRAWN: '철회', OFFER_DECLINED: '오퍼 거절', ACTIVE: '진행' }[
-              applicant.lifecycle!
-            ]}
-      </span>
-    )
-  if (isTerminalStage(applicant.stage))
-    return <span className="text-sm text-muted-foreground">종료</span>
-  const label = applicantName(applicant)
-  return (
-    <div
-      className={`flex items-center gap-2 ${className}`}
-      aria-label={`${label} 단계 작업`}
-      aria-busy={isPending}
-    >
-      {nextStage && (
-        <Button
-          type="button"
-          variant="outline"
-          aria-label={`${getForwardActionLabel(applicant.stage)} · ${label}`}
-          disabled={isPending}
-          onClick={(event) => onMove(nextStage, event.currentTarget)}
-        >
-          {isPending ? '저장 중' : getForwardActionLabel(applicant.stage)}
-        </Button>
-      )}
-      <DropdownMenu
-        onOpenChange={() => setContainer(trigger.current?.closest('dialog') ?? undefined)}
-      >
-        <DropdownMenuTrigger asChild>
-          <Button
-            ref={trigger}
-            type="button"
-            variant="ghost"
-            aria-label={`더 보기 · ${label}`}
-            disabled={isPending}
-          >
-            <EllipsisIcon />
-          </Button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent
-          container={container}
-          align="end"
-          onCloseAutoFocus={(event) => {
-            // Only an opened detail panel that already took focus keeps it; otherwise focus returns to the trigger.
-            if (keepFocus.current && document.activeElement?.closest('dialog'))
-              event.preventDefault()
-            keepFocus.current = false
-          }}
-        >
-          {onOpenDetail && (
-            <DropdownMenuItem
-              aria-label={`상세 보기 · ${label}`}
-              onSelect={() => {
-                keepFocus.current = true
-                queueMicrotask(() => onOpenDetail(trigger.current ?? undefined))
-              }}
-            >
-              상세 보기
-            </DropdownMenuItem>
-          )}
-          <DropdownMenuItem
-            variant="destructive"
-            aria-label={`불합격 처리 · ${label}`}
-            onSelect={() => queueMicrotask(() => onReject(trigger.current ?? undefined))}
-          >
-            불합격 처리
-          </DropdownMenuItem>
-        </DropdownMenuContent>
-      </DropdownMenu>
-    </div>
-  )
-}
 
 export function ApplicantsView({
   onIntake,
@@ -177,8 +57,6 @@ export function ApplicantsView({
   onSelect,
   selectedId,
   pendingIds,
-  onMove,
-  onReject,
   positions,
   positionsError,
   refetchPositions,
@@ -200,17 +78,18 @@ export function ApplicantsView({
   hasOpenDialog: boolean
   filters: WorkspaceFilters
   setFilters: (next: WorkspaceFilters) => void
-  onSelect: (id: string, trigger?: HTMLButtonElement, target?: ApplicantWorkTarget) => void
+  onSelect: (id: string, trigger?: HTMLElement) => void
   selectedId: string | null
   pendingIds: ReadonlySet<string>
-  onMove: (applicant: Applicant, stage: ApplicantStage, trigger?: HTMLButtonElement) => void
-  onReject: (applicant: Applicant, trigger?: HTMLButtonElement) => void
   positions: Position[]
   positionsError: boolean
   refetchPositions: () => Promise<unknown>
   today: string
 }) {
-  const isBoard = layout === 'board' && emptyContext === 'applicants'
+  const isArchive = emptyContext === 'archive'
+  const isBoard = layout === 'board' && !isArchive
+  // The archive holds ended records, so the list's "in recruiting" default reads as every stage there.
+  const stage = isArchive && filters.stage === 'ACTIVE' ? 'ALL' : filters.stage
   const total = isBoard ? boardApplicants.length : pagination.total
   const baseFiltered = filterWorkspaceApplicants(applicants, { ...filters, stage: 'ALL' }, today)
   const counts = getStageCounts(baseFiltered)
@@ -243,9 +122,9 @@ export function ApplicantsView({
     { key: 'overdue', label: '기한 초과', value: filters.overdue, reset: false },
     {
       key: 'stage',
-      label: `단계 ${STAGES.find(({ code }) => code === filters.stage)?.label}`,
-      value: filters.stage !== 'ALL',
-      reset: 'ALL',
+      label: `단계 ${STAGES.find(({ code }) => code === stage)?.label}`,
+      value: STAGES.some(({ code }) => code === stage),
+      reset: EMPTY_FILTERS.stage,
     },
   ] as const
   const activeFilters = active.filter(({ key, value }) => value && !(isBoard && key === 'stage'))
@@ -260,19 +139,16 @@ export function ApplicantsView({
       !hasOpenDialog
     ) {
       // A moved board card remounts in its new column, so follow it by applicant id.
-      const id = focusedRowControl.current
-        .closest('[data-applicant-id]')
-        ?.getAttribute('data-applicant-id')
-      const card = id
-        ? [...document.querySelectorAll<HTMLElement>('[data-applicant-id]')].find(
-            (item) => item.dataset.applicantId === id,
+      const id = focusedRowControl.current.closest<HTMLElement>('[data-applicant-trigger]')?.dataset
+        .applicantTrigger
+      const trigger = id
+        ? [...document.querySelectorAll<HTMLElement>('[data-applicant-trigger]')].find(
+            (item) => item.dataset.applicantTrigger === id,
           )
         : undefined
-      ;(card?.querySelector<HTMLElement>('[data-applicant-trigger]') ?? headingRef.current)?.focus({
-        preventScroll: true,
-      })
+      ;(trigger ?? headingRef.current)?.focus({ preventScroll: true })
       // On a narrow screen the new column can be outside the board's visible part.
-      card?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
+      trigger?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
     }
   })
 
@@ -292,30 +168,17 @@ export function ApplicantsView({
 
   return (
     <section className="min-w-0" aria-labelledby="applicants-heading">
-      <div className="my-6 flex flex-wrap items-center justify-between gap-2">
-        <h2
-          id="applicants-heading"
-          ref={headingRef}
-          tabIndex={-1}
-          className="text-2xl font-semibold tracking-tight"
-        >
-          지원자 <span className="text-muted-foreground">{applicants.length}</span>
+      <div className={styles.summaryLine}>
+        <h2 id="applicants-heading" ref={headingRef} tabIndex={-1}>
+          지원자 <span>{applicants.length}</span>
         </h2>
-        <div className="flex items-center gap-3">
-          <p className="text-sm text-muted-foreground">
-            진행 중 {applicants.filter(isRecruiting).length} · 평가 대기{' '}
-            {
-              applicants.filter(
-                (item) => !isTerminalStage(item.stage) && hasPendingEvaluation(item),
-              ).length
-            }
-          </p>
-          {onIntake && (
-            <Button type="button" onClick={(event) => onIntake(event.currentTarget)}>
-              지원 접수
-            </Button>
-          )}
-        </div>
+        <p>
+          진행 중 {applicants.filter(isRecruiting).length} · 평가 대기{' '}
+          {
+            applicants.filter((item) => !isTerminalStage(item.stage) && hasPendingEvaluation(item))
+              .length
+          }
+        </p>
       </div>
       {positionsError && (
         <div
@@ -336,18 +199,19 @@ export function ApplicantsView({
           setExpanded(open)
         }}
       >
-        <div className="flex flex-wrap items-end gap-3" aria-label="지원자 필터">
-          <label className="grid w-full gap-1 text-sm font-medium sm:min-w-60 sm:flex-1 sm:basis-60">
-            이름 검색
+        <div className="flex flex-wrap items-center gap-2" aria-label="지원자 필터">
+          <label className="w-full sm:w-56">
+            <span className="sr-only">이름 검색</span>
             <Input
               ref={search}
+              className="h-9 max-sm:h-11"
               value={filters.name}
               placeholder="지원자 이름 검색"
               onChange={(event) => update('name', event.target.value)}
             />
           </label>
-          <label className="grid w-full gap-1 text-sm font-medium sm:w-auto">
-            직무
+          <label className="flex-1 sm:flex-none">
+            <span className="sr-only">직무</span>
             <NativeSelect
               className="w-full"
               value={filters.role}
@@ -359,8 +223,8 @@ export function ApplicantsView({
               ))}
             </NativeSelect>
           </label>
-          <label className="grid w-full gap-1 text-sm font-medium sm:w-auto">
-            정렬
+          <label className="flex-1 sm:flex-none">
+            <span className="sr-only">정렬</span>
             <NativeSelect
               className="w-full"
               value={sort}
@@ -380,26 +244,6 @@ export function ApplicantsView({
               추가 필터{extraCount > 0 ? ` · ${extraCount}` : ''}
             </Button>
           </CollapsibleTrigger>
-          {emptyContext === 'applicants' && (
-            <div className="flex gap-1" role="group" aria-label="보기 방식">
-              {(
-                [
-                  ['table', '표'],
-                  ['board', '보드'],
-                ] as const
-              ).map(([value, label]) => (
-                <Button
-                  key={value}
-                  type="button"
-                  variant={layout === value ? 'secondary' : 'outline'}
-                  aria-pressed={layout === value}
-                  onClick={() => onLayoutChange(value)}
-                >
-                  {label}
-                </Button>
-              ))}
-            </div>
-          )}
           <Button
             type="button"
             variant="ghost"
@@ -408,9 +252,33 @@ export function ApplicantsView({
           >
             초기화
           </Button>
+          {!isArchive && (
+            <div className={styles.viewSwitch} role="group" aria-label="보기 방식">
+              {(
+                [
+                  ['board', '보드'],
+                  ['table', '목록'],
+                ] as const
+              ).map(([value, label]) => (
+                <button
+                  key={value}
+                  type="button"
+                  aria-pressed={layout === value}
+                  onClick={() => onLayoutChange(value)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          )}
+          {onIntake && (
+            <Button type="button" onClick={(event) => onIntake(event.currentTarget)}>
+              지원 접수
+            </Button>
+          )}
         </div>
         <CollapsibleContent>
-          <div className="mt-3 flex flex-wrap items-end gap-3 rounded-lg border bg-background p-4">
+          <div className="mt-2 flex flex-wrap items-end gap-3">
             <label className="grid w-full gap-1 text-sm font-medium sm:w-auto">
               담당자
               <NativeSelect
@@ -440,7 +308,7 @@ export function ApplicantsView({
                 ))}
               </NativeSelect>
             </label>
-            <label className="flex min-h-11 items-center gap-2 text-sm">
+            <label className="flex min-h-9 items-center gap-2 text-sm max-sm:min-h-11">
               <input
                 type="checkbox"
                 checked={filters.noSchedule}
@@ -448,7 +316,7 @@ export function ApplicantsView({
               />
               일정 없음
             </label>
-            <label className="flex min-h-11 items-center gap-2 text-sm">
+            <label className="flex min-h-9 items-center gap-2 text-sm max-sm:min-h-11">
               <input
                 type="checkbox"
                 checked={filters.overdue}
@@ -460,7 +328,7 @@ export function ApplicantsView({
         </CollapsibleContent>
       </Collapsible>
       {activeFilters.length > 0 && (
-        <div ref={chips} className="mt-3 flex flex-wrap gap-2" aria-label="적용된 필터">
+        <div ref={chips} className="mt-2 flex flex-wrap gap-2" aria-label="적용된 필터">
           {activeFilters.map(({ key, label, reset }) => (
             <Button
               key={key}
@@ -475,32 +343,43 @@ export function ApplicantsView({
           ))}
         </div>
       )}
-      {!isBoard && (
-        <nav className="mt-4 mb-4 flex gap-1 overflow-x-auto" aria-label="단계별 지원자 필터">
-          <Button
-            type="button"
-            variant={filters.stage === 'ALL' ? 'secondary' : 'ghost'}
-            aria-pressed={filters.stage === 'ALL'}
-            onClick={() => update('stage', 'ALL')}
+      <div className="my-3 flex flex-wrap items-center gap-x-4 gap-y-2">
+        {!isBoard && (
+          <nav
+            className="flex w-full gap-1 overflow-x-auto lg:w-auto lg:flex-1"
+            aria-label="단계별 지원자 필터"
           >
-            전체 <span>{baseFiltered.length}</span>
-          </Button>
-          {STAGES.map((stage) => (
+            {!isArchive && (
+              <Button
+                type="button"
+                variant={stage === 'ACTIVE' ? 'secondary' : 'ghost'}
+                aria-pressed={stage === 'ACTIVE'}
+                onClick={() => update('stage', 'ACTIVE')}
+              >
+                진행 중 <span>{baseFiltered.filter(isRecruiting).length}</span>
+              </Button>
+            )}
             <Button
               type="button"
-              key={stage.code}
-              variant={filters.stage === stage.code ? 'secondary' : 'ghost'}
-              aria-pressed={filters.stage === stage.code}
-              onClick={() => update('stage', stage.code)}
+              variant={stage === 'ALL' ? 'secondary' : 'ghost'}
+              aria-pressed={stage === 'ALL'}
+              onClick={() => update('stage', 'ALL')}
             >
-              {stage.label} <span>{counts[stage.code]}</span>
+              전체 <span>{baseFiltered.length}</span>
             </Button>
-          ))}
-        </nav>
-      )}
-      <div
-        className={`mb-3 flex flex-wrap items-center justify-between gap-3 ${isBoard ? 'mt-4' : ''}`}
-      >
+            {STAGES.map(({ code, label }) => (
+              <Button
+                type="button"
+                key={code}
+                variant={stage === code ? 'secondary' : 'ghost'}
+                aria-pressed={stage === code}
+                onClick={() => update('stage', code)}
+              >
+                {label} <span>{counts[code]}</span>
+              </Button>
+            ))}
+          </nav>
+        )}
         <p className="text-sm text-muted-foreground" role="status" aria-label="지원자 페이지 상태">
           총 {total}명
           {!isBoard && pagination.total > 0 && (
@@ -515,7 +394,7 @@ export function ApplicantsView({
           )}
         </p>
         {!isBoard && pagination.total > 0 && (
-          <label className="flex items-center gap-2 text-sm">
+          <label className="ml-auto flex items-center gap-2 text-sm lg:ml-0">
             <span className="sr-only">페이지당 표시</span>
             <NativeSelect
               value={pageSize}
@@ -534,17 +413,17 @@ export function ApplicantsView({
         )}
       </div>
       {total === 0 ? (
-        <div className="grid min-h-64 content-center justify-items-center gap-3 rounded-lg border bg-background p-6 text-center">
+        <div className="grid min-h-48 content-center justify-items-center gap-3 text-center">
           <h3>
             {applicants.length === 0
-              ? emptyContext === 'archive'
+              ? isArchive
                 ? '아직 보관된 지원자가 없습니다.'
                 : '등록된 지원자가 없습니다.'
               : '조건에 맞는 지원자가 없습니다.'}
           </h3>
           <p className="text-sm text-muted-foreground">
             {applicants.length === 0
-              ? emptyContext === 'archive'
+              ? isArchive
                 ? '지원자 상세의 보관·복원에서 종료 기록을 보관하거나 인재풀에 등록하면 여기에 표시됩니다.'
                 : '지원 접수 또는 가져오기로 채용 운영을 시작하세요.'
               : '검색어나 필터를 초기화해 다시 확인하세요.'}
@@ -566,155 +445,75 @@ export function ApplicantsView({
             selectedId={selectedId}
             pendingIds={pendingIds}
             onSelect={onSelect}
-            renderActions={(applicant) => (
-              <StageActionButtons
-                applicant={applicant}
-                isPending={pendingIds.has(applicant.id)}
-                onMove={(stage, trigger) => onMove(applicant, stage, trigger)}
-                onReject={(trigger) => onReject(applicant, trigger)}
-              />
-            )}
+            today={today}
           />
         </div>
       ) : (
         <>
           <div
-            className="rounded-lg border bg-background"
+            className={styles.list}
             onFocusCapture={(event) => {
               focusedRowControl.current = event.target as HTMLElement
             }}
           >
-            <Table className="min-w-4xl">
+            <Table>
               <caption className="sr-only">지원자 목록</caption>
               <TableHeader>
-                <TableRow>
-                  <TableHead scope="col" sticky>
+                <TableRow className="h-9">
+                  <TableHead scope="col" sticky className="max-sm:w-auto">
                     지원자
                   </TableHead>
                   <TableHead scope="col">단계</TableHead>
                   <TableHead scope="col">담당자</TableHead>
                   <TableHead scope="col">다음 할 일</TableHead>
-                  <TableHead scope="col">일정</TableHead>
-                  <TableHead scope="col">
-                    <span className="sr-only">작업</span>
-                  </TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {pagination.items.map((applicant) => (
-                  <TableRow
-                    key={applicant.id}
-                    data-state={selectedId === applicant.id ? 'selected' : undefined}
-                    onClick={(event) => {
-                      if (
-                        !(event.target instanceof Element) ||
-                        event.target.closest(
-                          'button,a,input,select,textarea,[role="menuitem"],[role="button"]',
-                        ) ||
-                        window.getSelection()?.toString().trim()
-                      )
-                        return
-                      onSelect(
-                        applicant.id,
-                        event.currentTarget.querySelector<HTMLButtonElement>(
-                          '[data-applicant-trigger]',
-                        ) ?? undefined,
-                      )
-                    }}
-                  >
-                    <TableCell sticky>
-                      <Button
-                        data-applicant-trigger
-                        type="button"
-                        variant="applicant"
-                        size="applicant"
-                        aria-label={`지원자 상세 보기: ${applicantName(applicant)}`}
-                        aria-pressed={selectedId === applicant.id}
-                        onClick={(event) => onSelect(applicant.id, event.currentTarget)}
-                      >
-                        <span className="grid min-w-0 gap-1">
-                          <strong>{applicant.name}</strong>
-                          <span className="truncate text-xs text-muted-foreground">
-                            {applicant.role} · 지원 {dateLabel(applicant.appliedAt)}
-                          </span>
-                        </span>
-                      </Button>
-                    </TableCell>
-                    <TableCell>
-                      <Badge
-                        variant={
-                          applicant.stage === 'REJECTED'
-                            ? 'destructive'
-                            : applicant.stage === 'HIRED'
-                              ? 'outline'
-                              : 'secondary'
-                        }
-                      >
-                        {STAGES.find(({ code }) => code === applicant.stage)?.label}
-                      </Badge>
-                    </TableCell>
-                    <TableCell>{applicant.owner ?? '미지정'}</TableCell>
-                    <TableCell>
-                      <span
-                        className={
-                          isOverdue(applicant, today) ? 'font-semibold text-destructive' : ''
-                        }
-                      >
-                        {getApplicantWork(applicant, today).label}
-                      </span>
-                      <small className="block text-xs text-muted-foreground">
-                        {formatWorkspaceDueDate(
-                          getApplicantWork(applicant, today).dueDate ??
-                            getWorkDueDates(applicant)[0],
-                          isRecruiting(applicant),
-                          today,
+                {pagination.items.map((applicant) => {
+                  const next = getApplicantWorkLine(applicant, today)
+                  return (
+                    <TableRow
+                      key={applicant.id}
+                      className="h-11"
+                      tabIndex={0}
+                      aria-haspopup="dialog"
+                      aria-busy={pendingIds.has(applicant.id)}
+                      data-applicant-id={applicant.id}
+                      data-applicant-trigger={applicant.id}
+                      data-state={selectedId === applicant.id ? 'selected' : undefined}
+                      onClick={(event) => {
+                        if (!window.getSelection()?.toString().trim())
+                          onSelect(applicant.id, event.currentTarget)
+                      }}
+                      onKeyDown={(event) => {
+                        if (event.key !== 'Enter' || event.target !== event.currentTarget) return
+                        // Without this the same key press also activates the close button that takes focus.
+                        event.preventDefault()
+                        onSelect(applicant.id, event.currentTarget)
+                      }}
+                    >
+                      <TableCell sticky className="max-sm:w-auto">
+                        <strong>{applicant.name}</strong>
+                        <small>{applicant.role}</small>
+                      </TableCell>
+                      <TableCell>{stageLabel(applicant.stage)}</TableCell>
+                      <TableCell>{applicant.owner ?? '—'}</TableCell>
+                      <TableCell>
+                        {next ? (
+                          <>
+                            <span className={next.late ? styles.late : undefined}>
+                              {next.work.label}
+                              {next.due && ` · ${next.due}`}
+                            </span>
+                            {next.schedule && <small>{next.schedule}</small>}
+                          </>
+                        ) : (
+                          '—'
                         )}
-                      </small>
-                    </TableCell>
-                    <TableCell>
-                      {isCurrentInterviewSchedule(applicant) && applicant.schedule ? (
-                        <>
-                          <strong>{dateLabel(applicant.schedule.date)}</strong>
-                          <small className="block text-xs text-muted-foreground">
-                            {applicant.schedule.startTime} ·{' '}
-                            {applicant.schedule.format === 'VIDEO' ? '화상' : '대면'}
-                          </small>
-                        </>
-                      ) : (
-                        <span className="text-muted-foreground">미정</span>
-                      )}
-                    </TableCell>
-                    <TableCell>
-                      <div className="flex items-center gap-2 max-sm:flex-col max-sm:items-end">
-                        {!isTerminalStage(applicant.stage) && (
-                          <Button
-                            type="button"
-                            className="max-[329px]:h-auto max-[329px]:min-h-9 max-[329px]:max-w-23 max-[329px]:break-keep max-[329px]:whitespace-normal"
-                            disabled={pendingIds.has(applicant.id)}
-                            aria-label={`${getApplicantWork(applicant, today).label} · ${applicantName(applicant)}`}
-                            onClick={(event) =>
-                              onSelect(
-                                applicant.id,
-                                event.currentTarget,
-                                getApplicantWork(applicant, today).target,
-                              )
-                            }
-                          >
-                            {getApplicantWork(applicant, today).label}
-                          </Button>
-                        )}
-                        <StageActionButtons
-                          applicant={applicant}
-                          isPending={pendingIds.has(applicant.id)}
-                          onMove={(stage, trigger) => onMove(applicant, stage, trigger)}
-                          onReject={(trigger) => onReject(applicant, trigger)}
-                          onOpenDetail={(trigger) => onSelect(applicant.id, trigger)}
-                          className="max-sm:flex-col max-sm:items-end"
-                        />
-                      </div>
-                    </TableCell>
-                  </TableRow>
-                ))}
+                      </TableCell>
+                    </TableRow>
+                  )
+                })}
               </TableBody>
             </Table>
           </div>

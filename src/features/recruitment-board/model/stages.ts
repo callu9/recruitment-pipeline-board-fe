@@ -130,14 +130,6 @@ export function retireRecruitmentWork(applicant: Applicant, at: string, notify =
   }
 }
 
-export function getForwardActionLabel(currentStage: ApplicantStage) {
-  const destination = getAllowedNextStages(currentStage).find((stage) => stage !== 'REJECTED')
-  if (!destination) return '종료됨'
-  if (destination === 'HIRED') return '최종 합격'
-  if (destination === 'OFFER') return '처우 협의'
-  return '면접 진행'
-}
-
 export function getCurrentStageEvaluation(applicant: Applicant) {
   const type = STAGE_EVALUATION_TYPES[applicant.stage]
   return type

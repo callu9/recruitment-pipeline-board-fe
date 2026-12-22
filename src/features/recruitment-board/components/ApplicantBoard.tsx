@@ -1,93 +1,101 @@
-import { useState, type ReactNode } from 'react'
-import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
+import { useState } from 'react'
+import styles from '../../../App.module.css'
 import type { Applicant } from '../model/applicant.types'
 import { BOARD_PAGE_SIZE, groupApplicantsByStage } from '../model/applicantBoard'
-import { STAGES } from '../model/stages'
-import { accessibleApplicantName, dateLabel } from '../model/viewLabels'
+import { getApplicantWorkLine } from '../model/applicantWork'
+import { isTerminalStage, STAGES } from '../model/stages'
+import { accessibleApplicantName } from '../model/viewLabels'
+
+/** An ended column starts with this many cards; the rest open on request. */
+const CLOSED_PREVIEW_SIZE = 3
 
 export function ApplicantBoard({
   applicants,
   selectedId,
   pendingIds,
   onSelect,
-  renderActions,
+  today,
 }: {
   applicants: Applicant[]
   selectedId: string | null
   pendingIds: ReadonlySet<string>
-  onSelect: (id: string, trigger: HTMLButtonElement) => void
-  renderActions: (applicant: Applicant) => ReactNode
+  onSelect: (id: string, trigger: HTMLElement) => void
+  today: string
 }) {
   const groups = groupApplicantsByStage(applicants)
   const [limits, setLimits] = useState<Record<string, number>>({})
   return (
-    <div className="max-w-full overflow-x-auto pb-2">
-      <div className="grid min-w-280 grid-cols-5 gap-3">
+    <div className={styles.boardScroll}>
+      <div className={styles.board}>
         {STAGES.map(({ code, label }) => {
           const items = groups[code]
-          const limit = limits[code] ?? BOARD_PAGE_SIZE
+          const closed = isTerminalStage(code)
+          const limit = limits[code] ?? (closed ? CLOSED_PREVIEW_SIZE : BOARD_PAGE_SIZE)
           return (
             <section
               key={code}
               aria-labelledby={`board-${code}`}
-              className="flex max-h-176 min-w-0 flex-col rounded-lg border bg-muted/40"
+              className={closed ? `${styles.column} ${styles.closedColumn}` : styles.column}
             >
-              <h3 id={`board-${code}`} className="p-3 text-sm font-semibold">
-                {label} <span className="text-muted-foreground">{items.length}명</span>
+              <h3 id={`board-${code}`}>
+                {label} <span>{items.length}명</span>
               </h3>
               {items.length === 0 ? (
-                <p className="p-3 pt-0 text-sm text-muted-foreground">지원자 없음</p>
+                <p>지원자 없음</p>
               ) : (
-                <ul className="grid min-h-0 gap-2 overflow-y-auto p-3 pt-0">
-                  {items.slice(0, limit).map((applicant) => (
-                    <li
-                      key={applicant.id}
-                      data-applicant-id={applicant.id}
-                      aria-busy={pendingIds.has(applicant.id)}
-                      data-state={selectedId === applicant.id ? 'selected' : undefined}
-                      className="grid gap-2 rounded-lg border bg-background p-3 data-[state=selected]:border-ring"
-                    >
-                      <Button
-                        data-applicant-trigger
-                        type="button"
-                        variant="applicant"
-                        size="applicant"
-                        aria-label={`지원자 상세 보기: ${accessibleApplicantName(applicant)}`}
-                        aria-pressed={selectedId === applicant.id}
-                        onClick={(event) => onSelect(applicant.id, event.currentTarget)}
+                <ul className={styles.cards}>
+                  {items.slice(0, limit).map((applicant) => {
+                    const next = closed ? null : getApplicantWorkLine(applicant, today)
+                    return (
+                      <li
+                        key={applicant.id}
+                        data-applicant-id={applicant.id}
+                        aria-busy={pendingIds.has(applicant.id)}
+                        data-state={selectedId === applicant.id ? 'selected' : undefined}
                       >
-                        <span className="grid min-w-0 gap-1">
+                        <button
+                          data-applicant-trigger={applicant.id}
+                          type="button"
+                          className={styles.card}
+                          aria-label={`지원자 상세 보기: ${accessibleApplicantName(applicant)}`}
+                          aria-haspopup="dialog"
+                          onClick={(event) => onSelect(applicant.id, event.currentTarget)}
+                        >
                           <strong>{applicant.name}</strong>
-                          <span className="text-xs whitespace-normal text-muted-foreground">
-                            {applicant.role} · 지원 {dateLabel(applicant.appliedAt)}
+                          <span>
+                            {applicant.role}
+                            {!closed && applicant.owner && ` · ${applicant.owner}`}
                           </span>
-                        </span>
-                      </Button>
-                      <Badge
-                        variant={
-                          applicant.stage === 'REJECTED'
-                            ? 'destructive'
-                            : applicant.stage === 'HIRED'
-                              ? 'outline'
-                              : 'secondary'
-                        }
-                      >
-                        {label}
-                      </Badge>
-                      {renderActions(applicant)}
-                    </li>
-                  ))}
+                          {next && (
+                            <span
+                              className={
+                                next.late ? `${styles.cardWork} ${styles.late}` : styles.cardWork
+                              }
+                            >
+                              {next.work.label}
+                              {next.due && ` · ${next.due}`}
+                            </span>
+                          )}
+                        </button>
+                      </li>
+                    )
+                  })}
                   {items.length > limit && (
                     <li>
-                      <Button
+                      <button
                         type="button"
-                        variant="outline"
-                        className="w-full"
-                        onClick={() => setLimits({ ...limits, [code]: limit + BOARD_PAGE_SIZE })}
+                        className={styles.more}
+                        onClick={() =>
+                          setLimits({
+                            ...limits,
+                            [code]: limit < BOARD_PAGE_SIZE ? BOARD_PAGE_SIZE : limit + BOARD_PAGE_SIZE,
+                          })
+                        }
                       >
-                        더 보기
-                      </Button>
+                        {limit < BOARD_PAGE_SIZE
+                          ? `${Math.min(items.length, BOARD_PAGE_SIZE) - limit}명 더 보기`
+                          : '더 보기'}
+                      </button>
                     </li>
                   )}
                 </ul>

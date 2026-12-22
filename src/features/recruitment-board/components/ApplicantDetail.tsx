@@ -1,15 +1,15 @@
 import {
-  getApplicantWork,
-  getOperationPane,
+  getApplicantWorkLine,
+  getLifecycleLine,
   type ApplicantWorkTarget,
 } from '../model/applicantWork'
-import { formatWorkspaceDueDate } from '../model/workspaceSelectors'
+import { ChevronDownIcon } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { ApplicantOperations } from './ApplicantOperations'
 import { personKey, getEvaluationCriteria, type ApplicantOperation } from '../model/operations'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from 'react'
 import styles from '../../../App.module.css'
-import { StageActionButtons } from './ApplicantsView'
 import {
   SCHEDULE_STATUS_LABELS,
   type Applicant,
@@ -18,12 +18,14 @@ import {
   type Position,
   type SubmitApplicantFeedbackRequest,
 } from '../model/applicant.types'
+import { getAllowedNextStages } from '../model/stages'
 import {
+  formatWorkspaceDate,
+  formatWorkspaceDueDate,
   getCurrentPendingEvaluation,
   isCurrentInterviewSchedule,
   isRecruiting,
 } from '../model/workspaceSelectors'
-import { StatusPill } from './StatusPill'
 import { FeedbackForm } from './FeedbackForm'
 import { dateLabel, fullDateLabel, stageLabel, stageLabelForEvaluation } from '../model/viewLabels'
 
@@ -35,7 +37,6 @@ export function ApplicantDetail({
   onRetryPositions,
   onClose,
   onMove,
-  onReject,
   onCorrection,
   onSubmitFeedback,
   isPending,
@@ -56,7 +57,6 @@ export function ApplicantDetail({
   positions: Position[]
   onClose: () => void
   onMove: (stage: ApplicantStage, trigger?: HTMLButtonElement) => void
-  onReject: (trigger?: HTMLButtonElement) => void
   onCorrection: (trigger?: HTMLButtonElement) => void
   onSubmitFeedback: (evaluationId: string, values: SubmitApplicantFeedbackRequest) => void
   isPending: boolean
@@ -66,18 +66,20 @@ export function ApplicantDetail({
 }) {
   const dialogRef = useRef<HTMLDialogElement>(null)
   const onCloseRef = useRef(onClose)
+  const pressedBackdrop = useRef(false)
+  const lastFocus = useRef<HTMLElement | null>(null)
   const titleId = `detail-title-${applicant.id}`
-  const positionTitle = positions.find((position) => position.id === applicant.positionId)?.title
-  const work = getApplicantWork(applicant, today)
+  const position = positions.find((item) => item.id === applicant.positionId)
+  const next = getApplicantWorkLine(applicant, today)
+  const lifecycle = getLifecycleLine(applicant)
+  // Only an applicant still in recruiting moves on; the forward stage is preselected.
+  const nextStages = isRecruiting(applicant) ? getAllowedNextStages(applicant.stage) : []
+  const [chosenStage, setChosenStage] = useState<ApplicantStage | null>(null)
+  const targetStage = chosenStage && nextStages.includes(chosenStage) ? chosenStage : nextStages[0]
   // The evaluation shortcut opens the earliest active pending evaluation, whatever the overall next action is.
   const currentEvaluationId = getCurrentPendingEvaluation(applicant)?.id
   // Without the applicant's position the criteria are unknown, not empty.
-  const criteriaUnavailable =
-    Boolean(applicant.positionId) &&
-    !positions.some((position) => position.id === applicant.positionId)
-  const [pane, setPane] = useState<'work' | 'support' | 'history'>(
-    initialTarget ? getOperationPane(applicant, initialTarget) : 'work',
-  )
+  const criteriaUnavailable = Boolean(applicant.positionId) && !position
   onCloseRef.current = onClose
   const focusWorkRef = useRef(focusWork)
   function focusWork(target: ApplicantWorkTarget) {
@@ -111,12 +113,23 @@ export function ApplicantDetail({
     const dialog = dialogRef.current
     if (!dialog) return
     const close = () => onCloseRef.current()
-    if (!dialog.open) dialog.show()
+    // Modal: focus stays inside and the page behind is inert until the panel closes.
+    if (!dialog.open) dialog.showModal()
     dialog.addEventListener('close', close)
     dialog.querySelector<HTMLButtonElement>('button')?.focus()
     if (initialTarget) focusWork(initialTarget)
     return () => dialog.removeEventListener('close', close)
   }, [initialTarget])
+  // A control disabled for a save drops focus to the body; put it back in the panel when the save ends.
+  useLayoutEffect(() => {
+    const dialog = dialogRef.current
+    if (isPending || !dialog || document.activeElement !== document.body) return
+    const last = lastFocus.current
+    ;(last?.isConnected && !last.matches(':disabled')
+      ? last
+      : dialog.querySelector<HTMLElement>('button')
+    )?.focus({ preventScroll: true })
+  }, [isPending])
   function canLeave() {
     return (
       !dialogRef.current?.querySelector('[data-draft-error="true"]') ||
@@ -124,17 +137,242 @@ export function ApplicantDetail({
     )
   }
   function close() {
-    if (canLeave()) dialogRef.current?.close()
+    const dialog = dialogRef.current
+    if (!dialog || dialog.hasAttribute('data-closing') || !canLeave()) return
+    dialog.setAttribute('data-closing', '')
+    // Close once the leave animation ends; none runs under reduced motion.
+    const leaving = dialog.getAnimations?.() ?? []
+    if (leaving.length)
+      void Promise.allSettled(leaving.map((animation) => animation.finished)).then(() =>
+        dialog.close(),
+      )
+    else dialog.close()
   }
-  function openWork() {
-    setPane(getOperationPane(applicant, work.target))
-    requestAnimationFrame(() => focusWork(work.target))
+  // A click on the backdrop reaches the dialog element itself, outside its box.
+  function onBackdrop(event: MouseEvent<HTMLDialogElement>) {
+    if (event.target !== event.currentTarget) return false
+    const box = event.currentTarget.getBoundingClientRect()
+    return (
+      event.clientX < box.left ||
+      event.clientX > box.right ||
+      event.clientY < box.top ||
+      event.clientY > box.bottom
+    )
   }
+  const info = (
+    <>
+      <h3>지원 정보</h3>
+      <dl className={styles.detailList}>
+        <div>
+          <dt>담당자</dt>
+          <dd>{applicant.owner ?? '미지정'}</dd>
+        </div>
+        <div>
+          <dt>포지션</dt>
+          <dd>{position?.title ?? '미지정'}</dd>
+        </div>
+        <div>
+          <dt>지원일</dt>
+          <dd>{fullDateLabel(applicant.appliedAt)}</dd>
+        </div>
+        {applicant.dueDate && (
+          <div>
+            <dt>마감일</dt>
+            <dd>{formatWorkspaceDueDate(applicant.dueDate, isRecruiting(applicant), today)}</dd>
+          </div>
+        )}
+        {lifecycle && (
+          <div>
+            <dt>지원 상태</dt>
+            <dd>{lifecycle}</dd>
+          </div>
+        )}
+        <div>
+          <dt>이메일</dt>
+          <dd>{applicant.email}</dd>
+        </div>
+        <div>
+          <dt>연락처</dt>
+          <dd>{applicant.phone}</dd>
+        </div>
+      </dl>
+      {(applicant.resumeUrl || applicant.portfolioUrl) && (
+        <p className="flex flex-wrap gap-3 underline underline-offset-4">
+          {applicant.resumeUrl && (
+            <a href={applicant.resumeUrl} target="_blank" rel="noreferrer">
+              이력서 열기
+            </a>
+          )}
+          {applicant.portfolioUrl && (
+            <a href={applicant.portfolioUrl} target="_blank" rel="noreferrer">
+              포트폴리오 열기
+            </a>
+          )}
+        </p>
+      )}
+      <Button
+        type="button"
+        variant="outline"
+        className="justify-self-start"
+        onClick={(event) => onCorrection(event.currentTarget)}
+      >
+        단계 수정
+      </Button>
+      <details className={styles.detailSection}>
+        <summary className={styles.operationSummary}>
+          이 지원자의 다른 지원
+          <ChevronDownIcon aria-hidden="true" />
+        </summary>
+        <div className="grid justify-items-start gap-2">
+          <details>
+            <summary>지원 ID</summary>
+            <p>
+              지원자: {personKey(applicant)} · 지원 ID: {applicant.id}
+            </p>
+          </details>
+          {applications
+            .filter((item) => personKey(item) === personKey(applicant))
+            .map((item) => (
+              <Button
+                key={item.id}
+                variant="outline"
+                type="button"
+                className="h-auto min-h-9 max-w-full whitespace-normal"
+                aria-label={`연결 지원 보기: ${item.name} · ${item.id}`}
+                disabled={item.id === applicant.id}
+                onClick={() => onRelatedSelect(item.id)}
+              >
+                {item.name} ·{' '}
+                {positions.find((candidate) => candidate.id === item.positionId)?.title ?? '미지정'}{' '}
+                · {stageLabel(item.stage)} · {fullDateLabel(item.appliedAt)}
+                {item.previousApplicationId && ' · 재지원'}
+              </Button>
+            ))}
+        </div>
+      </details>
+      <details className={styles.detailSection}>
+        <summary className={styles.operationSummary}>
+          포지션별 전형 기준
+          <ChevronDownIcon aria-hidden="true" />
+        </summary>
+        <p>{position?.evaluationCriteria || '공통 기준: 평가자·점수·근거 코멘트'}</p>
+        <p>과제: {position?.assignment || '없음'}</p>
+        <p>필요 면접 회차: {position?.requiredInterviewRounds ?? 1}</p>
+        <p>JD: {position?.description || '미등록'}</p>
+      </details>
+    </>
+  )
+  const evaluation = (
+    <>
+      <h3>평가</h3>
+      <div data-work-target="evaluation" className={styles.evaluationList}>
+        {(applicant.evaluations ?? []).map((evaluation) => (
+          <div
+            data-current-work={evaluation.id === currentEvaluationId || undefined}
+            className={styles.evaluation}
+            key={evaluation.id}
+          >
+            <span>{stageLabelForEvaluation(evaluation.type, evaluation.round)}</span>
+            <span className={evaluation.status === 'PENDING' ? styles.muted : undefined}>
+              {evaluation.status === 'PENDING' ? '작성 필요' : `${evaluation.score ?? '—'}점`}
+            </span>
+            <small>
+              {evaluation.reviewer} ·{' '}
+              {evaluation.submittedAt
+                ? `작성 ${fullDateLabel(evaluation.submittedAt)}`
+                : `마감 ${dateLabel(evaluation.dueDate)}`}
+            </small>
+            {evaluation.comment && <p className={styles.evaluationComment}>{evaluation.comment}</p>}
+            {evaluation.criteriaScores?.length ? (
+              <p>
+                기준별 점수:{' '}
+                {evaluation.criteriaScores
+                  .map(({ criterion, score }) => `${criterion} ${score}/5`)
+                  .join(' · ')}
+              </p>
+            ) : null}
+            {evaluation.active === false && <small>이전 단계 기록</small>}
+            <FeedbackForm
+              key={`${evaluation.id}:${evaluation.submittedAt ?? ''}:${evaluation.score ?? ''}`}
+              evaluation={evaluation}
+              criteria={getEvaluationCriteria(position)}
+              criteriaUnavailable={criteriaUnavailable}
+              onRetryCriteria={onRetryPositions}
+              isPending={feedbackPending}
+              error={
+                feedbackError?.evaluationId === evaluation.id ? feedbackError.message : undefined
+              }
+              onSubmit={(values) => onSubmitFeedback(evaluation.id, values)}
+            />
+            {evaluation.revisions?.map((revision, index) => (
+              <p key={index}>
+                이전 평가: {revision.score}점
+                {revision.criteriaScores?.length
+                  ? ` (${revision.criteriaScores.map(({ criterion, score }) => `${criterion} ${score}/5`).join(' · ')})`
+                  : ''}{' '}
+                · {revision.reviewer} · {revision.comment} · 수정 사유: {revision.reason}
+              </p>
+            ))}
+          </div>
+        ))}
+      </div>
+    </>
+  )
+  const schedule = (
+    <>
+      <h3>
+        {applicant.schedule && !isCurrentInterviewSchedule(applicant) ? '이전 면접 일정' : '일정'}
+      </h3>
+      {applicant.schedule ? (
+        <p>
+          {fullDateLabel(applicant.schedule.date)} · {applicant.schedule.startTime}–
+          {applicant.schedule.endTime}
+          <br />
+          {applicant.schedule.format === 'VIDEO' ? '화상 면접' : '대면 면접'} ·{' '}
+          {applicant.schedule.interviewer} ·{' '}
+          {SCHEDULE_STATUS_LABELS[applicant.schedule.status ?? 'PLANNED']}
+        </p>
+      ) : (
+        <p className={styles.muted}>등록된 일정이 없습니다.</p>
+      )}
+      {applicant.schedule?.history?.map((item, index) => (
+        <p key={index} className={styles.muted}>
+          일정 이력: {item.round ?? 1}회차 · {formatWorkspaceDate(item.date)} {item.startTime} ·{' '}
+          {SCHEDULE_STATUS_LABELS[item.status ?? 'PLANNED']}
+        </p>
+      ))}
+    </>
+  )
+  const record = (
+    <>
+      <h3>기록</h3>
+      <p>{applicant.note || '등록된 메모가 없습니다.'}</p>
+      {applicant.rejectionReason && (
+        <p className={styles.note}>
+          <strong>불합격 사유</strong>
+          <br />
+          {applicant.rejectionReason}
+          {applicant.rejectionMemo && (
+            <>
+              <br />
+              {applicant.rejectionMemo}
+            </>
+          )}
+        </p>
+      )}
+      {(applicant.notes ?? []).map((note) => (
+        <p className={styles.note} key={note.id}>
+          <strong>{note.author}</strong> · {fullDateLabel(note.createdAt)}
+          <br />
+          {note.text}
+        </p>
+      ))}
+    </>
+  )
   return (
     <dialog
       ref={dialogRef}
       className={styles.detailPanel}
-      role="dialog"
       aria-labelledby={titleId}
       onCancel={(event) => {
         event.preventDefault()
@@ -146,328 +384,95 @@ export function ApplicantDetail({
           close()
         }
       }}
+      onFocus={(event) => {
+        lastFocus.current = event.target
+      }}
+      onMouseDown={(event) => {
+        pressedBackdrop.current = onBackdrop(event)
+      }}
+      onClick={(event) => {
+        // A drag that only ends on the backdrop (a text selection) must not close the panel.
+        if (pressedBackdrop.current && onBackdrop(event)) close()
+      }}
     >
       <div className={styles.detailHeader}>
         <div>
-          <div className="flex flex-wrap items-center gap-2">
-            <h2 id={titleId}>{applicant.name}</h2>
-            <StatusPill
-              tone={
-                applicant.stage === 'HIRED'
-                  ? 'green'
-                  : applicant.stage === 'REJECTED'
-                    ? 'red'
-                    : 'blue'
-              }
-            >
-              {stageLabel(applicant.stage)}
-            </StatusPill>
-          </div>
-          <p className={styles.muted}>
-            {applicant.role} · 담당 {applicant.owner ?? '미지정'}
+          <h2 id={titleId}>{applicant.name}</h2>
+          <p>
+            {applicant.role} · {stageLabel(applicant.stage)}
           </p>
         </div>
-        <Button type="button" variant="outline" aria-label="상세 패널 닫기" onClick={close}>
+        <Button type="button" variant="ghost" aria-label="상세 패널 닫기" onClick={close}>
           닫기
         </Button>
       </div>
-      <div role="tablist" aria-label="지원자 상세 영역" className={styles.detailTabs}>
-        {(
-          [
-            ['work', '업무'],
-            ['support', '지원 정보'],
-            ['history', '이력'],
-          ] as const
-        ).map(([value, label], index) => (
-          <Button
-            key={value}
-            id={`${titleId}-tab-${value}`}
-            role="tab"
-            aria-selected={pane === value}
-            aria-controls={`${titleId}-pane-${value}`}
-            tabIndex={pane === value ? 0 : -1}
-            variant={pane === value ? 'secondary' : 'ghost'}
-            onClick={() => setPane(value)}
-            onKeyDown={(event) => {
-              const values = ['work', 'support', 'history'] as const
-              const next =
-                event.key === 'ArrowRight'
-                  ? (index + 1) % 3
-                  : event.key === 'ArrowLeft'
-                    ? (index + 2) % 3
-                    : event.key === 'Home'
-                      ? 0
-                      : event.key === 'End'
-                        ? 2
-                        : -1
-              if (next < 0) return
-              event.preventDefault()
-              setPane(values[next])
-              document.getElementById(`${titleId}-tab-${values[next]}`)?.focus()
-            }}
-          >
-            {label}
-          </Button>
-        ))}
-      </div>
-      <div
-        role="tabpanel"
-        id={`${titleId}-pane-work`}
-        aria-labelledby={`${titleId}-tab-work`}
-        hidden={pane !== 'work'}
-      >
-        <section className={styles.workSummary}>
-          <h3>{work.label}</h3>
-          <p>{work.reason}</p>
-          <p>{formatWorkspaceDueDate(work.dueDate, Boolean(work.dueDate))}</p>
-          <Button type="button" disabled={isPending} onClick={openWork}>
-            {work.label}
-          </Button>
-        </section>
-        <section
-          data-work-target="evaluation"
-          className={styles.detailSection}
-          aria-labelledby={`${titleId}-evaluation`}
+      {targetStage && (
+        <div
+          className={styles.moveRow}
+          role="group"
+          aria-label="현재 채용 단계"
+          aria-busy={isPending}
         >
-          <h3 id={`${titleId}-evaluation`}>평가</h3>
-          <div className={styles.evaluationList}>
-            {(applicant.evaluations ?? []).map((evaluation) => (
-              <div
-                data-current-work={evaluation.id === currentEvaluationId || undefined}
-                className={styles.evaluation}
-                key={evaluation.id}
-              >
-                <span>{stageLabelForEvaluation(evaluation.type, evaluation.round)}</span>
-                <StatusPill tone={evaluation.status === 'PENDING' ? 'amber' : 'green'}>
-                  {evaluation.status === 'PENDING' ? '작성 필요' : `${evaluation.score ?? '—'}점`}
-                </StatusPill>
-                <small>
-                  {evaluation.reviewer} ·{' '}
-                  {evaluation.submittedAt
-                    ? `작성 ${fullDateLabel(evaluation.submittedAt)}`
-                    : `마감 ${dateLabel(evaluation.dueDate)}`}
-                </small>
-                {evaluation.comment && (
-                  <p className={styles.evaluationComment}>{evaluation.comment}</p>
-                )}
-                {evaluation.criteriaScores?.length ? (
-                  <p>
-                    기준별 점수:{' '}
-                    {evaluation.criteriaScores
-                      .map(({ criterion, score }) => `${criterion} ${score}/5`)
-                      .join(' · ')}
-                  </p>
-                ) : null}
-                {evaluation.active === false && <small>이전 단계 기록</small>}
-                <FeedbackForm
-                  key={`${evaluation.id}:${evaluation.submittedAt ?? ''}:${evaluation.score ?? ''}`}
-                  evaluation={evaluation}
-                  criteria={getEvaluationCriteria(
-                    positions.find((position) => position.id === applicant.positionId),
-                  )}
-                  criteriaUnavailable={criteriaUnavailable}
-                  onRetryCriteria={onRetryPositions}
-                  isPending={feedbackPending}
-                  error={
-                    feedbackError?.evaluationId === evaluation.id
-                      ? feedbackError.message
-                      : undefined
-                  }
-                  onSubmit={(values) => onSubmitFeedback(evaluation.id, values)}
-                />
-                {evaluation.revisions?.map((revision, index) => (
-                  <p key={index}>
-                    이전 평가: {revision.score}점
-                    {revision.criteriaScores?.length
-                      ? ` (${revision.criteriaScores.map(({ criterion, score }) => `${criterion} ${score}/5`).join(' · ')})`
-                      : ''}{' '}
-                    · {revision.reviewer} · {revision.comment} · 수정 사유: {revision.reason}
-                  </p>
-                ))}
-              </div>
+          <NativeSelect
+            aria-label="이동할 단계"
+            value={targetStage}
+            disabled={isPending}
+            onChange={(event) => setChosenStage(event.target.value as ApplicantStage)}
+          >
+            {nextStages.map((stage) => (
+              <NativeSelectOption key={stage} value={stage}>
+                {stageLabel(stage)}
+              </NativeSelectOption>
             ))}
-          </div>
-        </section>
-        <section className={styles.detailSection} aria-labelledby={`${titleId}-schedule`}>
-          <h3 id={`${titleId}-schedule`}>
-            {applicant.schedule && !isCurrentInterviewSchedule(applicant)
-              ? '이전 면접 일정'
-              : '일정'}
-          </h3>
-          {applicant.schedule ? (
-            <p>
-              {fullDateLabel(applicant.schedule.date)} · {applicant.schedule.startTime}–
-              {applicant.schedule.endTime}
-              <br />
-              {applicant.schedule.format === 'VIDEO' ? '화상 면접' : '대면 면접'} ·{' '}
-              {applicant.schedule.interviewer} ·{' '}
-              {SCHEDULE_STATUS_LABELS[applicant.schedule.status ?? 'PLANNED']}
-            </p>
-          ) : (
-            <p className={styles.muted}>등록된 일정이 없습니다.</p>
-          )}
-        </section>
-        <div className={styles.detailActions} role="group" aria-label="현재 채용 단계">
-          <StageActionButtons
-            applicant={applicant}
-            isPending={isPending}
-            onMove={onMove}
-            onReject={onReject}
-          />
-        </div>
-      </div>
-      <div
-        role="tabpanel"
-        id={`${titleId}-pane-support`}
-        aria-labelledby={`${titleId}-tab-support`}
-        hidden={pane !== 'support'}
-      >
-        <div className={styles.detailActions}>
+          </NativeSelect>
           <Button
             type="button"
-            variant="outline"
-            onClick={(event) => onCorrection(event.currentTarget)}
+            disabled={isPending}
+            onClick={(event) => onMove(targetStage, event.currentTarget)}
           >
-            단계 수정
+            {isPending ? '저장 중' : '이동'}
           </Button>
         </div>
-        <section className={styles.detailSection}>
-          <h3>이 지원자의 다른 지원</h3>
-          <details>
-            <summary>지원 ID</summary>
-            <p>
-              지원자: {personKey(applicant)} · 지원 ID: {applicant.id}
-            </p>
-          </details>
-          {applications
-            .filter((item) => personKey(item) === personKey(applicant))
-            .map((item) => (
-              <p key={item.id}>
-                <Button
-                  variant="outline"
-                  type="button"
-                  aria-label={`연결 지원 보기: ${item.name} · ${item.id}`}
-                  disabled={item.id === applicant.id}
-                  onClick={() => onRelatedSelect(item.id)}
-                >
-                  {item.name} ·{' '}
-                  {positions.find((position) => position.id === item.positionId)?.title ?? '미지정'}{' '}
-                  · {stageLabel(item.stage)} · {fullDateLabel(item.appliedAt)}
-                  {item.previousApplicationId && ' · 재지원'}
-                </Button>
-              </p>
-            ))}
-        </section>
-        <section className={styles.detailSection}>
-          <h3>포지션별 전형 기준</h3>
-          <p>
-            {positions.find((position) => position.id === applicant.positionId)
-              ?.evaluationCriteria || '공통 기준: 평가자·점수·근거 코멘트'}
-          </p>
-          <p>
-            과제:{' '}
-            {positions.find((position) => position.id === applicant.positionId)?.assignment ||
-              '없음'}
-          </p>
-          <p>
-            필요 면접 회차:{' '}
-            {positions.find((position) => position.id === applicant.positionId)
-              ?.requiredInterviewRounds ?? 1}
-          </p>
-          <p>
-            JD:{' '}
-            {positions.find((position) => position.id === applicant.positionId)?.description ||
-              '미등록'}
-          </p>
-        </section>
-        <section className={styles.detailSection} aria-labelledby={`${titleId}-summary`}>
-          <h3 id={`${titleId}-summary`}>기본 정보</h3>
-          <dl className={styles.detailList}>
-            <div>
-              <dt>담당자</dt>
-              <dd>{applicant.owner ?? '미지정'}</dd>
-            </div>
-            <div>
-              <dt>포지션</dt>
-              <dd>{positionTitle ?? '미지정'}</dd>
-            </div>
-            <div>
-              <dt>지원일</dt>
-              <dd>{fullDateLabel(applicant.appliedAt)}</dd>
-            </div>
-            <div>
-              <dt>다음 할 일</dt>
-              <dd>{work.label}</dd>
-            </div>
-            <div>
-              <dt>마감일</dt>
-              <dd>{formatWorkspaceDueDate(applicant.dueDate, isRecruiting(applicant))}</dd>
-            </div>
-          </dl>
-        </section>
-      </div>
-      <div hidden={pane === 'history'}>
-        <ApplicantOperations
-          pane={pane === 'support' ? 'support' : 'work'}
-          today={today}
-          positions={positions}
-          applicant={applicant}
-          actor={actor}
-          pending={isPending}
-          save={onOperation}
-        />
-      </div>
-      <div
-        role="tabpanel"
-        id={`${titleId}-pane-history`}
-        aria-labelledby={`${titleId}-tab-history`}
-        hidden={pane !== 'history'}
-      >
-        <section className={styles.detailSection} aria-labelledby={`${titleId}-notes`}>
-          <h3 id={`${titleId}-notes`}>메모</h3>
-          <p>{applicant.note || '등록된 메모가 없습니다.'}</p>
-          {applicant.rejectionReason && (
-            <p className={styles.note}>
-              <strong>불합격 사유</strong>
-              <br />
-              {applicant.rejectionReason}
-              {applicant.rejectionMemo && (
-                <>
-                  <br />
-                  {applicant.rejectionMemo}
-                </>
-              )}
-            </p>
-          )}
-          {(applicant.notes ?? []).map((note) => (
-            <p className={styles.note} key={note.id}>
-              <strong>{note.author}</strong> · {fullDateLabel(note.createdAt)}
-              <br />
-              {note.text}
-            </p>
-          ))}
-        </section>
-        <section className={styles.detailSection} aria-labelledby={`${titleId}-timeline`}>
-          <h3 id={`${titleId}-timeline`}>타임라인</h3>
-          <ol className={styles.timeline}>
-            {(applicant.timeline ?? []).map((event) => (
-              <li key={event.id}>
-                <span>{fullDateLabel(event.at)}</span>
-                {event.label}
-                {event.rejectionReason && ` · 사유: ${event.rejectionReason}`}
-                {event.rejectionMemo && ` · ${event.rejectionMemo}`}
-                {event.actor && ` · 처리자: ${event.actor}`}
-                {event.reason && ` · ${event.reason}`}
-              </li>
-            ))}
-          </ol>
-        </section>
-        <p className={styles.contact}>
-          {applicant.email}
-          <br />
-          {applicant.phone}
-        </p>{' '}
-      </div>
+      )}
+      {next && (
+        <>
+          <h3>다음 할 일</h3>
+          <div className={styles.workLine}>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={isPending}
+              onClick={() => requestAnimationFrame(() => focusWork(next.work.target))}
+            >
+              {next.work.label}
+            </Button>
+            {next.due && <span className={next.late ? styles.late : styles.muted}>{next.due}</span>}
+          </div>
+          <p className={styles.muted}>{next.work.reason}</p>
+        </>
+      )}
+      <ApplicantOperations
+        today={today}
+        positions={positions}
+        applicant={applicant}
+        actor={actor}
+        pending={isPending}
+        save={onOperation}
+        sections={{ info, evaluation, schedule, record }}
+      />
+      <h3>이력</h3>
+      <ol className={styles.timeline}>
+        {(applicant.timeline ?? []).map((event) => (
+          <li key={event.id}>
+            <span>{fullDateLabel(event.at)}</span>
+            {event.label}
+            {event.rejectionReason && ` · 사유: ${event.rejectionReason}`}
+            {event.rejectionMemo && ` · ${event.rejectionMemo}`}
+            {event.actor && ` · 처리자: ${event.actor}`}
+            {event.reason && ` · ${event.reason}`}
+          </li>
+        ))}
+      </ol>
     </dialog>
   )
 }

@@ -36,7 +36,8 @@ export interface WorkspaceFilters {
   name: string
   role: ApplicantRole | 'ALL'
   owner: string
-  stage: ApplicantStage | 'ALL'
+  /** ACTIVE keeps applicants still in recruiting (isRecruiting); it is the default of the list. */
+  stage: ApplicantStage | 'ALL' | 'ACTIVE'
   noSchedule: boolean
   overdue: boolean
   positionId: string
@@ -46,7 +47,7 @@ export const EMPTY_FILTERS: WorkspaceFilters = {
   name: '',
   role: 'ALL',
   owner: 'ALL',
-  stage: 'ALL',
+  stage: 'ACTIVE',
   noSchedule: false,
   overdue: false,
   positionId: '',
@@ -226,7 +227,12 @@ export function filterWorkspaceApplicants(
     if (name && !applicant.name.toLowerCase().includes(name)) return false
     if (filters.role !== 'ALL' && applicant.role !== filters.role) return false
     if (filters.owner !== 'ALL' && applicant.owner !== filters.owner) return false
-    if (filters.stage !== 'ALL' && applicant.stage !== filters.stage) return false
+    if (
+      filters.stage === 'ACTIVE'
+        ? !isRecruiting(applicant)
+        : filters.stage !== 'ALL' && applicant.stage !== filters.stage
+    )
+      return false
     if (filters.positionId && applicant.positionId !== filters.positionId) return false
     if (filters.noSchedule && !needsInterviewSchedule(applicant)) return false
     if (filters.overdue && !isOverdue(applicant, today)) return false

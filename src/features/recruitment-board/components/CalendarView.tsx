@@ -156,7 +156,7 @@ export function CalendarView({
                 <button
                   type="button"
                   key={event.id}
-                  className={`${styles.calendarEvent} ${styles[`event${event.type}`]}`}
+                  className={styles.calendarEvent}
                   aria-label={`${event.applicantName} ${event.label} · ${event.applicantId}`}
                   onClick={(clickEvent) => onSelect(event.applicantId, clickEvent.currentTarget)}
                 >

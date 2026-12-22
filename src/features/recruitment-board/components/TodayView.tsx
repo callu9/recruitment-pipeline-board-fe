@@ -53,6 +53,7 @@ export function TodayView({
         <div className={styles.queue}>
           {items.map((applicant) => {
             const label = accessibleApplicantName(applicant)
+            const next = work ?? getApplicantWork(applicant, today)
             return (
               <div className={styles.queueItem} key={applicant.id}>
                 <div>
@@ -70,19 +71,15 @@ export function TodayView({
                 </div>
                 <div className={styles.queueMeta}>
                   {meta(applicant)}
-                  <Button
-                    type="button"
-                    aria-label={`상세 보기: ${label}`}
-                    onClick={(event) =>
-                      onSelect(
-                        applicant.id,
-                        event.currentTarget,
-                        (work ?? getApplicantWork(applicant, today)).target,
-                      )
-                    }
-                  >
-                    {(work ?? getApplicantWork(applicant, today)).label}
-                  </Button>
+                  {next && (
+                    <Button
+                      type="button"
+                      aria-label={`상세 보기: ${label}`}
+                      onClick={(event) => onSelect(applicant.id, event.currentTarget, next.target)}
+                    >
+                      {next.label}
+                    </Button>
+                  )}
                 </div>
               </div>
             )
@@ -97,7 +94,7 @@ export function TodayView({
         <div>
           <h2 id="today-heading">오늘 할 일</h2>
         </div>
-        <StatusPill tone="blue">{actionable.length}명</StatusPill>
+        <StatusPill>{actionable.length}명</StatusPill>
       </div>
       <div className={styles.todayGrid}>
         {queue(
