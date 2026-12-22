@@ -8,9 +8,11 @@ import {
   type WorkspaceFilters,
 } from './workspaceSelectors'
 
+export type ApplicantLayout = 'table' | 'board'
 export type View = 'insights' | 'archive' | 'applicants' | 'today' | 'calendar' | 'positions'
 interface NavigationState {
   view: View
+  layout: ApplicantLayout
   filters: WorkspaceFilters
   sort: ApplicantSort
   page: number
@@ -20,6 +22,7 @@ interface NavigationState {
 const views: View[] = ['insights', 'archive', 'applicants', 'today', 'calendar', 'positions']
 const ownedKeys = [
   'view',
+  'layout',
   'name',
   'role',
   'owner',
@@ -39,6 +42,7 @@ export function readWorkspaceUrl(search: string): NavigationState {
   const size = Number(p.get('size'))
   return {
     view: views.includes(p.get('view') as View) ? (p.get('view') as View) : 'applicants',
+    layout: p.get('layout') === 'board' ? 'board' : 'table',
     filters: {
       ...EMPTY_FILTERS,
       name: p.get('name') ?? '',
@@ -69,6 +73,7 @@ function stateUrl(state: NavigationState) {
     if (value !== fallback) url.searchParams.set(key, value)
   }
   put('view', state.view, 'applicants')
+  put('layout', state.layout, 'table')
   put('name', state.filters.name)
   put('role', state.filters.role, 'ALL')
   put('owner', state.filters.owner, 'ALL')
@@ -119,6 +124,10 @@ export function useWorkspaceNavigation(onRestore: () => void) {
     return () => window.removeEventListener('popstate', restore)
   }, [onRestore])
   const setView = useCallback((view: View) => navigate({ view, selectedId: null }), [navigate])
+  const setLayout = useCallback(
+    (layout: ApplicantLayout) => navigate({ layout, page: 1 }, 'replace'),
+    [navigate],
+  )
   const setFilters = useCallback(
     (filters: WorkspaceFilters) => navigate({ filters, page: 1 }, 'replace'),
     [navigate],
@@ -136,5 +145,15 @@ export function useWorkspaceNavigation(onRestore: () => void) {
     (selectedId: string | null) => navigate({ selectedId }),
     [navigate],
   )
-  return { ...state, navigate, setView, setFilters, setSort, setPage, setPageSize, setSelectedId }
+  return {
+    ...state,
+    navigate,
+    setView,
+    setLayout,
+    setFilters,
+    setSort,
+    setPage,
+    setPageSize,
+    setSelectedId,
+  }
 }
