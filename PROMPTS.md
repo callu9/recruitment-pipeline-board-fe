@@ -5129,6 +5129,10 @@ UIXU, 실험 설명, 억지 한글화나 slop이 많은 문장들 등 개선점�
 - 리뷰 반영 후 내가 다시 실행: `npm run lint` exit 0, `npm run test` exit 0(17 파일 341개), `npm run build` exit 0.
 - 사용자 수동 검증: 미검증. 사용자가 이 범위의 미검증을 명시적으로 수락한 것은 아니다. "완료까지 진행" 지시에 따라 조율 세션이 사용자 검증 대기 단계를 건너뛰었고, 수락 여부는 사용자 확인을 기다린다.
 
+- dev 병합(리뷰 후): `origin/dev` 7766944(PR #26 보드 보기, PR #27 시드 날짜 포함)를 병합 커밋 98752f8로 합쳤다. 충돌은 `PROMPTS.md` 하나였고 dev의 파일을 그대로 두고 `[ui-copy]` 섹션만 끝에 붙여 풀었다(`git diff origin/dev -- PROMPTS.md`에서 삭제 줄 0).
+- 병합으로 들어온 코드의 문구: 보드(`ApplicantBoard.tsx`, `applicantBoard.ts`, `useWorkspaceNavigation.ts`)와 시드 코드(`seedApplicants.ts`)에 바꿀 화면 문구는 없었다. 시드의 `면접 준비`·`면접 일정 등록`·`오퍼 발송`·`서류 검토`는 `stages.ts`가 만드는 문구와 같아 시드는 수정하지 않았다. 바꾼 것은 보드 테스트 기대값 `면접 집행 · 이름 · ID` → `면접 진행 · 이름 · ID`(`ApplicantBoard.test.tsx`, 2개 테스트) 하나이며 병합 커밋과 분리한 커밋 7402ab0에 있다.
+- 병합 후 내가 7402ab0에서 다시 실행: `npm run lint` exit 0, `npm run test` exit 0(19 파일 354개; 병합 직후 98752f8에서는 보드 테스트 2개가 옛 문구 때문에 실패했다), `npm run build` exit 0, `node --test .agents/skills/prompt-record/prompt-record.test.mjs` 5개 통과, `git diff --check` 통과, 수용 기준 grep(전체 명령 동일) 종료 1·출력 없음.
+
 ### 연결 커밋
 
 - 예정 메시지:
