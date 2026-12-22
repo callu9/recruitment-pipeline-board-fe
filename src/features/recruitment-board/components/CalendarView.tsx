@@ -51,7 +51,7 @@ export function CalendarView({
   )
   return (
     <section className={styles.view} aria-labelledby="calendar-heading">
-      <div className={styles.viewHeader}>
+      <div className={`${styles.viewHeader} ${styles.calendarHeader}`}>
         <div>
           <h2 id="calendar-heading">캘린더</h2>
           <p>

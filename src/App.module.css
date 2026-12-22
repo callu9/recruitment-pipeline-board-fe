@@ -803,12 +803,20 @@ textarea:focus-visible {
   .mainTabs button {
     padding: 0 12px;
   }
+  .viewHeader {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 10px;
+  }
   .detailPanel {
     width: 100%;
     padding: 22px 18px;
   }
   .headerMeta {
     font-size: 12px;
+  }
+  .calendarFilters {
+    width: 100%;
   }
   .calendarFilters select:not([data-slot]) {
     flex: 1;
@@ -922,9 +930,9 @@ textarea:focus-visible {
     min-width: 7rem;
   }
 }
-/* The heading and the two-row toolbar need about 730px side by side; below that the toolbar gets its own line. */
+/* The heading and the two-row toolbar need about 730px side by side; below that the calendar toolbar gets its own line (other screens keep the 560px rule). */
 @media (max-width: 760px) {
-  .viewHeader {
+  .calendarHeader {
     align-items: flex-start;
     flex-direction: column;
     gap: 10px;
