@@ -1,5 +1,13 @@
 # 채용 파이프라인 보드 개발 명세
 
+## 과제 원문과의 차이
+
+- 과제(`docs/ASSIGNMENT.md`)는 단계별 컬럼 보드 하나를 요구했다.
+- 이 구현은 탭 여섯 개(지원자, 오늘 할 일, 캘린더, 포지션, 리포트, 보관·인재풀)의 채용 운영 화면으로 넓혔다.
+- 지원자 탭은 표가 기본이고, `보드` 보기로 바꾸면 과제의 컬럼 보드가 나온다.
+- 이 문서의 본문은 넓어지기 전에 쓴 부분을 그대로 두었다. 9장(검색·필터)의 선택 함수는 `filterApplicants`로 적혀 있지만 현재 화면은 `filterWorkspaceApplicants`(`model/workspaceSelectors.ts`)를 쓴다. 10장(UI 컴포넌트)은 `RecruitmentBoard` 컬럼 보드 하나를 기준으로 하고, 현재는 탭 여섯 개와 표 기본 화면이 있다. 0장의 `applicants-workspace-ux` 절과 끝의 `workspace-workflow` 절이 이후 구현을 설명한다.
+- 범위를 넓힌 이유와 보기 전환을 둔 경위는 `DECISIONS.md`의 5번에 있다.
+
 ## 0. 기술 기준안
 
 - 빌드 도구: Vite
