@@ -160,9 +160,6 @@ export function getApplicantWork(
     reason: '종료된 지원자의 정보와 후속 기록을 확인하세요.',
   }
 }
-export function isSupportWork(target: ApplicantWorkTarget) {
-  return target === '지원 상태 관리' || target === '보관·복원'
-}
 
 const STAGE_OPERATIONS: Record<ApplicantStage, readonly string[]> = {
   DOCUMENT_REVIEW: ['담당 업무 편집', '평가 계획·재평가', '과제 관리', '연락 기록'],
@@ -170,6 +167,22 @@ const STAGE_OPERATIONS: Record<ApplicantStage, readonly string[]> = {
   OFFER: ['오퍼 관리', '연락 기록', '입사 관리'],
   HIRED: ['입사 관리', '후속 업무 관리'],
   REJECTED: ['연락 기록', '보관·복원'],
+}
+
+const SUPPORT_TITLES = [
+  '포지션 배정 변경',
+  '지원 정보 편집',
+  '지원 상태 관리',
+  '보관·복원',
+  '지원 건 삭제',
+]
+
+/** Which detail tab holds a form; 보관·복원 moves to the work tab for stages that list it up front. */
+export function getOperationPane(applicant: Applicant, title: string): 'work' | 'support' {
+  const listedUpFront = STAGE_OPERATIONS[applicant.stage].includes(title)
+  return SUPPORT_TITLES.includes(title) && !(title === '보관·복원' && listedUpFront)
+    ? 'support'
+    : 'work'
 }
 
 /** Titles of the operation forms shown up front; the work's own form always counts. */

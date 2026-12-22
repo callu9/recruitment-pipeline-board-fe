@@ -5,7 +5,11 @@ import { EVALUATION_TYPE_LABELS, EVALUATION_STATUS_LABELS } from '../model/stage
 import { Button } from '@/components/ui/button'
 import { ChevronDownIcon } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
-import { getApplicantWork, getPrimaryOperationTitles } from '../model/applicantWork'
+import {
+  getApplicantWork,
+  getOperationPane,
+  getPrimaryOperationTitles,
+} from '../model/applicantWork'
 import { useQueryClient } from '@tanstack/react-query'
 import { applicantsQueryKey } from '../api/useApplicantsQuery'
 import {
@@ -346,13 +350,6 @@ export function OperationForm<T>({
     </details>
   )
 }
-const SUPPORT_TITLES = [
-  '포지션 배정 변경',
-  '지원 정보 편집',
-  '지원 상태 관리',
-  '보관·복원',
-  '지원 건 삭제',
-]
 const text = (data: FormData, key: string) => String(data.get(key) ?? '')
 
 export function ApplicantOperations({
@@ -362,8 +359,10 @@ export function ApplicantOperations({
   save,
   positions,
   pane = 'work',
+  today,
 }: {
   pane?: 'work' | 'support'
+  today?: string
   positions: Position[]
   applicant: Applicant
   actor: ApplicantOwner
@@ -371,7 +370,7 @@ export function ApplicantOperations({
   save: (operation: ApplicantOperation, actor: ApplicantOwner) => Promise<string | null>
 }) {
   const [othersOpen, setOthersOpen] = useState(false)
-  const primaryTitles = getPrimaryOperationTitles(applicant, getApplicantWork(applicant))
+  const primaryTitles = getPrimaryOperationTitles(applicant, getApplicantWork(applicant, today))
   const primaryItems: ReactNode[] = []
   const otherItems: ReactNode[] = []
   const supportItems: ReactNode[] = []
@@ -384,7 +383,7 @@ export function ApplicantOperations({
     selection?: RecordSelection<ApplicantOperation>,
     stored?: Record<string, string>,
   ) => {
-    const inSupport = SUPPORT_TITLES.includes(title)
+    const inSupport = getOperationPane(applicant, title) === 'support'
     const item = (
       <div
         key={`${title}:${scope ?? ''}`}

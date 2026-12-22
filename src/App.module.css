@@ -994,7 +994,7 @@ textarea:focus-visible {
   }
 }
 
-.operationSummary {
+.detailSection .operationSummary {
   display: flex;
   align-items: center;
   justify-content: space-between;

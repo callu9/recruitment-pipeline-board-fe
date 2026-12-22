@@ -1,4 +1,8 @@
-import { getApplicantWork, isSupportWork, type ApplicantWorkTarget } from '../model/applicantWork'
+import {
+  getApplicantWork,
+  getOperationPane,
+  type ApplicantWorkTarget,
+} from '../model/applicantWork'
 import { formatWorkspaceDueDate } from '../model/workspaceSelectors'
 import { Button } from '@/components/ui/button'
 import { ApplicantOperations } from './ApplicantOperations'
@@ -25,6 +29,7 @@ import { dateLabel, fullDateLabel, stageLabel, stageLabelForEvaluation } from '.
 
 export function ApplicantDetail({
   initialTarget,
+  today,
   applicant,
   positions,
   onRetryPositions,
@@ -42,6 +47,7 @@ export function ApplicantDetail({
   onRelatedSelect,
 }: {
   initialTarget?: ApplicantWorkTarget
+  today: string
   applications: Applicant[]
   onRelatedSelect: (id: string) => void
   actor: ApplicantOwner
@@ -62,7 +68,7 @@ export function ApplicantDetail({
   const onCloseRef = useRef(onClose)
   const titleId = `detail-title-${applicant.id}`
   const positionTitle = positions.find((position) => position.id === applicant.positionId)?.title
-  const work = getApplicantWork(applicant)
+  const work = getApplicantWork(applicant, today)
   // The evaluation shortcut opens the earliest active pending evaluation, whatever the overall next action is.
   const currentEvaluationId = getCurrentPendingEvaluation(applicant)?.id
   // Without the applicant's position the criteria are unknown, not empty.
@@ -70,9 +76,10 @@ export function ApplicantDetail({
     Boolean(applicant.positionId) &&
     !positions.some((position) => position.id === applicant.positionId)
   const [pane, setPane] = useState<'work' | 'support' | 'history'>(
-    initialTarget && isSupportWork(initialTarget) ? 'support' : 'work',
+    initialTarget ? getOperationPane(applicant, initialTarget) : 'work',
   )
   onCloseRef.current = onClose
+  const focusWorkRef = useRef(focusWork)
   function focusWork(target: ApplicantWorkTarget) {
     const dialog = dialogRef.current
     if (!dialog) return
@@ -86,8 +93,12 @@ export function ApplicantDetail({
           : dialog.querySelector<HTMLElement>(`[data-operation-title="${target}"]`)
     // A form under "다른 작업" is hidden until that group is expanded.
     const toggle = dialog.querySelector<HTMLElement>('[data-others-toggle]')
-    if (section?.closest('[data-operation-group="other"]') && toggle?.ariaExpanded === 'false')
+    if (section?.closest('[data-operation-group="other"]') && toggle?.ariaExpanded === 'false') {
       toggle.click()
+      // React removes `hidden` after this call returns; focus the form once it has.
+      requestAnimationFrame(() => focusWorkRef.current(target))
+      return
+    }
     if (section instanceof HTMLDetailsElement) section.open = true
     const control = section?.querySelector<HTMLElement>(
       'input:not(:disabled),select:not(:disabled),textarea:not(:disabled),button:not(:disabled)',
@@ -95,6 +106,7 @@ export function ApplicantDetail({
     control?.focus({ preventScroll: true })
     section?.scrollIntoView?.({ block: 'nearest' })
   }
+  focusWorkRef.current = focusWork
   useEffect(() => {
     const dialog = dialogRef.current
     if (!dialog) return
@@ -115,7 +127,7 @@ export function ApplicantDetail({
     if (canLeave()) dialogRef.current?.close()
   }
   function openWork() {
-    setPane(isSupportWork(work.target) ? 'support' : 'work')
+    setPane(getOperationPane(applicant, work.target))
     requestAnimationFrame(() => focusWork(work.target))
   }
   return (
@@ -397,6 +409,7 @@ export function ApplicantDetail({
       <div hidden={pane === 'history'}>
         <ApplicantOperations
           pane={pane === 'support' ? 'support' : 'work'}
+          today={today}
           positions={positions}
           applicant={applicant}
           actor={actor}
