@@ -65,7 +65,7 @@ export function getApplicantWork(
     return {
       label: '보관 기록 확인',
       target: '보관·복원',
-      reason: '보관된 지원자입니다. 지원 정보에서 복원 여부를 확인하세요.',
+      reason: '보관된 지원자입니다. 복원 여부를 확인하세요.',
     }
   if (followUp && followUp.dueDate <= today)
     return {
