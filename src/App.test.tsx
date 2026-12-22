@@ -167,6 +167,45 @@ test('scrolls the current tab into view again once the badges appear', async () 
   }
 })
 
+test('scrolls the current tab into view again when badges return after a failed refetch', async () => {
+  const scrollIntoView = vi.fn()
+  Element.prototype.scrollIntoView = scrollIntoView
+  let fail = false
+  server.use(
+    http.get('*/api/applicants', () =>
+      fail
+        ? HttpResponse.json({ message: 'fail' }, { status: 503 })
+        : HttpResponse.json(createSeedApplicants(12)),
+    ),
+    http.get('*/api/positions', () => HttpResponse.json(SEED_POSITIONS)),
+  )
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  try {
+    render(
+      <QueryClientProvider client={queryClient}>
+        <App />
+      </QueryClientProvider>,
+    )
+    await screen.findByRole('table', { name: '지원자 목록' })
+    const nav = within(screen.getByRole('navigation', { name: '주 메뉴' }))
+    expect(nav.getByRole('button', { name: /^지원자/ })).toHaveTextContent('12명')
+    fail = true
+    void queryClient.refetchQueries({ queryKey: applicantsQueryKey })
+    expect(await screen.findByRole('alert')).toBeInTheDocument()
+    expect(nav.getByRole('button', { name: '지원자' })).toBeInTheDocument()
+    const callsWithoutBadges = scrollIntoView.mock.calls.length
+    fail = false
+    fireEvent.click(screen.getByRole('button', { name: '다시 시도' }))
+    await screen.findByRole('table', { name: '지원자 목록' })
+    expect(nav.getByRole('button', { name: /^지원자/ })).toHaveTextContent('12명')
+    expect(scrollIntoView.mock.calls.length).toBeGreaterThan(callsWithoutBadges)
+    expect(scrollIntoView.mock.contexts.at(-1)).toBe(nav.getByRole('button', { name: /^지원자/ }))
+  } finally {
+    // @ts-expect-error jsdom has no scrollIntoView; remove the stub
+    delete Element.prototype.scrollIntoView
+  }
+})
+
 test('keeps the header and tabs when applicants fail to load', async () => {
   server.use(
     http.get('*/api/applicants', () => HttpResponse.json({ message: 'fail' }, { status: 503 })),
