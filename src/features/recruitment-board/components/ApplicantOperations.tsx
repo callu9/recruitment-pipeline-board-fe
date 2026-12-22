@@ -260,7 +260,7 @@ export function OperationForm<T>({
       setDraftError(false)
     } catch {
       setDraftError(true)
-      setError('초안 저장 공간이 부족합니다. 창을 닫기 전에 저장해 주세요.')
+      setError('임시 저장에 실패했습니다. 창을 닫기 전에 저장해 주세요.')
     }
   }
   return (
@@ -320,7 +320,7 @@ export function OperationForm<T>({
                   sessionStorage.setItem(key, JSON.stringify({ [selection.field]: savedId }))
                 else sessionStorage.removeItem(key)
               } catch {
-                setError('저장했습니다. 초안 정리는 브라우저 저장소 제한으로 실패했습니다.')
+                setError('저장했습니다.')
               }
               setDraftError(false)
               setSaved(true)
@@ -331,7 +331,7 @@ export function OperationForm<T>({
         }}
       >
         <fieldset disabled={pending}>{children}</fieldset>
-        <small>미저장 입력은 이 탭에 초안으로 보관됩니다.</small>
+        <small>작성 중인 내용은 자동 저장됩니다.</small>
         {error && <p role="alert">{error}</p>}
         {saved && <p role="status">저장했습니다.</p>}
         <Button disabled={pending} type="submit">
@@ -577,7 +577,7 @@ export function ApplicantOperations({
             <Input name="dueDate" type="date" defaultValue={applicant.dueDate} />
           </label>
           <label>
-            다음 행동
+            다음 할 일
             <Input name="nextAction" defaultValue={applicant.nextAction} />
           </label>
           <label>
@@ -797,7 +797,6 @@ export function ApplicantOperations({
             <Input name="followUpDate" type="date" />
           </label>
           <input type="hidden" name="base" />
-          <p>이 화면은 수동 기록입니다. 이메일·문자를 발송하지 않습니다.</p>
         </>,
         undefined,
         contactSelection,
@@ -1075,7 +1074,7 @@ export function ApplicantOperations({
             </NativeSelect>
           </label>
           <label>
-            재접촉 날짜
+            재연락 예정일
             <Input name="reconnectDate" type="date" defaultValue={applicant.reconnectDate} />
           </label>
           <label>

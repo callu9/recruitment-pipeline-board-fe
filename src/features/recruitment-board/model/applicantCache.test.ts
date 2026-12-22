@@ -35,7 +35,7 @@ test('moves only the requested applicant without changing the cached inputs', ()
   expect(updated[0]).toMatchObject({
     ...firstApplicant,
     stage: 'INTERVIEW',
-    nextAction: '인터뷰 일정 등록',
+    nextAction: '면접 일정 등록',
     timeline: [{ at: '2026-09-08', label: '서류검토 → 면접' }],
   })
   expect(applicants).toEqual([firstApplicant, secondApplicant])

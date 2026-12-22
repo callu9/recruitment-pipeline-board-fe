@@ -53,10 +53,9 @@ export function CalendarView({
     <section className={styles.view} aria-labelledby="calendar-heading">
       <div className={styles.viewHeader}>
         <div>
-          <span className={styles.eyebrow}>SCHEDULE</span>
           <h2 id="calendar-heading">캘린더</h2>
           <p>
-            {fullDateLabel(weekDays[0])}–{fullDateLabel(weekDays[6])} 인터뷰, 평가, 처우 일정입니다.
+            {fullDateLabel(weekDays[0])}–{fullDateLabel(weekDays[6])} 면접, 평가, 오퍼 일정입니다.
           </p>
         </div>
         <div className={styles.calendarFilters}>

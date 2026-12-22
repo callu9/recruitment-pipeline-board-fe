@@ -67,7 +67,7 @@ test('derives stage counts and today/unscheduled queues from applicant data', ()
 
 test('uses the local current date by default while accepting a deterministic date in transforms', () => {
   expect(getLocalDateString(new Date(2026, 8, 8))).toBe('2026-09-08')
-  expect(getWorkspaceHeaderLabel('2026-09-08')).toBe('TUE · SEP 08, 2026')
+  expect(getWorkspaceHeaderLabel('2026-09-08')).toBe('9월 8일 (화)')
   expect(getWorkspaceWeekDays('2026-12-28')).toEqual([
     '2026-12-28',
     '2026-12-29',

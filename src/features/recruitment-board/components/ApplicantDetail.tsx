@@ -104,7 +104,7 @@ export function ApplicantDetail({
   function canLeave() {
     return (
       !dialogRef.current?.querySelector('[data-draft-error="true"]') ||
-      window.confirm('초안을 보관하지 못했습니다. 작성 내용을 버리고 이동할까요?')
+      window.confirm('작성 중인 내용이 저장되지 않았습니다. 버리고 이동할까요?')
     )
   }
   function close() {
@@ -133,7 +133,6 @@ export function ApplicantDetail({
     >
       <div className={styles.detailHeader}>
         <div>
-          <span className={styles.eyebrow}>APPLICANT DETAIL</span>
           <h2 id={titleId}>{applicant.name}</h2>
           <p>{applicant.role}</p>
         </div>
@@ -231,7 +230,7 @@ export function ApplicantDetail({
                       .join(' · ')}
                   </p>
                 ) : null}
-                {evaluation.active === false && <small>이전 단계 기록 · 운영 큐에서 제외</small>}
+                {evaluation.active === false && <small>이전 단계 기록</small>}
                 <FeedbackForm
                   key={`${evaluation.id}:${evaluation.submittedAt ?? ''}:${evaluation.score ?? ''}`}
                   evaluation={evaluation}
@@ -254,7 +253,7 @@ export function ApplicantDetail({
                     {revision.criteriaScores?.length
                       ? ` (${revision.criteriaScores.map(({ criterion, score }) => `${criterion} ${score}/5`).join(' · ')})`
                       : ''}{' '}
-                    · {revision.reviewer} · {revision.comment} · 정정 사유: {revision.reason}
+                    · {revision.reviewer} · {revision.comment} · 수정 사유: {revision.reason}
                   </p>
                 ))}
               </div>
@@ -272,7 +271,7 @@ export function ApplicantDetail({
               {fullDateLabel(applicant.schedule.date)} · {applicant.schedule.startTime}–
               {applicant.schedule.endTime}
               <br />
-              {applicant.schedule.format === 'VIDEO' ? '화상 인터뷰' : '대면 인터뷰'} ·{' '}
+              {applicant.schedule.format === 'VIDEO' ? '화상 면접' : '대면 면접'} ·{' '}
               {applicant.schedule.interviewer} ·{' '}
               {SCHEDULE_STATUS_LABELS[applicant.schedule.status ?? 'PLANNED']}
             </p>
@@ -308,21 +307,20 @@ export function ApplicantDetail({
         hidden={pane !== 'support'}
       >
         <div className={styles.detailActions}>
-          <span className={styles.muted}>예외적인 상태 정정</span>
           <Button
             type="button"
             variant="outline"
             onClick={(event) => onCorrection(event.currentTarget)}
           >
-            단계 정정
+            단계 수정
           </Button>
         </div>
         <section className={styles.detailSection}>
-          <h3>동일인의 지원 건</h3>
+          <h3>이 지원자의 다른 지원</h3>
           <details>
-            <summary>기술 식별정보</summary>
+            <summary>지원 ID</summary>
             <p>
-              사람: {personKey(applicant)} · 지원 건: {applicant.id}
+              지원자: {personKey(applicant)} · 지원 ID: {applicant.id}
             </p>
           </details>
           {applications
@@ -382,7 +380,7 @@ export function ApplicantDetail({
               <dd>{fullDateLabel(applicant.appliedAt)}</dd>
             </div>
             <div>
-              <dt>다음 액션</dt>
+              <dt>다음 할 일</dt>
               <dd>{applicant.nextAction ?? '없음'}</dd>
             </div>
             <div>

@@ -90,7 +90,7 @@ export function StageActionButtons({
   return (
     <div
       className="flex items-center gap-2"
-      aria-label={`${label} 단계 액션`}
+      aria-label={`${label} 단계 작업`}
       aria-busy={isPending}
     >
       {nextStage && (
@@ -501,10 +501,10 @@ export function ApplicantsView({
                   </TableHead>
                   <TableHead scope="col">단계</TableHead>
                   <TableHead scope="col">담당자</TableHead>
-                  <TableHead scope="col">다음 액션</TableHead>
+                  <TableHead scope="col">다음 할 일</TableHead>
                   <TableHead scope="col">일정</TableHead>
                   <TableHead scope="col">
-                    <span className="sr-only">액션</span>
+                    <span className="sr-only">작업</span>
                   </TableHead>
                 </TableRow>
               </TableHeader>

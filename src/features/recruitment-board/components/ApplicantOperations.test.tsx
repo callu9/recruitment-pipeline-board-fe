@@ -263,14 +263,14 @@ test('Form sync R5: single-record forms follow stored changes but keep fields th
         applicant={{
           ...applicant,
           dueDate: undefined,
-          nextAction: '인터뷰 일정 등록',
+          nextAction: '면접 일정 등록',
           offer: { ...applicant.offer, conditions: '다른 조건', status: 'ACCEPTED' as const },
         }}
       />
     </QueryClientProvider>,
   )
   expect(within(work).getByLabelText('업무 기한')).toHaveValue('')
-  expect(within(work).getByLabelText('다음 행동')).toHaveValue('인터뷰 일정 등록')
+  expect(within(work).getByLabelText('다음 할 일')).toHaveValue('면접 일정 등록')
   expect(within(offer).getByLabelText('오퍼 조건')).toHaveValue('연봉 조정 중')
   expect(within(offer).getByLabelText('오퍼 상태')).toHaveValue('ACCEPTED')
 })

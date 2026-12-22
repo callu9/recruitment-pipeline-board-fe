@@ -95,15 +95,13 @@ export function TodayView({
     <section className={styles.view} aria-labelledby="today-heading">
       <div className={styles.viewHeader}>
         <div>
-          <span className={styles.eyebrow}>DAILY OPERATIONS · {fullDateLabel(today)}</span>
           <h2 id="today-heading">오늘 할 일</h2>
-          <p>같은 지원자가 여러 업무에 표시될 수 있습니다. 처리 대상은 중복 없는 인원입니다.</p>
         </div>
-        <StatusPill tone="blue">{actionable.length}명 처리 대상</StatusPill>
+        <StatusPill tone="blue">{actionable.length}명</StatusPill>
       </div>
       <div className={styles.todayGrid}>
         {queue(
-          '오늘의 인터뷰',
+          '오늘 면접',
           interviews,
           (applicant) => `${dateLabel(applicant.schedule!.date)} ${applicant.schedule!.startTime}`,
           { label: '면접 일정 확인', target: '면접 일정 관리' },
@@ -133,13 +131,13 @@ export function TodayView({
           { label: '입사 확인', target: '입사 관리' },
         )}
         {queue(
-          '통보·인계 후속 업무',
+          '결과 안내·인수인계',
           applicants.filter((applicant) =>
             applicant.followUps?.some((task) => isPendingFollowUp(applicant, task)),
           ),
         )}
         {queue(
-          '인재풀 재접촉',
+          '인재풀 재연락',
           applicants.filter(
             (applicant) =>
               applicant.talentPool && applicant.reconnectDate && applicant.reconnectDate <= today,
