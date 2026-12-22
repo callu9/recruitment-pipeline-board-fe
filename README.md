@@ -1,32 +1,19 @@
-# Recruitment Pipeline Board FE
+# 채용 파이프라인 보드
 
-채용 담당자가 지원자·오늘 할 일·내부 일정·포지션을 한 작업공간에서 확인하고, 명시적 액션으로 단계를 변경하는 채용 운영 workspace입니다.
+채용 파이프라인 보드 과제(`docs/ASSIGNMENT.md`)에서 출발해, 채용 담당자가 쓰는 ATS 내부 서비스 형태로 넓혀 본 프론트엔드 구현이다. 백엔드는 없고 MSW와 `localStorage`가 mock API 역할을 한다.
+
+- 배포: https://callu9.github.io/recruitment-pipeline-board-fe/
 
 ## 실행
 
+Node 24가 필요하다(`.nvmrc`). Node 26에서는 테스트가 실패한다.
+
 ```bash
-npm install
+npm ci
 npm run dev
 ```
 
-## 1,000건 성능 모드
-
-기본 240건과 별도 localStorage를 사용하는 1,000건 모드는 다음 명령으로 실행합니다.
-
-```bash
-npm run dev:performance
-```
-
-production build에서 측정하려면 다음 순서로 실행합니다.
-
-```bash
-npm run build -- --mode performance
-npm run preview
-```
-
-기본 모드와 성능 모드의 성공한 단계 이동은 각각의 저장소에 유지됩니다.
-
-## 검증
+검증 명령:
 
 ```bash
 npm run lint
@@ -34,62 +21,121 @@ npm run test
 npm run build
 ```
 
-## 기술 구성
+### 데모 데이터를 처음 상태로 되돌리기
 
-- React + TypeScript + Vite
-- TanStack Query
-- MSW + localStorage mock persistence
-- Vitest + React Testing Library
-- CSS Modules
+지원자와 포지션은 브라우저 `localStorage`에 저장된다. 개발자 도구 콘솔에서 아래 키를 지우고 새로고침하면 시드 데이터가 다시 만들어진다(`src/mocks/mockDb.ts`). 코드로 확인했고 이 문서를 쓰면서 브라우저에서 실행하지는 않았다(`미검증`).
+
+```js
+localStorage.removeItem('recruitment-pipeline-board:applicants:v1')
+localStorage.removeItem('recruitment-pipeline-board:applicants:v1:1000') // 1,000건 모드
+localStorage.removeItem('recruitment-pipeline-board:positions:v1')
+```
+
+## 화면 구성
+
+위쪽 탭 여섯 개로 나뉜다.
+
+| 탭 | 내용 |
+| --- | --- |
+| 지원자 | 지원자 목록, 검색·필터·정렬, 상세 패널, 단계 이동, 지원 접수 |
+| 오늘 할 일 | 오늘 면접, 평가 작성, 면접 일정 등록, 오퍼 응답·입사 확인, 기한 초과 같은 처리 대기 목록 |
+| 캘린더 | 주 단위 면접·평가·오퍼·입사 일정과 일정 미정 목록 |
+| 포지션 | 포지션별 충원 현황, 마감일, 상태 |
+| 리포트 | 단계별 전환율, 단계별 소요 기간, 종료 사유 |
+| 보관·인재풀 | 보관한 지원자와 인재풀 |
+
+지원자 탭은 `표`와 `보드` 두 가지 보기로 볼 수 있다. 기본은 `표`이고, `보드`를 고르면 서류검토·면접·처우협의·최종합격·불합격 다섯 컬럼에 지원자 카드가 나온다. 선택한 보기는 주소(`?layout=board`)에 남는다. 표는 한 번에 20명(20·50·100 중 선택)씩 보이고, 보드는 컬럼마다 50장을 그린 뒤 `더 보기`로 50장씩 늘린다.
+
+## 과제 요구 대응표
+
+상태는 `구현`, `일부`, `미구현`, `기각` 중 하나다. 검증 칸의 이름은 `src/` 아래 테스트 이름이다. 사용자가 직접 한 수동 검증은 이번 정리 범위 어디에도 없다(아래 "알려진 한계").
+
+| 과제 항목 | 상태 | 구현 위치 | 검증 |
+| --- | --- | --- | --- |
+| Must 1. 보드·컬럼·카드 (이름, 직무, 지원일, 현재 단계) | 구현 | `features/recruitment-board/components/ApplicantBoard.tsx`, `model/applicantBoard.ts` | `ApplicantBoard.test.tsx` "switches to the board and shows five columns with applicant cards" |
+| Must 2. 단계 이동(명시적 버튼), 새로고침 후 유지 | 구현 | `components/ApplicantsView.tsx`의 `StageActionButtons`, `api/useMoveApplicantStage.ts`, `src/mocks/handlers.ts`, `mockDb.ts` | `handlers.test.ts` "persists a successful PATCH", "keeps two successful PATCH changes after a later GET". 브라우저 새로고침 확인은 `미검증` |
+| Must 3. 낙관적 업데이트, 실패 시 복구와 알림 | 구현 | `api/useMoveApplicantStage.ts`, `model/applicantCache.ts`, `App.tsx`(토스트) | `applicantCache.test.ts`, `App.test.tsx` "keeps optimistic rollback scoped to the failed applicant", `ApplicantBoard.test.tsx` "returns the same card to its column with focus and a failure alert when the move fails" |
+| Must 4. 이름 검색, 직무 필터 | 구현 | `components/ApplicantsView.tsx`, `model/workspaceSelectors.ts`의 `filterWorkspaceApplicants` | `App.test.tsx` "combines owner, no-schedule, and overdue filters and resets them", "resets same-count searches and preserves tab context", `ApplicantBoard.test.tsx` "applies the name search to board cards" |
+| Must 4. 200건 이상에서 체감 지연 없음 | 일부 | 표 페이지네이션(`model/workspaceSelectors.ts`의 `paginateApplicants`), 보드 컬럼당 50장 | `App.test.tsx` "pages all 240 IDs once without fetching or changing the full cache/storage"는 동작만 확인한다. 체감 지연은 이 저장소의 현재 코드 기준 측정이 없어 `미검증` |
+| Must 5. 상세 보기 | 구현 | `components/ApplicantDetail.tsx` | `App.test.tsx` "opens the context-preserving detail panel and restores trigger focus" |
+| Must 6. 로딩·오류·빈 상태 | 구현 | `App.tsx`(로딩·오류), `components/ApplicantsView.tsx`(빈 상태) | `App.test.tsx` "renders the header and tabs before applicants load, with empty tab badges", "keeps the header and tabs when applicants fail to load", "retries applicants after one initial failure and exposes the active refetch", "preserves the dedicated original-empty state" |
+| Should. 경쟁 상태 처리 | 구현 | `api/useMoveApplicantStage.ts`의 `pendingIdsRef`, `api/applicantPending.ts` | `App.test.tsx` "allows page navigation while pending, blocks the same ID, and rolls back only A after B succeeds on another page" |
+| Should. 1,000건 성능 | 일부 | 1,000건 모드(`.env.performance`), 표 페이지네이션, 보드 컬럼당 50장 | 가상 스크롤은 없다. 현재 코드의 성능 측정은 없다(`미검증`). 아래 "1,000건 모드" 참고 |
+| Should. Undo | 기각 | 없음 | 이유는 `DECISIONS.md`의 "기각한 것" |
+| Should. 테스트 | 구현 | `src/**/*.test.ts(x)` (Vitest + React Testing Library + MSW) | 낙관적 롤백은 위 Must 3 행. `npm run test` 결과는 PR 본문에 있다 |
+| Should. 웹 접근성(키보드만으로 단계 이동·상세 열람) | 일부 | 드래그 대신 버튼 방식, 시맨틱 요소, 포커스 복원 | `App.test.tsx` "opening the detail from the row menu with the keyboard leaves focus inside the panel", `ApplicantBoard.test.tsx` "moves a card optimistically, keeps it after success, and keeps keyboard focus on it". 스크린리더 확인은 `미검증` |
 
 ## mock API
 
-- 모든 요청에 200~800ms 지연
-- 기본 약 15% 실패
-- 지원자와 포지션은 결정적인 seed를 사용하며 localStorage에 유지
-- 성공한 단계 변경은 localStorage에 저장되어 새로고침 후 유지
-- 실패한 단계 변경은 UI를 이전 상태로 롤백
-- 단계 이동은 `서류검토 → 면접/불합격`, `면접 → 처우협의/불합격`, `처우협의 → 최종합격/불합격`만 허용
-- 일반 단계 변경은 즉시 시작하고, 최종합격·불합격만 native confirmation dialog로 확인
-- 최종합격·불합격은 종료 상태이며 이동할 수 없음
+- 지연: 요청마다 200~800ms(`src/mocks/mockConfig.ts`의 `MIN_DELAY_MS`, `MAX_DELAY_MS`).
+- 실패율: 기본 0.15(`DEFAULT_FAILURE_RATE`). 실패는 저장하기 전에 정하므로 실패한 요청은 저장소를 바꾸지 않는다.
+- 저장: 성공한 변경은 `localStorage`에 쓴다. 지원자는 `recruitment-pipeline-board:applicants:v1`(1,000건 모드는 `:1000`을 붙인 키), 포지션은 `recruitment-pipeline-board:positions:v1`이다.
+- 단계 이동 규칙(`model/stages.ts`): 서류검토 → 면접·불합격, 면접 → 처우협의·불합격, 처우협의 → 최종합격·불합격. 최종합격과 불합격은 끝난 상태다. 최종합격·불합격으로 옮길 때만 확인 창을 거친다.
+- 실패를 강제로 재현하려면 `.env.local`(저장소에 올라가지 않는다)에 `VITE_MOCK_FAILURE_RATE`를 적고 개발 서버를 다시 시작한다. `0`은 항상 성공, `1`은 항상 실패다. 0~1 밖의 값은 범위로 잘리고 숫자가 아니면 기본값 0.15를 쓴다(`resolveFailureRate`).
+- 시드 데이터는 처음 만들 때의 오늘 날짜를 기준으로 계산한다(`src/mocks/seedApplicants.ts`). 지원일은 오늘로부터 7~56일 전, 면접은 오늘 또는 1~7일 뒤, 평가 기한은 2일 전 또는 1~12일 뒤, 포지션 마감은 대부분 10~45일 뒤이고 한 곳은 10일 전이다. 한 번 저장된 뒤에는 날짜가 바뀌지 않는다. 기본 시드는 지원자 30명(`DEFAULT_APPLICANT_SEED_SIZE`)이다.
 
-## 실패 상태 강제 재현
+## 1,000건 모드
 
-제출 기본 실패율은 약 15%입니다. 개발 중 성공·실패 상태를 결정적으로 확인하려면 `.env.local`에 다음 값을 사용합니다.
+지원자 1,000명을 시드로 쓰는 모드가 있다.
 
-```env
-VITE_MOCK_FAILURE_RATE=0
-# 또는
-VITE_MOCK_FAILURE_RATE=1
+```bash
+npm run dev:performance                 # 개발 서버
+npm run build -- --mode performance     # 빌드
+npm run preview                         # 빌드 결과 확인
 ```
 
-`0`은 강제 성공, `1`은 강제 실패입니다. 검증 후 `.env.local`의 override를 제거하거나 제출 기본값 `0.15`로 되돌립니다.
+`vite --mode performance`가 `.env.performance`의 `VITE_APPLICANT_SEED_SIZE=1000`을 읽는다. 이 모드는 기본 모드와 저장 키가 달라서 두 데이터가 섞이지 않는다.
+
+- 확인할 수 있는 것: 지원자 1,000명에서 표 페이지네이션(20·50·100명), 보드의 컬럼당 50장 제한과 `더 보기`, 필터·정렬 반응.
+- 확인한 것: 모드 설정을 읽는 테스트(`mockConfig.test.ts` "uses VITE_APPLICANT_SEED_SIZE after reloading the module")가 있다. `npm run build -- --mode performance`는 exit 0으로 끝났다.
+- 측정하지 않은 것: 현재 코드의 필터 입력 지연, 스크롤, 첫 렌더 시간. 페이지네이션을 넣기 전 코드에서 1,000행 필터링에 1.4초가 걸렸다는 기록만 있다(`PROMPTS.md`의 `[recruitment-workspace-ux]`). 가상 스크롤은 쓰지 않는다.
+- 이 모드를 브라우저에서 실행해 보지는 않았다(`미검증`).
+
+## 기술 구성
+
+- React 19, TypeScript, Vite 8
+- 서버 상태: TanStack Query 5
+- mock API: MSW 2, `localStorage`
+- 화면: Tailwind CSS 4, shadcn 기반 컴포넌트(Radix), CSS Modules(`src/App.module.css`), 토스트는 Sonner
+- 테스트: Vitest 4, React Testing Library, jsdom
+
+폴더 구조(`src/` 한 단계):
+
+| 경로 | 내용 |
+| --- | --- |
+| `App.tsx`, `App.module.css`, `main.tsx`, `index.css` | 앱 진입점과 탭 구성 |
+| `components/ui/` | 공용 UI 부품(Button, Table, Badge 등) |
+| `features/recruitment-board/` | 채용 화면. 아래 세 폴더로 나뉜다. `api/`(Query hook), `components/`(화면), `model/`(순수 함수와 타입) |
+| `mocks/` | MSW handler, 시드 데이터, `localStorage` 저장소 |
+| `test/` | 테스트 공통 설정 |
 
 ## 주요 설계 결정
 
-- 다섯 컬럼 보드 대신 지원자 dense table과 Applicants / Today / Calendar / Positions 탭 사용
-- 이름·직무·담당자·포지션·단계·일정 미정·기한 초과 필터와 우측 상세 panel 제공
-- 드래그앤드롭 대신 인라인 단계 선택 + 이동 버튼 사용
-- Query cache를 지원자 목록의 단일 진실 공급원으로 사용
-- 전체 목록 snapshot이 아니라 실패한 지원자 한 건만 롤백
-- 동일 지원자의 중복 이동은 pending 동안 차단
-- 단계 변경은 optimistic update와 entity-only rollback을 사용하며, 같은 지원자는 중복 이동을 막고 다른 지원자는 병렬 처리
-- Undo는 향후 지원자 알림 같은 외부 상태와의 불일치를 막기 위해 지원하지 않음
+자세한 내용과 원문 위치는 [`DECISIONS.md`](./DECISIONS.md)에 있다.
 
-자세한 판단은 [`DECISIONS.md`](./DECISIONS.md), AI 협업 기록은 [`PROMPTS.md`](./PROMPTS.md)를 참고합니다.
+1. 지원자 목록은 TanStack Query cache 하나에서만 관리한다.
+2. 낙관적 단계 이동에서 실패한 지원자 한 명만 되돌리고, 같은 지원자의 겹치는 요청은 막는다.
+3. MSW와 `localStorage`로 지연·실패가 있는 mock API를 만든다.
+4. 드래그 대신 단계 선택과 버튼을 쓰고, 결과는 지원자별 진행 표시와 토스트로 알린다.
+5. 과제 범위를 운영 workspace로 넓히되, 과제의 컬럼 보드는 보기 전환으로 둔다.
 
-## 구현 범위
+기각한 것(Undo)과 끝내지 못한 것(1,000건 성능)도 `DECISIONS.md`에 있다.
 
-### Workspace scope
+## AI 활용 방식
 
-- [x] Applicants: 240명 지원자 목록, 단계 수, 실데이터 metrics, 필터, 선택·상세 panel
-- [x] Today: 오늘 인터뷰, 미작성 평가, 기한 초과, 일정 미정 큐
-- [x] Calendar: 주간 인터뷰·평가·처우·입사 일정, 유형·직무·담당자 필터, 일정 미정 목록
-- [x] Positions: 포지션별 pipeline/충원/마감일/상태와 지원자 navigation
-- [x] optimistic 단계 변경, 동시성 guard, entity-only rollback, semantic/keyboard UI
+- [`PROMPTS.md`](./PROMPTS.md)에 기능 하나마다 섹션 하나를 둔다. 섹션 제목의 scope 이름은 커밋 제목의 scope와 같다.
+- 섹션은 프롬프트 원문, AI 출력 요지, 리뷰·검증, 연결 커밋으로 이루어진다. 리뷰·검증에는 실제로 실행한 명령과 결과만 적고, 확인하지 못한 것은 `미검증`으로 쓴다.
+- 구현, 독립 리뷰, 검증을 기능 단위로 나눠 진행했다. 리뷰 지적 중 받지 않은 것과 그 이유도 같은 섹션에 적는다(예: `[recruitment-workspace-hardening]`).
+- 커밋 해시는 섹션마다 연결해 두었다. 해시를 동기화하지 못한 섹션은 `PROMPTS.md`의 `[submission-review]`에 사유와 함께 적었다.
+- 과제 원문과 기획·설계 문서는 `docs/`에 있다.
 
-Undo는 외부 시스템과의 상태 불일치를 만들 수 있고 안전한 역방향 정책이 없어 기각했습니다. 기본 240건과 별도 1,000건 성능 모드는 기존 범위로 유지합니다.
+## 알려진 한계와 미검증 범위
 
-## 배포
+아래는 `PROMPTS.md`에 이미 기록된 것이다. 검증한 것으로 읽으면 안 된다.
 
-- URL: https://callu9.github.io/recruitment-pipeline-board-fe/
+- 사용자 수동 검증: 이번 개선 작업의 모든 scope에서 하지 않았다. 사용자가 미검증을 수락한 것도 아니며 수락 여부는 사용자 확인을 기다린다(`[ci-node-version]`, `[code-format]`, `[view-split]`, `[board-view]`, `[seed-relative-dates]`, `[ui-copy]`, `[applicant-actions-detail]`, `[workspace-shell]`, `[submission-review]`).
+- 스크린리더와 실기기 모바일: 확인하지 않았다(`[recruitment-workspace-ux]`, `[workspace-ui-audit]`, `[workspace-workflow]`, `[workspace-shell]`).
+- 1,000건 성능: 현재 코드에서 측정하지 않았다(`[recruitment-workspace-ux]`, `[board-view]`, `[seed-relative-dates]`).
+- 폭 320px 캘린더 화면: 날짜 입력과 담당자 필터의 글자가 일부 잘린다(`[workspace-shell]`).
+- 예전 저장 데이터: 시드 템플릿 이전에 저장된 지원자는 타임라인과 메모를 제외한 나머지 필드를 시드 템플릿 값으로 채운다(`[seed-relative-dates]`).
+- 테스트 시간 초과: CI의 `verify` 작업이 한 번 `src/App.workflow.test.tsx`의 5초 시간 초과로 실패했다(실행 50976880116, `dev` 푸시 `d5b5980`). 이어진 `dev` 푸시 실행 50977490578(`73c8ff9`)은 통과했다. 원인은 확인하지 못했다. 이 항목은 `PROMPTS.md`의 `[submission-review]`에 기록했다.
