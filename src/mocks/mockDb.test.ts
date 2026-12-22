@@ -75,13 +75,14 @@ describe('loadApplicants', () => {
     })
   })
 
-  test('gives stored applicants without a timeline an empty one instead of seed history', () => {
+  test('gives stored applicants without a timeline or notes empty lists instead of seed data', () => {
     const stored = { ...validApplicant, stage: 'DOCUMENT_REVIEW' as const }
     localStorage.setItem(STORAGE_KEY, JSON.stringify([stored]))
 
     const [migrated] = loadApplicants()
 
     expect(migrated?.timeline).toEqual([])
+    expect(migrated?.notes).toEqual([])
     expect(migrated?.stage).toBe('DOCUMENT_REVIEW')
   })
 

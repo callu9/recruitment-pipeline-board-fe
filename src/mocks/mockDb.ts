@@ -108,8 +108,8 @@ function migrateWorkspaceFields(applicants: Applicant[]) {
       schedule: applicant.schedule === undefined ? template.schedule : applicant.schedule,
       evaluations:
         applicant.evaluations === undefined ? template.evaluations : applicant.evaluations,
-      notes: applicant.notes === undefined ? template.notes : applicant.notes,
-      // Seed history is example data; stored applicants never inherit it.
+      // Seed notes and history are example data; stored applicants never inherit them.
+      notes: applicant.notes ?? [],
       timeline: applicant.timeline ?? [],
     }
   })
