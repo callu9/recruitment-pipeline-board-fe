@@ -52,7 +52,7 @@ import { MutationToaster } from './features/recruitment-board/components/Mutatio
 import { Metric } from './features/recruitment-board/components/Metric'
 import {
   fullDateLabel,
-  stageLabel,
+  stageWithDirection,
   type MoveDetails,
   type PendingConfirmation,
 } from './features/recruitment-board/model/viewLabels'
@@ -136,11 +136,11 @@ function App() {
   const { move, pendingIds } = useMoveApplicantStage({
     onError: (applicant) =>
       toast.error(
-        `${applicant?.name ?? '지원자'} · ${applicant?.id ?? ''}님의 단계 저장에 실패해 이전 상태로 복원했습니다.`,
+        `${applicant?.name ?? '지원자'}님의 단계 저장에 실패해 이전 상태로 복원했습니다.`,
         { id: `${toasterId}-stage-${applicant?.id}`, toasterId, duration: Infinity },
       ),
     onSuccess: (applicant) =>
-      toast.success(`${applicant.name}님을 ${stageLabel(applicant.stage)}으로 이동했습니다.`, {
+      toast.success(`${applicant.name}님을 ${stageWithDirection(applicant.stage)} 이동했습니다.`, {
         id: `${toasterId}-stage-${applicant.id}`,
         toasterId,
         duration: 4000,
@@ -321,7 +321,12 @@ function App() {
     { id: 'applicants', label: '지원자', count: applicants.length, unit: '명' },
     { id: 'today', label: '오늘 할 일', count: todayActionable.length, unit: '명' },
     { id: 'calendar', label: '캘린더', count: getCalendarEvents(applicants).length, unit: '건' },
-    { id: 'positions', label: '포지션', count: positions.length, unit: '개' },
+    {
+      id: 'positions',
+      label: '포지션',
+      count: positionsPending || positionsError ? undefined : positions.length,
+      unit: '개',
+    },
     {
       id: 'insights',
       label: '리포트',

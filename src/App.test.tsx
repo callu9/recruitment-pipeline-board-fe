@@ -11,6 +11,7 @@ import { toast } from 'sonner'
 import { http, HttpResponse } from 'msw'
 import App from './App'
 import { applicantsQueryKey } from './features/recruitment-board/api/useApplicantsQuery'
+import { positionsQueryKey } from './features/recruitment-board/api/usePositionsQuery'
 import { resetMockApiTestConfig, setMockApiTestConfig } from './mocks/mockConfig'
 import { createSeedApplicants as seedApplicants, SEED_POSITIONS } from './mocks/seedApplicants'
 import { server } from './test/server'
@@ -511,7 +512,8 @@ test('keeps optimistic rollback scoped to the failed applicant', async () => {
   fireEvent.click(secondAction)
   await waitFor(() => expect(patchCount).toBe(2))
   const failure = await screen.findByText(/이전 상태로 복원했습니다/)
-  expect(failure).toHaveTextContent('이전 상태로 복원')
+  expect(failure).toHaveTextContent('김민지님의 단계 저장에 실패해 이전 상태로 복원했습니다.')
+  expect(failure).not.toHaveTextContent('applicant-')
   const success = screen.getByText(/님을 .+으로 이동했습니다\.|님의 피드백을 저장했습니다\./)
   expect(success).toHaveTextContent('Alex Kim')
   fireEvent.click(within(failure.closest('li')!).getByRole('button', { name: '알림 닫기' }))
@@ -823,7 +825,7 @@ test('clamps the vanished last page, keeps detail and failed rollback, and resto
   release?.()
   const alert = await screen.findByText(/이전 상태로 복원했습니다/)
   expect(alert).toHaveTextContent(last.name)
-  expect(alert).toHaveTextContent(last.id)
+  expect(alert).not.toHaveTextContent(last.id)
   expect(pageStatus()).toHaveTextContent('1 / 2 페이지')
   expect(tableRows().length).toBe(20)
   expect(app.queryClient.getQueryData(applicantsQueryKey)).toEqual(applicants)
@@ -897,7 +899,7 @@ test('allows page navigation while pending, blocks the same ID, and rolls back o
   ).toBeDisabled()
   fireEvent.click(screen.getByRole('button', { name: '다음 페이지' }))
   releases.get(first.id)!()
-  expect(await screen.findByText(/이전 상태로 복원했습니다/)).toHaveTextContent(first.id)
+  expect(await screen.findByText(/이전 상태로 복원했습니다/)).toHaveTextContent(first.name)
   expect(
     screen.getByText(/님을 .+으로 이동했습니다\.|님의 피드백을 저장했습니다\./),
   ).toHaveTextContent(last.name)
@@ -1031,7 +1033,7 @@ test('keeps failure A after success B expires and replaces only A on retry, with
     screen.getByRole('button', { name: `면접 진행 · ${first!.name} · ${first!.id}` })
   fireEvent.click(firstMove())
   const failure = await screen.findByText(/이전 상태로 복원했습니다/)
-  expect(failure).toHaveTextContent(first!.id)
+  expect(failure).toHaveTextContent(first!.name)
   const toaster = document.querySelector<HTMLElement>('[data-sonner-toaster]')!
   const liveRegion = toaster.closest('[aria-live]')!
   expect(document.querySelectorAll('[aria-live="polite"]')).toHaveLength(1)
@@ -1154,4 +1156,41 @@ test('choosing 상세 보기 on the row whose panel is open closes it and return
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
   await new Promise((resolve) => setTimeout(resolve, 100))
   expect(document.activeElement).toBe(menu)
+})
+
+test('hides the positions badge while positions load and after they fail, and shows it after a retry succeeds', async () => {
+  let release!: () => void
+  const gate = new Promise<void>((resolve) => (release = resolve))
+  let attempt = 0
+  server.use(
+    http.get('*/api/applicants', () => HttpResponse.json(createSeedApplicants(12))),
+    http.get('*/api/positions', async () => {
+      attempt += 1
+      if (attempt === 1) {
+        await gate
+        return HttpResponse.json({ message: 'fail' }, { status: 503 })
+      }
+      return HttpResponse.json(SEED_POSITIONS)
+    }),
+  )
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  render(
+    <QueryClientProvider client={queryClient}>
+      <App />
+    </QueryClientProvider>,
+  )
+  await screen.findByRole('table', { name: '지원자 목록' })
+  const nav = within(screen.getByRole('navigation', { name: '주 메뉴' }))
+  expect(nav.getByRole('button', { name: /^포지션/ })).toHaveTextContent(/^포지션$/)
+  release()
+  await waitFor(() => expect(attempt).toBe(1))
+  await waitFor(() => expect(queryClient.isFetching({ queryKey: positionsQueryKey })).toBe(0))
+  expect(nav.getByRole('button', { name: /^포지션/ })).toHaveTextContent(/^포지션$/)
+  expect(nav.getByRole('button', { name: /^포지션/ })).not.toHaveTextContent('0개')
+  await queryClient.refetchQueries({ queryKey: positionsQueryKey })
+  await waitFor(() =>
+    expect(nav.getByRole('button', { name: /^포지션/ })).toHaveTextContent(
+      `${SEED_POSITIONS.length}개`,
+    ),
+  )
 })

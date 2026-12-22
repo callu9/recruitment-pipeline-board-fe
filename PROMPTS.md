@@ -4738,7 +4738,7 @@ Codex에서 넘어온 미완료 작업이다. 다음 지시서를 먼저 읽고 
 ### 프롬프트 1 — 사용자 원문
 
 ```text
-UIXU, 실험 설명, 억지 한글화나 slop이 많은 문장들 등 개선점이 많아 보인다. 
+UIXU, 실험 설명, 억지 한글화나 slop이 많은 문장들 등 개선점이 많아 보인다.
 머지되지 않은 PR들도 다 머지해서 정리하고, 주니어 프론트엔드 엔지니어의 채용 ATS 내부 서비스 구현 실험을 목표로 프로젝트의 전반적인 개선이 필요해 보임. md 파일들 뒤져서 과제 목표 한번 더 확인하고.
 꼼꼼히 분석해서 개선점 제안 먼저.
 ```
@@ -5365,6 +5365,84 @@ UIXU, 실험 설명, 억지 한글화나 slop이 많은 문장들 등 개선점�
   - 탭 줄을 한 줄로 유지하고 넘치면 탭 줄만 가로 스크롤, 현재 탭이 보이도록 스크롤
   - 요약 지표 카드를 오늘 할 일 탭에만 표시
   - 캘린더 툴바를 이전 주·오늘·다음 주 순으로 바꾸고 컨트롤 높이를 맞춤
+  ```
+
+- 해시: 최종 동기화 대기
+
+## [post-merge-polish] 병합 후 점검 문제 정리: 모바일 표 버튼, 알림 문구, 포지션 배지, 리포트 종료 사유
+
+### 기록 출처
+
+- hook 생성 기록이 아니다. 이 세션에는 `PROMPT_LOG_SESSION_ID` hook이 없어 수동으로 기록한다. 가짜 ID나 다른 세션 로그를 쓰지 않고, 사용자가 실제로 보낸 원문만 그대로 옮긴다.
+- 사용자가 완료까지 진행하라고 지시해 AGENTS.md의 사용자 검증 대기·커밋 요청 대기 게이트는 이번 에픽에서 건너뛴다.
+
+### 프롬프트 1 — 최초 요청
+
+```text
+UIXU, 실험 설명, 억지 한글화나 slop이 많은 문장들 등 개선점이 많아 보인다.
+머지되지 않은 PR들도 다 머지해서 정리하고, 주니어 프론트엔드 엔지니어의 채용 ATS 내부 서비스 구현 실험을 목표로 프로젝트의 전반적인 개선이 필요해 보임. md 파일들 뒤져서 과제 목표 한번 더 확인하고.
+꼼꼼히 분석해서 개선점 제안 먼저.
+```
+
+### 프롬프트 2 — 진행 지시
+
+```text
+응 쭉쭉 진행해. 완료까지.
+```
+
+### 작업 지시
+
+- https://github.com/callu9/recruitment-pipeline-board-fe/issues/33 (에픽 #15)
+- 375px 지원자 표에서 이름 열 밑에 가려지는 행 조작(`다음 할 일`, `단계 이동`, `⋯`)이 보이고 눌리게 한다. 640px 이상 한 줄 배치는 그대로 둔다.
+- 단계 이동 실패 알림에서 내부 ID를 빼고, 성공 알림의 조사를 단계 이름 받침에 맞춰 고른다.
+- 포지션 조회가 성공하기 전에는 포지션 탭 배지를 그리지 않는다.
+- 리포트 `종료 사유`를 사유별 건수로 묶어 `사유 · N건`으로 보이고, 리포트 카드 사이에 간격을 둔다.
+
+### AI 출력 요지
+
+- `viewLabels.ts`에 `stageWithDirection`(받침 없음·ㄹ 받침이면 `로`, 아니면 `으로`)을 추가해 `App.tsx`의 성공 알림에 쓰고, 실패 알림 문구에서 ID를 뺐다. `id` 옵션은 그대로다.
+- `App.tsx`의 포지션 탭 `count`를 포지션 조회가 진행 중이거나 실패했을 때 `undefined`로 해 배지를 그리지 않게 했다.
+- `recruitmentInsights.ts`에 순수 함수 `countReasons`(건수 내림차순, 같으면 가나다순)를 추가하고 `RecruitmentInsights.tsx`가 `사유 · N건`으로 그린다. `reasons` 배열과 집계 대상은 그대로다.
+- 리포트의 세 카드를 새 클래스 `reportCards`(`display: grid; gap: 14px`, `.todayGrid`와 같은 값)로 감쌌다.
+- `ApplicantsView.tsx`: 640px 미만에서 행 조작 셀을 세로로 쌓고 오른쪽 정렬했다(`max-sm:flex-col max-sm:items-end`). `StageActionButtons`에 선택 속성 `className`을 더해 표에서만 안쪽 묶음도 세로로 쌓는다. 공용 `table.tsx`와 상세 패널은 바꾸지 않았다.
+- 새 테스트: `viewLabels.test.ts`(다섯 단계 조사), `recruitmentInsights.test.ts`(`countReasons`), `RecruitmentInsights.test.tsx`(화면에 사유가 한 번씩, 건수와 함께), `App.test.tsx`(실패 알림에 ID 없음, 포지션 배지 지연·실패·재시도).
+
+### 리뷰 / 검증
+
+- 아래 명령은 모두 커밋 전 작업 트리(HEAD 73c8ff9 위의 이 변경)에서 내가 실행했고 Node v24.18.0이다.
+- 처음 `npm run test`는 native binding(`@rolldown/binding-wasm32-wasi`)이 없어 실행 전에 종료 코드 1로 끝났다. `npm ci`(종료 코드 0) 뒤 다시 실행했다. `package-lock.json`은 한 번 바뀐 것을 `git checkout package-lock.json`으로 되돌렸고 커밋하지 않는다.
+- 기존 테스트 단언 3개를 새 문구로 고쳤다(`App.test.tsx`의 실패 알림 단언이 ID를 기대하던 것을 이름 기대로, 한 곳은 ID가 없음을 단언). 약하게 만든 단언은 없다.
+- `npm run lint`: 종료 코드 0.
+- `npm run build`: 종료 코드 0. 청크 500kB 초과 경고만 있었다.
+- `npm run test`(변경 뒤 첫 실행, 새 테스트 포함 373개): 종료 코드 1, 372개 통과·1개 실패. 실패는 `sorts before pagination...` 한 건이며 `Test timed out in 5000ms`뿐이다. `npm run test` 한 번 더 실행은 하지 않았다.
+- `npx vitest run --maxWorkers=2`: 종료 코드 1, 14개 실패, 전부 `Test timed out`(5000ms 또는 10000ms). 같은 시각 `uptime`의 load average는 175.90이었다. 타임아웃의 원인이 기계 부하라는 것은 추정이며 확인하지 않았다.
+- `npx vitest run --maxWorkers=1 --testTimeout=60000 src/features src/App.test.tsx`: 종료 코드 0, 16파일 230개 통과. `npx vitest run --maxWorkers=1 --testTimeout=60000 src/App.workflow.test.tsx`: 종료 코드 0, 50개 통과.
+- 마지막 코드 변경(`ApplicantsView.tsx`) 뒤 `npm run lint` 종료 코드 0, `npx vitest run --maxWorkers=1 --testTimeout=60000` 종료 코드 0(22파일 373개 통과), `npm run build` 종료 코드 0. 이 마지막 전체 실행은 시간 제한을 60초로 늘린 것이라 기본 설정(5초)의 `npm run test` 통과는 아니다. 기본 설정 `npm run test`가 부하 없는 환경에서 통과하는지는 미검증.
+- 브라우저(agent-browser, 개발 서버 5199, 지원자 표를 가로 끝까지 스크롤한 상태, 진행 중 행 `평가 작성`·`면접 진행`·`⋯`과 종료 행 `종료`를 `getBoundingClientRect`로 측정, 고정 열 오른쪽 끝 205px):
+  - 수정 전 375px: `평가 작성`·`면접 진행` left 176, right 250(모두 205 왼쪽에 걸쳐 가려짐), `⋯` left 258(보임). 320px에서는 세 버튼 모두 가려졌다(left 121·121·203). 행 높이 113px.
+  - 수정 뒤 375px: 세 버튼 left·right가 280–354, 280–354, 316–354(모두 205 오른쪽, 화면 375 안). `종료` 330–354. 행 높이 165px.
+  - 수정 뒤 320px: 세 버튼 225–299, 225–299, 261–299, `종료` 275–299. 모두 205 오른쪽, 화면 320 안.
+  - 640px: 세 버튼 369–443, 451–525, 533–571로 한 줄, 행 높이 67px. 1280px: 903–977, 985–1059, 1067–1105로 한 줄, 행 높이 67px(수정 전과 같은 값).
+  - 리포트 탭에서 세 카드 사이 간격 14px(375px, 1280px). `종료 사유`는 `면접 평가 미흡 · 2건`, `직무 적합도 부족 · 2건`, `처우 조건 불일치 · 2건`으로 같은 사유가 한 번씩 나왔다. 수정 전 간격은 브라우저에서 재지 않았다(이슈의 기술을 따름, 미검증).
+  - 포지션 탭 배지 `6개`가 조회 성공 뒤 나오는 것을 확인했다.
+- 브라우저에서 확인하지 못한 것(미검증): 포지션 조회 실패 상태의 배지(테스트로만 확인: 응답을 지연 promise로 붙잡고 503으로 풀어 배지가 `포지션`만 남는지, 재시도 성공 뒤 `6개`가 나오는지), 실제 단계 이동 알림 화면(테스트로만 확인), 세로로 쌓인 `⋯` 메뉴를 열어 보는 조작, 실제 기기.
+- 새 `reportCards`·`StageActionButtons`의 `className`: `grep -rn "reportCards" src`는 `RecruitmentInsights.tsx`와 `App.module.css`만, `StageActionButtons`는 `ApplicantsView.tsx`(표)와 `ApplicantDetail.tsx`(상세, `className` 미전달이라 기본값 빈 문자열)에서만 쓰인다. `.queueSection` 규칙은 바꾸지 않았다.
+- `grep -rn "으로 " src`에서 단계 이동 알림 외에 같은 형태의 문장은 없었다(`ApplicantOperations.tsx`·`operations.ts`의 일치는 다른 문장).
+- `node --test .agents/skills/prompt-record/prompt-record.test.mjs`: 5개 통과. `git diff --check`: 종료 코드 0. 프롬프트 1 원문 첫 줄 끝의 공백 한 칸은 `git diff --check`가 막아 지웠다(다른 글자는 그대로).
+- 사용자 수동 검증: 미검증 (사용자가 완료까지 진행을 지시)
+- 사용자 수동 검증: 미검증. 사용자가 이 범위의 미검증을 명시적으로 수락한 것은 아니다. "완료까지 진행" 지시에 따라 조율 세션이 사용자 검증 대기 단계를 건너뛰었고, 수락 여부는 사용자 확인을 기다린다.
+
+### 연결 커밋
+
+- 예정 메시지:
+
+  ```text
+  fix(post-merge-polish): 모바일 표 버튼 가림, 알림 문구, 포지션 배지, 종료 사유 집계 정리
+
+  - 640px 미만에서 행 조작을 세로로 쌓아 고정 열에 가려지지 않게 함
+  - 단계 이동 실패 알림에서 ID를 빼고 성공 알림 조사를 받침에 맞춤
+  - 포지션 조회가 성공하기 전에는 탭 배지를 숨김
+  - 종료 사유를 건수로 묶어 보여 주고 리포트 카드 사이 간격을 둠
   ```
 
 - 해시: 최종 동기화 대기
