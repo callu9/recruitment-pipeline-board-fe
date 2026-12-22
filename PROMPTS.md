@@ -5376,114 +5376,6 @@ UIXU, 실험 설명, 억지 한글화나 slop이 많은 문장들 등 개선점�
 - 해시: `8515a14`
 - 후속 커밋: `fd65a62`, `6341383`, `678c88c`, `da8e06c`, `83229f4`, `023a57d`, `0f4efc4`
 
-## [submission-review] 제출 문서 정리: README 재작성, 핵심 결정 5개 정리, 해시 동기화
-
-### 기록 출처
-
-- hook 생성 기록이 아니다. 이 세션에는 `PROMPT_LOG_SESSION_ID` hook이 없어 수동으로 기록한다. 가짜 ID나 다른 세션 로그를 쓰지 않고, 에픽 #15에 적힌 사용자 원문을 그대로 옮긴다.
-- 사용자가 완료까지 진행하라고 지시해 AGENTS.md의 사용자 검증 대기·명시적 커밋 요청 게이트는 이 에픽에서 건너뛴다.
-- 프롬프트 1 원문 첫 줄 끝의 공백 한 칸은 `git diff --check`를 통과시키려고 뺐다. 다른 글자는 그대로다.
-- 같은 이름의 `[submission-review]` 섹션이 위쪽(제출 전 프롬프트 기록 정합성 검토)에 이미 있다. 이 섹션은 에픽 #15의 마지막 scope로 새로 추가한 것이다.
-
-### 프롬프트 1 — 사용자 원문
-
-```text
-UIXU, 실험 설명, 억지 한글화나 slop이 많은 문장들 등 개선점이 많아 보인다.
-머지되지 않은 PR들도 다 머지해서 정리하고, 주니어 프론트엔드 엔지니어의 채용 ATS 내부 서비스 구현 실험을 목표로 프로젝트의 전반적인 개선이 필요해 보임. md 파일들 뒤져서 과제 목표 한번 더 확인하고.
-꼼꼼히 분석해서 개선점 제안 먼저.
-```
-
-### 프롬프트 2 — 사용자 원문 (분석과 개선 제안, 진행 순서를 보고받은 뒤)
-
-```text
-응 쭉쭉 진행해. 완료까지.
-```
-
-### 프롬프트 3 — 작업 지시
-
-작업 지시: https://github.com/callu9/recruitment-pipeline-board-fe/issues/30
-
-- `README.md`를 한국어로 다시 쓴다. 탭 여섯 개, 보드·표 보기, 과제 요구 대응표, 1,000건 모드, 알려진 한계를 넣는다.
-- `DECISIONS.md` 원문을 `docs/decision-log.md`로 옮기고, 새 `DECISIONS.md`는 핵심 결정 5개와 `기각한 것`, `끝내지 못한 것`만 남긴다.
-- `PROMPTS.md`의 `최종 동기화 대기` 해시를 실제 커밋과 맞추고, 사용자 수동 검증 문구 3곳을 고친다.
-- `docs/PRD.md`, `docs/TECH_SPEC.md` 첫머리에 `과제 원문과의 차이` 절을 더한다. 코드와 설정은 바꾸지 않는다.
-
-### AI 출력 요지
-
-- `README.md`를 열 개 절로 다시 썼다. 각 사실은 쓰기 전에 코드에서 확인했다(시드 크기 `mockConfig.ts:4`, 지연·실패율 `mockConfig.ts:1-3`, 탭 목록 `App.tsx:320-335`, scripts `package.json`, Node 버전 `.nvmrc`, 배포 base `vite.config.ts`).
-- `docs/decision-log.md`를 새로 만들어 기존 `DECISIONS.md`를 그대로 옮기고 첫머리에 안내 두 줄을 덧붙였다. 깨진 상대 링크의 대체 링크는 `DECISIONS.md` 첫머리에 두었다(2차 리뷰 뒤 `docs/decision-log.md` 첫머리에서 옮김). 새 `DECISIONS.md`는 결정 5개, 기각한 것(Undo), 끝내지 못한 것(1,000건 성능)으로 줄였다.
-- `PROMPTS.md`의 해시 대기 항목 38건 중 36건에 해시를 쓰고(후속 커밋이 있는 섹션은 `후속 커밋:` 줄 추가) 2건은 그대로 두었다. 사용자 수동 검증 줄 3곳(`[ci-node-version]`, `[code-format]`, `[view-split]`)을 지정 문구로 바꿨다.
-- `docs/PRD.md`, `docs/TECH_SPEC.md` 첫머리에 `과제 원문과의 차이` 절을 넣었다. 본문은 고치지 않았다.
-
-### 리뷰 / 검증
-
-- 해시 대조: 섹션마다 `예정 메시지`의 제목이 `git log origin/dev`에서 정확히 한 커밋의 제목과 같은지 확인했다. 쓴 해시 59개(이전에 동기화된 것 포함)의 `git log -1 --format=%s <해시>`가 모두 해당 섹션의 메시지 제목과 일치했다(불일치 0).
-- 해시를 쓰지 못한 섹션 2건(제목이 같은 커밋이 둘이라 하나를 고를 수 없어 그대로 둠):
-  - `[recruitment-workspace-ux]`: `792a56e`와 `d32c2fd`(`792a56e`가 `d32c2fd`를 부모로 가진 병합 커밋이며 제목이 같다).
-  - `[recruitment-workspace-hardening]`: `f1f9fdf`와 `c752eb6`(같은 관계).
-- 발견한 문제 1: `[recruitment-action-copy-retry]`는 예정 메시지가 코드 블록이 아닌 한 줄 형식이라 첫 대조에서 빠졌다. 제목이 `b0f5e86` 하나와 일치해 해시를 썼다. 섹션의 `예정 메시` 오타는 고치지 않았다.
-- 발견한 문제 2: README 한계 항목으로 지시받은 "CI `verify` 5초 시간 초과"는 `PROMPTS.md`에 기록이 없었다. `gh run`으로 확인했다. 실행 50976880116(`dev` 푸시 `d5b5980`)의 `src/App.workflow.test.tsx`에서 `Test timed out in 5000ms`로 실패했고, 다음 `dev` 푸시 실행 50977490578(`73c8ff9`)은 통과했다. 같은 커밋의 재실행은 찾지 못했다. 원인은 확인하지 못했다(추정: 실행기 부하, 미확인). README에 이 내용을 쓰고 출처를 이 섹션으로 적었다.
-- 발견한 문제 3: 옛 `DECISIONS.md`의 D-011(기본 240건, 고정 날짜 `2026-09-07`)과 `FR-10`(1,000건 모드 없음)은 현재 코드(기본 30건, 오늘 기준 시드, `dev:performance` 있음)와 다르다. 원문은 `docs/decision-log.md`에 그대로 두고, 새 `DECISIONS.md` 첫머리에 이후 바뀐 부분이 있다고 적었다.
-- 실행한 명령(Node v24.18.0, 모두 이 worktree의 마지막 문서 수정 뒤, `PROMPTS.md`의 이 섹션을 쓰기 직전에 실행):
-  - `npm run lint`: exit 0.
-  - `npm run test`: exit 0, 20파일 369개 통과(56.22s). 시간 초과 없음.
-  - `npm run build`: exit 0. 500kB 넘는 chunk 경고가 나온다(기존과 같다).
-  - `npm run build -- --mode performance`: exit 0(README의 1,000건 모드 명령 확인).
-  - `node --test .agents/skills/prompt-record/prompt-record.test.mjs`: exit 0, 5개 통과. 이 테스트는 `PROMPTS.md`를 읽지 않고 skill·AGENTS·구현 계획 문서의 문구만 검사한다.
-  - `git diff --check`: 이 섹션을 쓰기 전에는 exit 0. 섹션을 추가한 뒤에는 프롬프트 1 원문 끝 공백 때문에 exit 2(`PROMPTS.md` trailing whitespace)였고, 그 공백을 빼고 다시 실행해 exit 0이었다. 섹션 추가 뒤에 `node --test .agents/skills/prompt-record/prompt-record.test.mjs`도 다시 실행해 5개 통과(exit 0)했다.
-  - `git diff --stat -- src package.json package-lock.json .github`: 변경 없음.
-  - `curl -s -o /dev/null -w "%{http_code}" -I https://callu9.github.io/recruitment-pipeline-board-fe/`: 200.
-- 독립 리뷰 1회차(리뷰어 Codex의 실행이며 내가 실행한 것이 아니다. head 6edbc60, Node v24.18.0):
-  - `npm run lint` exit 0. `npm run test` exit 1: 369개 중 354개 통과, 3개 파일에서 15개 실패(5초 시간 초과 14개, 버튼 탐색 실패 1개), 141.40s. 리뷰 머신의 1분 부하 평균은 196이었고 원인은 확정하지 못했다. 실패한 세 파일을 각각 단독으로 다시 실행하자 모두 exit 0이었다(7/7, 50/50, 51/51). `npm run build` exit 0. `npm run build -- --mode performance` exit 0. 프롬프트 계약 테스트 5/5. 변경된 해시 36개가 모두 섹션과 일치했다.
-  - 지적 12건과 처리: (1) 확인 창이 최종합격·불합격에서만 열린다는 문장과 "단계를 고르고 버튼을 누른다"는 설명이 틀렸다. 경고가 있거나 단계 정정일 때도 열리고, 보통 이동은 다음 단계 버튼이나 `불합격 처리` 메뉴다. 고쳤다. (2) 1,000건 모드도 포지션 저장 키는 기본 모드와 공유한다. 고쳤다. (3) 예전 저장 데이터는 자기 값을 유지하고 없는 필드 여섯 개만 시드로 채운다. 고쳤다. (4) 직무 필터 행에 인용한 테스트가 직무 결과를 확인하지 않았다. 직무 결과 검증을 `미검증`으로 바꾸고 코드 위치를 적었다(테스트는 추가하지 않았다). (5) "실패한 요청은 저장소를 바꾸지 않는다"에는 포지션 시드 저장이라는 예외가 있다. 보장 범위를 "실패한 단계 변경은 지원자 데이터에 저장되지 않는다"로 좁혔다. (6) 초기화 안내가 `sessionStorage`의 폼 초안을 남긴다. 범위를 적고 `sessionStorage.clear()`를 추가했다. (7) 실패 토스트는 같은 지원자의 재시도가 성공하면 교체된다. 고쳤다. (8) 상세 보기 행에 보드 카드 테스트를 더하고, 접근성 행에 구현 파일과 "키보드 입력 자체는 확인하지 않음"을 적었다. (9) `docs/TECH_SPEC.md`에 잘못 옮긴 예시를 실제 본문의 차이(9장 `filterApplicants`, 10장 컬럼 보드 기준)로 바꿨다. (10) `docs/decision-log.md`의 깨진 상대 링크는 원문을 두고 첫머리에 대체 링크 한 줄을 더했다. (11) 영어 소제목 `mock API`를 `모의 API`로, "운영 workspace"를 "채용 운영 화면"으로, "두 가지 보기로 볼 수 있다"를 "중 하나를 고른다"로 바꿨다. 1~11번은 이 후속 커밋에서 고쳤다. (12) PR 본문의 "마지막 두 줄" 표현은 PR 본문에서만 고쳤다(커밋 변경 아님).
-- 독립 리뷰 2회차(리뷰어 Codex의 실행이며 내가 실행한 것이 아니다. head 0441821, Node v24.18.0): 문서만 바뀐 범위라 `npm run lint`, `npm run test`, `npm run build`와 성능 모드 빌드는 설계상 다시 실행하지 않았다(미검증).
-  - 리뷰어가 실행한 명령과 결과: `node --test .agents/skills/prompt-record/prompt-record.test.mjs` exit 0, 5/5 통과. `git diff --check origin/dev...HEAD` exit 0, 출력 없음. `git diff --stat origin/dev...HEAD -- src package.json package-lock.json .github` exit 0, 출력 없음. `diff <(tail -n +6 docs/decision-log.md) <(git show origin/dev:DECISIONS.md)` exit 0, 차이 없음(안내 두 줄, 대체 링크 한 줄, 빈 줄 두 개를 제외). `git diff 6edbc60..HEAD --check` exit 0, 출력 없음.
-  - 지적 6건과 처리: (1) `sessionStorage.clear()`는 같은 출처의 세션 항목을 모두 지운다. 앱의 초안 키(`recruitment-feedback-draft:`, `recruitment-operation-draft:`로 시작)만 지우는 명령으로 바꿨다. (2) 확인 창 조건은 이동이 허용될 때만 적용되고, 허용되지 않는 이동(예: 실제 입사한 지원자의 단계 정정)은 오류 알림만 띄운다. README와 `DECISIONS.md` 2번에 같은 내용을 적었다. (3) `DECISIONS.md` 3번의 "실패는 저장하기 전에 정한다"를 README와 같은 문장(포지션 시드 저장 예외 포함)으로 바꿨다. (4) `docs/decision-log.md` 첫머리의 세 번째 줄(대체 링크)을 빼 이슈가 정한 두 줄로 되돌리고, 작동하는 링크는 `DECISIONS.md` 첫머리로 옮겼다. (5) 이 섹션에 끊긴 채 중복된 줄 하나를 지웠다. (6) PR 본문의 `최종 동기화 대기` 줄 수(5)를 현재 값으로 고쳤다(PR 본문만 변경, 커밋 변경 아님). 1~5번은 이 후속 커밋에서 고쳤다.
-  - 1차 항목 (10)의 "첫머리에 대체 링크 한 줄"은 2차 리뷰 뒤 `DECISIONS.md`로 옮겨졌다.
-- 2차 후속 커밋의 실행 결과(이 섹션을 고치기 직전, 모두 내가 실행): `diff <(tail -n +4 docs/decision-log.md) <(git show origin/dev:DECISIONS.md)` exit 0, 차이 없음. 문서만 바꿨으므로 전체 테스트·빌드는 다시 실행하지 않았다(미검증, 마지막 실행은 위 1회차 후속 항목). 이 기록을 쓴 뒤 프롬프트 계약 테스트와 `git diff --check`를 실행한다(결과는 PR 본문에 적는다).
-- 1회차 후속 커밋의 실행 결과(Node v24.18.0, 이 섹션을 고치기 직전, 모두 내가 실행): `npm run lint` exit 0. `npm run test` exit 0, 20파일 369개 통과(64.14s), 시간 초과 없음. `npm run build` exit 0. `npm run build -- --mode performance` exit 0. `git diff --check` exit 0. `git diff --stat origin/dev -- src package.json package-lock.json .github` 변경 없음. 이 기록을 쓴 뒤 프롬프트 계약 테스트와 `git diff --check`를 다시 실행한다(결과는 PR 본문에 적는다).
-- 확인하지 않은 것(`미검증`): 브라우저에서 README의 실행·초기화·강제 실패 절차를 따라 해 보는 것, 1,000건 모드의 실제 화면과 성능, 스크린리더, 실기기 모바일.
-- 사용자 수동 검증: 미검증 (사용자가 완료까지 진행을 지시)
-- 사용자 수동 검증: 미검증. 사용자가 이 범위의 미검증을 명시적으로 수락한 것은 아니다. "완료까지 진행" 지시에 따라 조율 세션이 사용자 검증 대기 단계를 건너뛰었고, 수락 여부는 사용자 확인을 기다린다.
-
-### 연결 커밋
-
-- 예정 메시지:
-
-  ```text
-  docs(submission-review): README 재작성, 핵심 결정 5개 정리, PROMPTS 해시 동기화
-
-  - README를 한국어로 다시 쓰고 과제 요구 대응표와 1,000건 모드, 알려진 한계를 추가
-  - 결정 기록 원문을 docs/decision-log.md로 옮기고 DECISIONS.md를 핵심 결정 5개로 정리
-  - PROMPTS.md의 대기 해시 36건을 실제 커밋에 연결하고 수동 검증 문구 3곳을 수정
-  - PRD와 TECH_SPEC 첫머리에 과제 원문과의 차이를 추가
-  ```
-
-- 해시: 최종 동기화 대기
-- 예정 메시지(후속):
-
-  ```text
-  docs(submission-review): 1차 리뷰 지적 반영, 확인 창·저장 범위·초기화 설명 정정
-
-  - 확인 창이 열리는 경우와 단계 이동 방식, 실패 토스트 교체를 코드에 맞게 수정
-  - 1,000건 모드의 포지션 키 공유, 초기화 범위, 예전 저장 데이터 설명을 정정
-  - 직무 필터 검증을 미검증으로 바로잡고 접근성 행에 구현 위치와 한계를 추가
-  - 깨진 링크 대체, TECH_SPEC 차이 설명, 영어 소제목과 용어 정리
-  ```
-
-- 해시: 최종 동기화 대기
-- 예정 메시지(후속 2):
-
-  ```text
-  docs(submission-review): 2차 리뷰 지적 반영, 초안 삭제 범위·확인 창 조건·헤더 정리
-
-  - sessionStorage 초기화 명령을 앱 초안 키로 한정
-  - 확인 창은 이동이 허용될 때만 적용된다는 조건과 모의 API 저장 범위를 두 문서에서 일치
-  - decision-log 첫머리를 두 줄로 되돌리고 대체 링크를 DECISIONS.md로 이동
-  ```
-
-- 해시: 최종 동기화 대기
-
 ## [workflow-test-timeout] 워크플로 테스트의 CI 시간 초과 완화
 
 ### 기록 출처
@@ -5554,7 +5446,8 @@ UIXU, 실험 설명, 억지 한글화나 slop이 많은 문장들 등 개선점�
   - 전역 testTimeout과 단언은 그대로 둠
   ```
 
-- 해시: 최종 동기화 대기
+- 해시: `63bcf70`
+- 후속 커밋: `2648f74`, `28fbf31`
 
 ## [post-merge-polish] 병합 후 점검 문제 정리: 모바일 표 버튼, 알림 문구, 포지션 배지, 리포트 종료 사유
 
@@ -5650,6 +5543,130 @@ UIXU, 실험 설명, 억지 한글화나 slop이 많은 문장들 등 개선점�
   - 단계 이동 실패 알림에서 ID를 빼고 성공 알림 조사를 받침에 맞춤
   - 포지션 조회가 성공하기 전에는 탭 배지를 숨김
   - 종료 사유를 건수로 묶어 보여 주고 리포트 카드 사이 간격을 둠
+  ```
+
+- 해시: `5fac9a1`
+- 후속 커밋: `51bd511`, `c78cdc1`, `fdf05c8`, `cc456a0`
+
+## [submission-review] 제출 문서 정리: README 재작성, 핵심 결정 5개 정리, 해시 동기화
+
+### 기록 출처
+
+- hook 생성 기록이 아니다. 이 세션에는 `PROMPT_LOG_SESSION_ID` hook이 없어 수동으로 기록한다. 가짜 ID나 다른 세션 로그를 쓰지 않고, 에픽 #15에 적힌 사용자 원문을 그대로 옮긴다.
+- 사용자가 완료까지 진행하라고 지시해 AGENTS.md의 사용자 검증 대기·명시적 커밋 요청 게이트는 이 에픽에서 건너뛴다.
+- 프롬프트 1 원문 첫 줄 끝의 공백 한 칸은 `git diff --check`를 통과시키려고 뺐다. 다른 글자는 그대로다.
+- 같은 이름의 `[submission-review]` 섹션이 위쪽(제출 전 프롬프트 기록 정합성 검토)에 이미 있다. 이 섹션은 에픽 #15의 마지막 scope로 새로 추가한 것이다.
+
+### 프롬프트 1 — 사용자 원문
+
+```text
+UIXU, 실험 설명, 억지 한글화나 slop이 많은 문장들 등 개선점이 많아 보인다.
+머지되지 않은 PR들도 다 머지해서 정리하고, 주니어 프론트엔드 엔지니어의 채용 ATS 내부 서비스 구현 실험을 목표로 프로젝트의 전반적인 개선이 필요해 보임. md 파일들 뒤져서 과제 목표 한번 더 확인하고.
+꼼꼼히 분석해서 개선점 제안 먼저.
+```
+
+### 프롬프트 2 — 사용자 원문 (분석과 개선 제안, 진행 순서를 보고받은 뒤)
+
+```text
+응 쭉쭉 진행해. 완료까지.
+```
+
+### 프롬프트 3 — 작업 지시
+
+작업 지시: https://github.com/callu9/recruitment-pipeline-board-fe/issues/30
+
+- `README.md`를 한국어로 다시 쓴다. 탭 여섯 개, 보드·표 보기, 과제 요구 대응표, 1,000건 모드, 알려진 한계를 넣는다.
+- `DECISIONS.md` 원문을 `docs/decision-log.md`로 옮기고, 새 `DECISIONS.md`는 핵심 결정 5개와 `기각한 것`, `끝내지 못한 것`만 남긴다.
+- `PROMPTS.md`의 `최종 동기화 대기` 해시를 실제 커밋과 맞추고, 사용자 수동 검증 문구 3곳을 고친다.
+- `docs/PRD.md`, `docs/TECH_SPEC.md` 첫머리에 `과제 원문과의 차이` 절을 더한다. 코드와 설정은 바꾸지 않는다.
+
+### AI 출력 요지
+
+- `README.md`를 열 개 절로 다시 썼다. 각 사실은 쓰기 전에 코드에서 확인했다(시드 크기 `mockConfig.ts:4`, 지연·실패율 `mockConfig.ts:1-3`, 탭 목록 `App.tsx:320-335`, scripts `package.json`, Node 버전 `.nvmrc`, 배포 base `vite.config.ts`).
+- `docs/decision-log.md`를 새로 만들어 기존 `DECISIONS.md`를 그대로 옮기고 첫머리에 안내 두 줄을 덧붙였다. 깨진 상대 링크의 대체 링크는 `DECISIONS.md` 첫머리에 두었다(2차 리뷰 뒤 `docs/decision-log.md` 첫머리에서 옮김). 새 `DECISIONS.md`는 결정 5개, 기각한 것(Undo), 끝내지 못한 것(1,000건 성능)으로 줄였다.
+- `PROMPTS.md`의 해시 대기 항목 38건 중 36건에 해시를 쓰고(후속 커밋이 있는 섹션은 `후속 커밋:` 줄 추가) 2건은 그대로 두었다. 사용자 수동 검증 줄 3곳(`[ci-node-version]`, `[code-format]`, `[view-split]`)을 지정 문구로 바꿨다.
+- `docs/PRD.md`, `docs/TECH_SPEC.md` 첫머리에 `과제 원문과의 차이` 절을 넣었다. 본문은 고치지 않았다.
+
+### 리뷰 / 검증
+
+- 해시 대조: 섹션마다 `예정 메시지`의 제목이 `git log origin/dev`에서 정확히 한 커밋의 제목과 같은지 확인했다. 쓴 해시 59개(이전에 동기화된 것 포함)의 `git log -1 --format=%s <해시>`가 모두 해당 섹션의 메시지 제목과 일치했다(불일치 0).
+- 해시를 쓰지 못한 섹션 2건(제목이 같은 커밋이 둘이라 하나를 고를 수 없어 그대로 둠):
+  - `[recruitment-workspace-ux]`: `792a56e`와 `d32c2fd`(`792a56e`가 `d32c2fd`를 부모로 가진 병합 커밋이며 제목이 같다).
+  - `[recruitment-workspace-hardening]`: `f1f9fdf`와 `c752eb6`(같은 관계).
+- 발견한 문제 1: `[recruitment-action-copy-retry]`는 예정 메시지가 코드 블록이 아닌 한 줄 형식이라 첫 대조에서 빠졌다. 제목이 `b0f5e86` 하나와 일치해 해시를 썼다. 섹션의 `예정 메시` 오타는 고치지 않았다.
+- 발견한 문제 2: README 한계 항목으로 지시받은 "CI `verify` 5초 시간 초과"는 `PROMPTS.md`에 기록이 없었다. `gh run`으로 확인했다. 실행 50976880116(`dev` 푸시 `d5b5980`)의 `src/App.workflow.test.tsx`에서 `Test timed out in 5000ms`로 실패했고, 다음 `dev` 푸시 실행 50977490578(`73c8ff9`)은 통과했다. 같은 커밋의 재실행은 찾지 못했다. 원인은 확인하지 못했다(추정: 실행기 부하, 미확인). README에 이 내용을 쓰고 출처를 이 섹션으로 적었다.
+- 발견한 문제 3: 옛 `DECISIONS.md`의 D-011(기본 240건, 고정 날짜 `2026-09-07`)과 `FR-10`(1,000건 모드 없음)은 현재 코드(기본 30건, 오늘 기준 시드, `dev:performance` 있음)와 다르다. 원문은 `docs/decision-log.md`에 그대로 두고, 새 `DECISIONS.md` 첫머리에 이후 바뀐 부분이 있다고 적었다.
+- 실행한 명령(Node v24.18.0, 모두 이 worktree의 마지막 문서 수정 뒤, `PROMPTS.md`의 이 섹션을 쓰기 직전에 실행):
+  - `npm run lint`: exit 0.
+  - `npm run test`: exit 0, 20파일 369개 통과(56.22s). 시간 초과 없음.
+  - `npm run build`: exit 0. 500kB 넘는 chunk 경고가 나온다(기존과 같다).
+  - `npm run build -- --mode performance`: exit 0(README의 1,000건 모드 명령 확인).
+  - `node --test .agents/skills/prompt-record/prompt-record.test.mjs`: exit 0, 5개 통과. 이 테스트는 `PROMPTS.md`를 읽지 않고 skill·AGENTS·구현 계획 문서의 문구만 검사한다.
+  - `git diff --check`: 이 섹션을 쓰기 전에는 exit 0. 섹션을 추가한 뒤에는 프롬프트 1 원문 끝 공백 때문에 exit 2(`PROMPTS.md` trailing whitespace)였고, 그 공백을 빼고 다시 실행해 exit 0이었다. 섹션 추가 뒤에 `node --test .agents/skills/prompt-record/prompt-record.test.mjs`도 다시 실행해 5개 통과(exit 0)했다.
+  - `git diff --stat -- src package.json package-lock.json .github`: 변경 없음.
+  - `curl -s -o /dev/null -w "%{http_code}" -I https://callu9.github.io/recruitment-pipeline-board-fe/`: 200.
+- 독립 리뷰 1회차(리뷰어 Codex의 실행이며 내가 실행한 것이 아니다. head 6edbc60, Node v24.18.0):
+  - `npm run lint` exit 0. `npm run test` exit 1: 369개 중 354개 통과, 3개 파일에서 15개 실패(5초 시간 초과 14개, 버튼 탐색 실패 1개), 141.40s. 리뷰 머신의 1분 부하 평균은 196이었고 원인은 확정하지 못했다. 실패한 세 파일을 각각 단독으로 다시 실행하자 모두 exit 0이었다(7/7, 50/50, 51/51). `npm run build` exit 0. `npm run build -- --mode performance` exit 0. 프롬프트 계약 테스트 5/5. 변경된 해시 36개가 모두 섹션과 일치했다.
+  - 지적 12건과 처리: (1) 확인 창이 최종합격·불합격에서만 열린다는 문장과 "단계를 고르고 버튼을 누른다"는 설명이 틀렸다. 경고가 있거나 단계 정정일 때도 열리고, 보통 이동은 다음 단계 버튼이나 `불합격 처리` 메뉴다. 고쳤다. (2) 1,000건 모드도 포지션 저장 키는 기본 모드와 공유한다. 고쳤다. (3) 예전 저장 데이터는 자기 값을 유지하고 없는 필드 여섯 개만 시드로 채운다. 고쳤다. (4) 직무 필터 행에 인용한 테스트가 직무 결과를 확인하지 않았다. 직무 결과 검증을 `미검증`으로 바꾸고 코드 위치를 적었다(테스트는 추가하지 않았다). (5) "실패한 요청은 저장소를 바꾸지 않는다"에는 포지션 시드 저장이라는 예외가 있다. 보장 범위를 "실패한 단계 변경은 지원자 데이터에 저장되지 않는다"로 좁혔다. (6) 초기화 안내가 `sessionStorage`의 폼 초안을 남긴다. 범위를 적고 `sessionStorage.clear()`를 추가했다. (7) 실패 토스트는 같은 지원자의 재시도가 성공하면 교체된다. 고쳤다. (8) 상세 보기 행에 보드 카드 테스트를 더하고, 접근성 행에 구현 파일과 "키보드 입력 자체는 확인하지 않음"을 적었다. (9) `docs/TECH_SPEC.md`에 잘못 옮긴 예시를 실제 본문의 차이(9장 `filterApplicants`, 10장 컬럼 보드 기준)로 바꿨다. (10) `docs/decision-log.md`의 깨진 상대 링크는 원문을 두고 첫머리에 대체 링크 한 줄을 더했다. (11) 영어 소제목 `mock API`를 `모의 API`로, "운영 workspace"를 "채용 운영 화면"으로, "두 가지 보기로 볼 수 있다"를 "중 하나를 고른다"로 바꿨다. 1~11번은 이 후속 커밋에서 고쳤다. (12) PR 본문의 "마지막 두 줄" 표현은 PR 본문에서만 고쳤다(커밋 변경 아님).
+- 독립 리뷰 2회차(리뷰어 Codex의 실행이며 내가 실행한 것이 아니다. head 0441821, Node v24.18.0): 문서만 바뀐 범위라 `npm run lint`, `npm run test`, `npm run build`와 성능 모드 빌드는 설계상 다시 실행하지 않았다(미검증).
+  - 리뷰어가 실행한 명령과 결과: `node --test .agents/skills/prompt-record/prompt-record.test.mjs` exit 0, 5/5 통과. `git diff --check origin/dev...HEAD` exit 0, 출력 없음. `git diff --stat origin/dev...HEAD -- src package.json package-lock.json .github` exit 0, 출력 없음. `diff <(tail -n +6 docs/decision-log.md) <(git show origin/dev:DECISIONS.md)` exit 0, 차이 없음(안내 두 줄, 대체 링크 한 줄, 빈 줄 두 개를 제외). `git diff 6edbc60..HEAD --check` exit 0, 출력 없음.
+  - 지적 6건과 처리: (1) `sessionStorage.clear()`는 같은 출처의 세션 항목을 모두 지운다. 앱의 초안 키(`recruitment-feedback-draft:`, `recruitment-operation-draft:`로 시작)만 지우는 명령으로 바꿨다. (2) 확인 창 조건은 이동이 허용될 때만 적용되고, 허용되지 않는 이동(예: 실제 입사한 지원자의 단계 정정)은 오류 알림만 띄운다. README와 `DECISIONS.md` 2번에 같은 내용을 적었다. (3) `DECISIONS.md` 3번의 "실패는 저장하기 전에 정한다"를 README와 같은 문장(포지션 시드 저장 예외 포함)으로 바꿨다. (4) `docs/decision-log.md` 첫머리의 세 번째 줄(대체 링크)을 빼 이슈가 정한 두 줄로 되돌리고, 작동하는 링크는 `DECISIONS.md` 첫머리로 옮겼다. (5) 이 섹션에 끊긴 채 중복된 줄 하나를 지웠다. (6) PR 본문의 `최종 동기화 대기` 줄 수(5)를 현재 값으로 고쳤다(PR 본문만 변경, 커밋 변경 아님). 1~5번은 이 후속 커밋에서 고쳤다.
+  - 1차 항목 (10)의 "첫머리에 대체 링크 한 줄"은 2차 리뷰 뒤 `DECISIONS.md`로 옮겨졌다.
+- 2차 후속 커밋의 실행 결과(이 섹션을 고치기 직전, 모두 내가 실행): `diff <(tail -n +4 docs/decision-log.md) <(git show origin/dev:DECISIONS.md)` exit 0, 차이 없음. 문서만 바꿨으므로 전체 테스트·빌드는 다시 실행하지 않았다(미검증, 마지막 실행은 위 1회차 후속 항목). 이 기록을 쓴 뒤 프롬프트 계약 테스트와 `git diff --check`를 실행한다(결과는 PR 본문에 적는다).
+- 1회차 후속 커밋의 실행 결과(Node v24.18.0, 이 섹션을 고치기 직전, 모두 내가 실행): `npm run lint` exit 0. `npm run test` exit 0, 20파일 369개 통과(64.14s), 시간 초과 없음. `npm run build` exit 0. `npm run build -- --mode performance` exit 0. `git diff --check` exit 0. `git diff --stat origin/dev -- src package.json package-lock.json .github` 변경 없음. 이 기록을 쓴 뒤 프롬프트 계약 테스트와 `git diff --check`를 다시 실행한다(결과는 PR 본문에 적는다).
+- `origin/dev` 병합과 해시 동기화(3차, 모두 내가 실행): `git fetch origin && git merge origin/dev`로 병합 커밋 `7e8bdb4`를 만들었다(rebase 없음). `PROMPTS.md`는 충돌 없이 합쳐졌지만 이 섹션이 dev의 새 섹션 두 개(`[workflow-test-timeout]`, `[post-merge-polish]`) 앞에 들어가 있어, 이 섹션을 맨 뒤로 옮겼다(이 섹션이 마지막 scope다).
+  - 해시를 쓴 줄: `[workflow-test-timeout]` `63bcf70`(`test(workflow-test-timeout): 재개 평가 워크플로 테스트에 명시적 제한 시간 부여`, 후속 `2648f74`, `28fbf31`), `[post-merge-polish]` `5fac9a1`(`fix(post-merge-polish): 모바일 표 버튼 가림, 알림 문구, 포지션 배지, 종료 사유 집계 정리`, 후속 `51bd511`, `c78cdc1`, `fdf05c8`, `cc456a0`). 두 섹션 모두 예정 메시지 하나이고, 그 제목과 정확히 같은 커밋이 `git log`에 하나씩만 있었다.
+  - 다시 확인한 것: `git diff origin/dev -U0 -- PROMPTS.md`의 지워진 줄은 해시 줄 37개와 수동 검증 줄 3개뿐이다. 해시를 바꾼 곳은 38곳이라 한 줄은 diff가 이 섹션의 새 줄과 맞춰 보여 주지 않는다. 그 밖에 dev 문장을 바꾼 곳은 없다.
+  - 병합된 코드와 이 PR의 문장을 다시 대조했다(알림 문구, 조사 선택, 포지션 탭 건수, 종료 사유 표기, 640px 미만 행 조작, 테스트 22파일 373개). `grep -nE "토스트|으로 이동|이동했습니다|실패해|배지|종료 사유|640|세로|[0-9]+ ?(개|파일)|369|373" README.md DECISIONS.md`와 PRD·TECH_SPEC 첫머리 절을 읽은 결과, 고친 곳은 `DECISIONS.md`의 줄 범위 `App.tsx:138-146` → `138-147` 하나다. 이 문서들에는 테스트 개수와 알림 문구가 없고, 토스트 ID를 지원자마다 따로 준다는 서술은 코드(`App.tsx:140`, `:144`)에서 그대로 맞다.
+- 병합 뒤 실행(Node v24.18.0, `uptime` 1분 부하 2.71): `npm run lint` exit 0. `npm run test` exit 0, 22파일 373개 통과(44.37s). `npm run build` exit 0. `git diff --stat origin/dev...HEAD -- src package.json package-lock.json .github` 변경 없음. 계약 테스트와 `git diff --check origin/dev...HEAD`는 이 기록을 쓴 뒤 실행한다(결과는 PR 본문에 적는다).
+- 확인하지 않은 것(`미검증`): 브라우저에서 README의 실행·초기화·강제 실패 절차를 따라 해 보는 것, 1,000건 모드의 실제 화면과 성능, 스크린리더, 실기기 모바일.
+- 사용자 수동 검증: 미검증 (사용자가 완료까지 진행을 지시)
+- 사용자 수동 검증: 미검증. 사용자가 이 범위의 미검증을 명시적으로 수락한 것은 아니다. "완료까지 진행" 지시에 따라 조율 세션이 사용자 검증 대기 단계를 건너뛰었고, 수락 여부는 사용자 확인을 기다린다.
+
+### 연결 커밋
+
+- 예정 메시지:
+
+  ```text
+  docs(submission-review): README 재작성, 핵심 결정 5개 정리, PROMPTS 해시 동기화
+
+  - README를 한국어로 다시 쓰고 과제 요구 대응표와 1,000건 모드, 알려진 한계를 추가
+  - 결정 기록 원문을 docs/decision-log.md로 옮기고 DECISIONS.md를 핵심 결정 5개로 정리
+  - PROMPTS.md의 대기 해시 36건을 실제 커밋에 연결하고 수동 검증 문구 3곳을 수정
+  - PRD와 TECH_SPEC 첫머리에 과제 원문과의 차이를 추가
+  ```
+
+- 해시: 최종 동기화 대기
+- 예정 메시지(후속):
+
+  ```text
+  docs(submission-review): 1차 리뷰 지적 반영, 확인 창·저장 범위·초기화 설명 정정
+
+  - 확인 창이 열리는 경우와 단계 이동 방식, 실패 토스트 교체를 코드에 맞게 수정
+  - 1,000건 모드의 포지션 키 공유, 초기화 범위, 예전 저장 데이터 설명을 정정
+  - 직무 필터 검증을 미검증으로 바로잡고 접근성 행에 구현 위치와 한계를 추가
+  - 깨진 링크 대체, TECH_SPEC 차이 설명, 영어 소제목과 용어 정리
+  ```
+
+- 해시: 최종 동기화 대기
+- 예정 메시지(후속 2):
+
+  ```text
+  docs(submission-review): 2차 리뷰 지적 반영, 초안 삭제 범위·확인 창 조건·헤더 정리
+
+  - sessionStorage 초기화 명령을 앱 초안 키로 한정
+  - 확인 창은 이동이 허용될 때만 적용된다는 조건과 모의 API 저장 범위를 두 문서에서 일치
+  - decision-log 첫머리를 두 줄로 되돌리고 대체 링크를 DECISIONS.md로 이동
+  ```
+
+- 해시: 최종 동기화 대기
+- 예정 메시지(후속 3):
+
+  ```text
+  docs(submission-review): dev 병합 뒤 해시 동기화와 문서 대조
+
+  - 병합 커밋과 별도로 이 섹션을 마지막으로 옮기고 새 섹션 두 개의 해시를 연결
+  - 병합된 코드 기준으로 README와 DECISIONS의 줄 범위를 확인
   ```
 
 - 해시: 최종 동기화 대기
