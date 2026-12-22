@@ -1,8 +1,6 @@
 이 파일은 작업 중 남긴 결정 기록 원문이다.
 요약은 `DECISIONS.md`에 있다.
 
-D-016 절의 `상세 기준` 링크는 이 파일 위치에서는 열리지 않는다. 대신 [UIUX 개선 명세](superpowers/specs/2026-10-07-workspace-uiux-improvement-design.md)를 연다.
-
 # DECISIONS.md
 
 ## D-002. 안전한 단계 이동 정책
