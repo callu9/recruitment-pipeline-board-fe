@@ -199,7 +199,7 @@ test('navigates calendar beyond today plus seven days', async () => {
     }),
   )
   fireEvent.change(screen.getByLabelText('표시 시작일'), { target: { value: '2026-12-01' } })
-  expect(screen.getByRole('button', { name: /Alex Kim 면접/ })).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: /이하은 면접/ })).toBeInTheDocument()
   fireEvent.click(screen.getByRole('button', { name: '다음 주' }))
   expect(screen.getByLabelText('표시 시작일')).toHaveValue('2026-12-08')
   fireEvent.click(screen.getByRole('button', { name: '이전 주' }))
@@ -402,14 +402,14 @@ test('applies calendar role owner and type filters to unscheduled interviews', a
       ...applicant,
       stage: 'INTERVIEW',
       schedule: null,
-      role: i ? 'Data Analyst' : 'Frontend Developer',
+      role: i ? '데이터 분석가' : '프론트엔드 개발자',
       owner: i ? '박민지' : '김하나',
     })),
   )
   await start()
   fireEvent.click(screen.getByRole('button', { name: /^캘린더/ }))
   fireEvent.change(screen.getByLabelText('캘린더 직무 필터'), {
-    target: { value: 'Frontend Developer' },
+    target: { value: '프론트엔드 개발자' },
   })
   expect(screen.getAllByRole('button', { name: /^일정 미정 상세 보기:/ })).toHaveLength(1)
   fireEvent.change(screen.getByLabelText('캘린더 담당자 필터'), { target: { value: '박민지' } })
@@ -602,7 +602,7 @@ test('prevents switching applicant when a draft cannot be stored', async () => {
   const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
   try {
     change(screen.getByRole('form', { name: '서류검토 피드백' }), '코멘트', '유실 금지')
-    fireEvent.click(screen.getByRole('button', { name: /지원자 상세 보기: Alex Kim/ }))
+    fireEvent.click(screen.getByRole('button', { name: /지원자 상세 보기: 이하은/ }))
     expect(confirm).toHaveBeenCalled()
     expect(screen.getByRole('dialog', { name: '김민지' })).toBeInTheDocument()
     expect(screen.getByLabelText('코멘트')).toHaveValue('유실 금지')

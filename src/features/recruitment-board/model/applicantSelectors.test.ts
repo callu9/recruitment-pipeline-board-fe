@@ -7,7 +7,7 @@ const applicants: Applicant[] = [
   {
     id: 'applicant-1',
     name: '김민지',
-    role: 'Frontend Developer',
+    role: '프론트엔드 개발자',
     appliedAt: '2026-08-01',
     stage: 'DOCUMENT_REVIEW',
     email: 'minji@example.com',
@@ -19,7 +19,7 @@ const applicants: Applicant[] = [
   {
     id: 'applicant-2',
     name: '이준호',
-    role: 'Product Manager',
+    role: '프로덕트 매니저',
     appliedAt: '2026-08-02',
     stage: 'HIRED',
     email: 'junho@example.com',
@@ -62,34 +62,32 @@ test('combines name and role filters and returns each current role once', () => 
     ...applicants[0],
     id: 'applicant-3',
     name: 'Alex Kim',
-    role: 'Product Designer',
+    role: '프로덕트 디자이너',
   }
   const alexDeveloper: Applicant = { ...applicants[0], id: 'applicant-4', name: 'Alex Lee' }
   const source = [...applicants, alexDesigner, alexDeveloper]
 
-  expect(filterApplicants(source, { nameQuery: 'alex', role: 'Frontend Developer' })).toEqual([
+  expect(filterApplicants(source, { nameQuery: 'alex', role: '프론트엔드 개발자' })).toEqual([
     alexDeveloper,
   ])
   expect(getApplicantRoles(source)).toEqual([
-    'Frontend Developer',
-    'Product Manager',
-    'Product Designer',
+    '프론트엔드 개발자',
+    '프로덕트 매니저',
+    '프로덕트 디자이너',
   ])
 })
 
 test('filters and groups 1,000 applicants without losing or duplicating results', () => {
   const source = createSeedApplicants(1000)
   const filtered = filterApplicants(source, {
-    nameQuery: 'alex',
-    role: 'Backend Developer',
+    nameQuery: '김',
+    role: '백엔드 개발자',
   })
   const grouped = groupApplicantsByStage(filtered)
 
   expect(filtered.length).toBeGreaterThan(0)
   expect(
-    filtered.every(
-      ({ name, role }) => name.toLowerCase().includes('alex') && role === 'Backend Developer',
-    ),
+    filtered.every(({ name, role }) => name.includes('김') && role === '백엔드 개발자'),
   ).toBe(true)
   expect(
     Object.values(grouped)

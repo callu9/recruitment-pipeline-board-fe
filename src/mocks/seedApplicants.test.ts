@@ -1,16 +1,91 @@
 import { describe, expect, test } from 'vitest'
-import { APPLICANT_ROLES } from '../features/recruitment-board/model/applicant.types'
-import { STAGES } from '../features/recruitment-board/model/stages'
+import {
+  APPLICANT_OWNERS,
+  APPLICANT_ROLES,
+} from '../features/recruitment-board/model/applicant.types'
+import {
+  isTerminalStage,
+  STAGE_EVALUATION_TYPES,
+  STAGES,
+} from '../features/recruitment-board/model/stages'
 import { getRecruitmentInsights } from '../features/recruitment-board/model/recruitmentInsights'
+import {
+  getStageCounts,
+  getWorkDueDates,
+} from '../features/recruitment-board/model/workspaceSelectors'
 import { createSeedApplicants, createSeedPositions } from './seedApplicants'
 
 describe('createSeedApplicants', () => {
-  test('includes Korean and English names in the default seed', () => {
-    const names = createSeedApplicants().map(({ name }) => name)
+  test('uses Korean applicant names and Korean role names shared with the positions', () => {
+    const names = createSeedApplicants(1000).map(({ name }) => name)
 
-    expect(names).toContain('김민지')
-    expect(names).toContain('Alex Kim')
+    expect(names[0]).toBe('김민지')
+    expect(names.every((name) => /^[가-힣]{3}$/.test(name))).toBe(true)
+    expect(names.filter((name) => APPLICANT_OWNERS.some((owner) => owner === name))).toEqual([])
+    expect(APPLICANT_ROLES).toEqual([
+      '프론트엔드 개발자',
+      '백엔드 개발자',
+      '프로덕트 디자이너',
+      '프로덕트 매니저',
+      '데이터 분석가',
+      'QA 엔지니어',
+    ])
+    expect(createSeedPositions().map(({ title, role }) => [title, role])).toEqual(
+      APPLICANT_ROLES.map((role) => [role, role]),
+    )
   })
+
+  test('spreads the default 30 unevenly over the stages and keeps that ratio at 1,000', () => {
+    const base = getStageCounts(createSeedApplicants())
+    const large = getStageCounts(createSeedApplicants(1000))
+
+    expect(base).toEqual({ DOCUMENT_REVIEW: 9, INTERVIEW: 7, OFFER: 4, HIRED: 3, REJECTED: 7 })
+    for (const { code } of STAGES)
+      expect(Math.abs(large[code] / 1000 - base[code] / 30)).toBeLessThan(0.01)
+  })
+
+  test.each([30, 1000])(
+    'keeps evaluations, schedules and remaining work consistent with the stage of %i applicants',
+    (size) => {
+      const today = '2026-12-22'
+      const order = STAGES.map(({ code }) => code)
+      for (const applicant of createSeedApplicants(size, today)) {
+        const { stage, evaluations = [], schedule, timeline = [] } = applicant
+        // A rejected applicant has evaluations up to the stage they were rejected from, others up to the current stage.
+        const reached = stage === 'REJECTED' ? timeline.at(-1)!.fromStage! : stage
+        expect(evaluations.map(({ type }) => type)).toEqual(
+          order
+            .slice(0, order.indexOf(reached) + 1)
+            .flatMap((code) => STAGE_EVALUATION_TYPES[code] ?? []),
+        )
+        for (const evaluation of evaluations) {
+          if (evaluation.type === STAGE_EVALUATION_TYPES[stage]) continue
+          expect(evaluation).toMatchObject({ status: 'SUBMITTED', active: false })
+          expect(evaluation.comment).toBeTruthy()
+        }
+        if (isTerminalStage(stage)) {
+          // A closed applicant has nothing left to do and no sentence that reads as still in progress.
+          expect(applicant.nextAction).toBeUndefined()
+          expect(applicant.dueDate).toBeUndefined()
+          expect(getWorkDueDates(applicant)).toEqual([])
+          expect(
+            [
+              applicant.note,
+              ...(applicant.notes ?? []).map(({ text }) => text),
+              ...evaluations.map(({ comment }) => comment),
+            ].join(' '),
+          ).not.toMatch(/다음|예정|필요/)
+        }
+        // No interview record before the interview stage; a past stage keeps it as a completed one.
+        if (!timeline.some(({ toStage }) => toStage === 'INTERVIEW')) expect(schedule).toBeNull()
+        else if (stage !== 'INTERVIEW')
+          expect(schedule).toMatchObject({ status: 'COMPLETED', active: false })
+        if (schedule) expect(schedule.date < today).toBe(schedule.status === 'COMPLETED')
+        if (evaluations.find(({ type }) => type === 'INTERVIEW')?.status === 'SUBMITTED')
+          expect(schedule?.status).toBe('COMPLETED')
+      }
+    },
+  )
 
   test('keeps the default demo compact with distinct names and all roles and stages', () => {
     const applicants = createSeedApplicants(undefined, '2026-10-07')

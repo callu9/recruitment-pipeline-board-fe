@@ -1,12 +1,12 @@
 export type ApplicantStage = 'DOCUMENT_REVIEW' | 'INTERVIEW' | 'OFFER' | 'HIRED' | 'REJECTED'
 
 export const APPLICANT_ROLES = [
-  'Frontend Developer',
-  'Backend Developer',
-  'Product Designer',
-  'Product Manager',
-  'Data Analyst',
-  'QA Engineer',
+  '프론트엔드 개발자',
+  '백엔드 개발자',
+  '프로덕트 디자이너',
+  '프로덕트 매니저',
+  '데이터 분석가',
+  'QA 엔지니어',
 ] as const
 
 export type ApplicantRole = (typeof APPLICANT_ROLES)[number]

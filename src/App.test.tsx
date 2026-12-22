@@ -11,6 +11,7 @@ import { toast } from 'sonner'
 import { http, HttpResponse } from 'msw'
 import App from './App'
 import { applicantsQueryKey } from './features/recruitment-board/api/useApplicantsQuery'
+import { getLocalDateString } from './features/recruitment-board/model/stages'
 import { positionsQueryKey } from './features/recruitment-board/api/usePositionsQuery'
 import { resetMockApiTestConfig, setMockApiTestConfig } from './mocks/mockConfig'
 import { createSeedApplicants as seedApplicants, SEED_POSITIONS } from './mocks/seedApplicants'
@@ -28,6 +29,7 @@ if (!HTMLDialogElement.prototype.close)
   }
 
 // Equal dates keep ID-based interaction fixtures stable; sorting tests override dates explicitly.
+// Each fixture keeps one finished evaluation for its stage and no interview left over from an earlier stage.
 const createSeedApplicants = (count: number): Applicant[] =>
   seedApplicants(count).map((item) => ({
     ...item,
@@ -35,6 +37,7 @@ const createSeedApplicants = (count: number): Applicant[] =>
     evaluations: [
       {
         ...item.evaluations![0],
+        active: true,
         type: (
           {
             DOCUMENT_REVIEW: 'SCREEN',
@@ -52,7 +55,7 @@ const createSeedApplicants = (count: number): Applicant[] =>
     schedule:
       item.stage === 'INTERVIEW' && item.schedule
         ? { ...item.schedule, status: 'COMPLETED' as const }
-        : item.schedule,
+        : null,
   }))
 const successToast = () =>
   screen.findByText(/님을 .+으로 이동했습니다\.|님의 피드백을 저장했습니다\./)
@@ -272,7 +275,7 @@ test('opens the context-preserving detail panel and restores trigger focus', asy
   expect(screen.getByRole('dialog', { name: /김민지/ })).toBeInTheDocument()
   expect(screen.getByText('타임라인')).toBeInTheDocument()
   const detail = screen.getByRole('dialog', { name: /김민지/ })
-  expect(within(detail).getAllByText('Frontend Engineer').length).toBeGreaterThan(0)
+  expect(within(detail).getAllByText('프론트엔드 개발자').length).toBeGreaterThan(0)
   expect(within(detail).queryByText('position-frontend')).not.toBeInTheDocument()
   fireEvent.click(screen.getByRole('button', { name: '상세 패널 닫기' }))
   expect(document.activeElement).toBe(trigger)
@@ -314,18 +317,19 @@ test('offers exactly destination and rejection actions and requires a rejection 
 })
 
 test('reveals every Today queue item instead of silently clipping after eight', async () => {
+  const today = getLocalDateString()
   const applicants = createSeedApplicants(30).map((applicant) => ({
     ...applicant,
     stage: 'INTERVIEW' as const,
     schedule: {
       ...(applicant.schedule ?? {
-        date: '2026-09-08',
+        date: today,
         startTime: '09:00',
         endTime: '10:00',
         format: 'VIDEO' as const,
         interviewer: '김하나',
       }),
-      date: '2026-09-08',
+      date: today,
     },
   }))
   renderApp(applicants)
@@ -458,7 +462,7 @@ test('exposes Today, Calendar, and Positions operations views', async () => {
   )
   expect(screen.getByRole('heading', { name: '포지션' })).toBeInTheDocument()
   expect(
-    within(screen.getByRole('table', { name: '포지션 목록' })).getByText('Frontend Engineer'),
+    within(screen.getByRole('table', { name: '포지션 목록' })).getByText('프론트엔드 개발자'),
   ).toBeInTheDocument()
 })
 
@@ -508,14 +512,14 @@ test('keeps optimistic rollback scoped to the failed applicant', async () => {
     name: '면접 진행 · 김민지 · applicant-001',
   })
   fireEvent.click(firstAction)
-  const secondAction = screen.getByRole('button', { name: '처우 협의 · Alex Kim · applicant-002' })
+  const secondAction = screen.getByRole('button', { name: '처우 협의 · 이하은 · applicant-002' })
   fireEvent.click(secondAction)
   await waitFor(() => expect(patchCount).toBe(2))
   const failure = await screen.findByText(/이전 상태로 복원했습니다/)
   expect(failure).toHaveTextContent('김민지님의 단계 저장에 실패해 이전 상태로 복원했습니다.')
   expect(failure).not.toHaveTextContent('applicant-')
   const success = screen.getByText(/님을 .+으로 이동했습니다\.|님의 피드백을 저장했습니다\./)
-  expect(success).toHaveTextContent('Alex Kim')
+  expect(success).toHaveTextContent('이하은')
   fireEvent.click(within(failure.closest('li')!).getByRole('button', { name: '알림 닫기' }))
   await waitFor(() => expect(failure).not.toBeInTheDocument())
   expect(success).toBeInTheDocument()
@@ -632,7 +636,7 @@ test('places display size and result range between stage filters and the table, 
 
 test('pages all 240 IDs once without fetching or changing the full cache/storage', async () => {
   const applicants = createSeedApplicants(240)
-  const storageBefore = localStorage.getItem('recruitment-pipeline-board:applicants:v1')
+  const storageBefore = localStorage.getItem('recruitment-pipeline-board:applicants:v2')
   const app = renderApp(applicants)
   const table = await screen.findByRole('table', { name: '지원자 목록' })
   const pager = within(screen.getByRole('navigation', { name: '지원자 페이지 탐색' }))
@@ -656,7 +660,7 @@ test('pages all 240 IDs once without fetching or changing the full cache/storage
   expect(document.activeElement).toBe(screen.getByRole('heading', { name: /^지원자 \d/ }))
   expect(app.applicantRequests()).toBe(1)
   expect(app.queryClient.getQueryData(applicantsQueryKey)).toEqual(applicants)
-  expect(localStorage.getItem('recruitment-pipeline-board:applicants:v1')).toBe(storageBefore)
+  expect(localStorage.getItem('recruitment-pipeline-board:applicants:v2')).toBe(storageBefore)
 }, 10_000)
 
 test.each([50, 100])(
@@ -689,7 +693,7 @@ test.each(['이름 검색', '직무', '담당자', '포지션', '단계', '일�
     fireEvent.click(screen.getByRole('button', { name: '다음 페이지' }))
     if (['담당자', '포지션', '일정 없음', '기한 초과'].includes(filter)) openFilters()
     if (filter === '초기화') {
-      fireEvent.change(screen.getByLabelText('직무'), { target: { value: 'Frontend Developer' } })
+      fireEvent.change(screen.getByLabelText('직무'), { target: { value: '프론트엔드 개발자' } })
       fireEvent.click(screen.getByRole('button', { name: '다음 페이지' }))
       expect(pageStatus()).toHaveTextContent('2 /')
     }
@@ -700,7 +704,7 @@ test.each(['이름 검색', '직무', '담당자', '포지션', '단계', '일�
     else {
       const value = {
         '이름 검색': '김',
-        직무: 'Frontend Developer',
+        직무: '프론트엔드 개발자',
         담당자: '김하나',
         포지션: 'position-frontend',
       }[filter]
@@ -990,7 +994,7 @@ test('sorts before pagination, resets sort changes, and preserves sort and size 
   ).toHaveAccessibleName(`지원자 상세 보기: ${applicants[0]!.name} · ${applicants[0]!.id}`)
   fireEvent.change(sort, { target: { value: 'OVERDUE' } })
   fireEvent.change(screen.getByLabelText('페이지당 표시'), { target: { value: '50' } })
-  fireEvent.change(screen.getByLabelText('직무'), { target: { value: 'Frontend Developer' } })
+  fireEvent.change(screen.getByLabelText('직무'), { target: { value: '프론트엔드 개발자' } })
   fireEvent.click(screen.getByRole('button', { name: '초기화' }))
   expect(screen.getByLabelText('정렬')).toHaveValue('OVERDUE')
   expect(screen.getByLabelText('페이지당 표시')).toHaveValue('50')

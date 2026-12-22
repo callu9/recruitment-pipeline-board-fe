@@ -41,7 +41,7 @@ test('updates stage, next action, timeline, and rejection details as one transit
   const applicant = {
     id: 'applicant-1',
     name: '김민지',
-    role: 'Frontend Developer' as const,
+    role: '프론트엔드 개발자' as const,
     appliedAt: '2026-08-01T09:00:00.000Z',
     stage: 'INTERVIEW' as const,
     email: 'minji@example.com',
@@ -73,7 +73,7 @@ test('maps the active stage to its evaluation', () => {
   const applicant = {
     id: 'applicant-1',
     name: '김민지',
-    role: 'Frontend Developer' as const,
+    role: '프론트엔드 개발자' as const,
     appliedAt: '2026-08-01T09:00:00.000Z',
     stage: 'DOCUMENT_REVIEW' as const,
     email: 'minji@example.com',
@@ -100,7 +100,7 @@ test('submits feedback without mutating the source applicant', () => {
   const applicant = {
     id: 'applicant-1',
     name: '김민지',
-    role: 'Frontend Developer' as const,
+    role: '프론트엔드 개발자' as const,
     appliedAt: '2026-08-01T09:00:00.000Z',
     stage: 'DOCUMENT_REVIEW' as const,
     email: 'minji@example.com',
@@ -147,7 +147,7 @@ test('creates one pending evaluation when entering an active stage', () => {
   const applicant = {
     id: 'applicant-1',
     name: '김민지',
-    role: 'Frontend Developer' as const,
+    role: '프론트엔드 개발자' as const,
     appliedAt: '2026-08-01T09:00:00.000Z',
     stage: 'DOCUMENT_REVIEW' as const,
     email: 'minji@example.com',
@@ -189,7 +189,7 @@ test('does not reuse an interview schedule for an offer evaluation', () => {
   const applicant = {
     id: 'applicant-1',
     name: '김민지',
-    role: 'Frontend Developer' as const,
+    role: '프론트엔드 개발자' as const,
     appliedAt: '2026-08-01T09:00:00.000Z',
     stage: 'INTERVIEW' as const,
     email: 'minji@example.com',
@@ -220,7 +220,7 @@ test('does not duplicate an evaluation that already exists for the target stage'
   const applicant = {
     id: 'applicant-1',
     name: '김민지',
-    role: 'Frontend Developer' as const,
+    role: '프론트엔드 개발자' as const,
     appliedAt: '2026-08-01T09:00:00.000Z',
     stage: 'DOCUMENT_REVIEW' as const,
     email: 'minji@example.com',

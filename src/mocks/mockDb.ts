@@ -28,8 +28,8 @@ import {
   type ApplicantSeedSize,
 } from './mockConfig'
 
-export const STORAGE_KEY = 'recruitment-pipeline-board:applicants:v1'
-export const POSITIONS_STORAGE_KEY = 'recruitment-pipeline-board:positions:v1'
+export const STORAGE_KEY = 'recruitment-pipeline-board:applicants:v2'
+export const POSITIONS_STORAGE_KEY = 'recruitment-pipeline-board:positions:v2'
 
 export function getApplicantsStorageKey(size: ApplicantSeedSize = getApplicantSeedSize()) {
   return size === DEFAULT_APPLICANT_SEED_SIZE ? STORAGE_KEY : `${STORAGE_KEY}:${size}`

@@ -2,26 +2,28 @@ import { afterEach, describe, expect, test, vi } from 'vitest'
 import type { Applicant } from '../features/recruitment-board/model/applicant.types'
 import { resetMockApiTestConfig, setMockApiTestConfig } from './mockConfig'
 import {
+  POSITIONS_STORAGE_KEY,
   STORAGE_KEY,
   getApplicantsStorageKey,
   loadApplicants,
+  loadPositions,
   saveApplicants,
   updateApplicantEvaluation,
   updateApplicantStage,
 } from './mockDb'
-import { createSeedApplicants } from './seedApplicants'
+import { createSeedApplicants, SEED_POSITIONS } from './seedApplicants'
 
 const validApplicant: Applicant = {
   id: 'applicant-001',
   name: '지원자 001',
-  role: 'Frontend Developer',
+  role: '프론트엔드 개발자',
   appliedAt: '2026-08-01T09:00:00.000Z',
   stage: 'DOCUMENT_REVIEW',
   email: 'applicant1@example.com',
   phone: '010-1000-1000',
   experienceYears: 3,
   skills: ['React', 'TypeScript'],
-  note: 'Frontend Developer 지원자',
+  note: '프론트엔드 개발자 지원자',
 }
 
 afterEach(() => {
@@ -86,11 +88,25 @@ describe('loadApplicants', () => {
     expect(migrated?.stage).toBe('DOCUMENT_REVIEW')
   })
 
-  test('stores mixed seed data only when storage is empty', () => {
+  test('stores seed data only when storage is empty', () => {
     const applicants = loadApplicants()
 
-    expect(applicants.map(({ name }) => name)).toContain('Alex Kim')
+    expect(applicants.map(({ name }) => name)).toContain('이하은')
     expect(JSON.parse(localStorage.getItem(STORAGE_KEY) ?? '')).toEqual(applicants)
+  })
+
+  test('ignores data saved under the previous storage keys and leaves it untouched', () => {
+    const oldApplicants = JSON.stringify([{ ...validApplicant, name: '예전 지원자' }])
+    const oldPositions = JSON.stringify([{ ...SEED_POSITIONS[0], title: '예전 포지션' }])
+    localStorage.setItem('recruitment-pipeline-board:applicants:v1', oldApplicants)
+    localStorage.setItem('recruitment-pipeline-board:positions:v1', oldPositions)
+
+    expect(STORAGE_KEY).toBe('recruitment-pipeline-board:applicants:v2')
+    expect(POSITIONS_STORAGE_KEY).toBe('recruitment-pipeline-board:positions:v2')
+    expect(loadApplicants()).toEqual(createSeedApplicants())
+    expect(loadPositions()).toEqual(SEED_POSITIONS)
+    expect(localStorage.getItem('recruitment-pipeline-board:applicants:v1')).toBe(oldApplicants)
+    expect(localStorage.getItem('recruitment-pipeline-board:positions:v1')).toBe(oldPositions)
   })
 
   test('isolates the 1,000 applicant mode and preserves its stage updates', () => {
@@ -122,14 +138,14 @@ describe('loadApplicants', () => {
       'missing name',
       {
         id: 'applicant-001',
-        role: 'Frontend Developer',
+        role: '프론트엔드 개발자',
         appliedAt: '2026-08-01T09:00:00.000Z',
         stage: 'DOCUMENT_REVIEW',
         email: 'applicant1@example.com',
         phone: '010-1000-1000',
         experienceYears: 3,
         skills: ['React', 'TypeScript'],
-        note: 'Frontend Developer 지원자',
+        note: '프론트엔드 개발자 지원자',
       },
     ],
     ['role', { ...validApplicant, role: 'Unknown Role' }],
