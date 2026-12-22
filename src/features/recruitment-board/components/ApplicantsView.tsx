@@ -689,7 +689,7 @@ export function ApplicantsView({
                         {!isTerminalStage(applicant.stage) && (
                           <Button
                             type="button"
-                            className="max-[328px]:h-auto max-[328px]:min-h-9 max-[328px]:max-w-23 max-[328px]:break-keep max-[328px]:whitespace-normal"
+                            className="max-[329px]:h-auto max-[329px]:min-h-9 max-[329px]:max-w-23 max-[329px]:break-keep max-[329px]:whitespace-normal"
                             disabled={pendingIds.has(applicant.id)}
                             aria-label={`${getApplicantWork(applicant, today).label} · ${applicantName(applicant)}`}
                             onClick={(event) =>
