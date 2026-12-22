@@ -6,6 +6,7 @@ import {
   getApplicantsStorageKey,
   loadApplicants,
   saveApplicants,
+  updateApplicantEvaluation,
   updateApplicantStage,
 } from './mockDb'
 import { createSeedApplicants } from './seedApplicants'
@@ -30,8 +31,9 @@ afterEach(() => {
 })
 
 describe('loadApplicants', () => {
-  test('preserves valid stored applicants without replacing them with seed data', () => {
-    const storedApplicants = [{ ...createSeedApplicants(1)[0], name: 'Saved Applicant', stage: 'INTERVIEW' as const }]
+  test('preserves a larger stored list and edits even when applicant names repeat', () => {
+    const storedApplicants = createSeedApplicants(240).map((applicant) => ({ ...applicant, name: 'Saved Applicant' }))
+    storedApplicants[0] = { ...storedApplicants[0], stage: 'INTERVIEW', notes: [{ id: 'saved-note', author: '김하나', createdAt: '2026-10-07', text: '보존할 메모' }] }
     localStorage.setItem(STORAGE_KEY, JSON.stringify(storedApplicants))
 
     expect(loadApplicants()).toEqual(storedApplicants)
@@ -114,7 +116,23 @@ describe('loadApplicants', () => {
     localStorage.setItem(STORAGE_KEY, JSON.stringify([applicant]))
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
 
-    expect(loadApplicants()).toHaveLength(240)
+    expect(loadApplicants()).toHaveLength(30)
     expect(warn).toHaveBeenCalled()
+  })
+})
+
+describe('updateApplicantEvaluation', () => {
+  test('updates one evaluation and leaves other applicants unchanged', () => {
+    const applicants = createSeedApplicants(2)
+    saveApplicants(applicants)
+    const evaluation = applicants[0]?.evaluations?.[0]
+    expect(evaluation).toBeDefined()
+
+    const updated = updateApplicantEvaluation(applicants[0]!.id, evaluation!.id, {
+      reviewer: '이서준', score: 91, comment: '기술 선택의 근거가 명확합니다.',
+    }, '2026-09-08')
+
+    expect(updated.evaluations?.[0]).toMatchObject({ status: 'SUBMITTED', score: 91 })
+    expect(loadApplicants()[1]).toEqual(applicants[1])
   })
 })
