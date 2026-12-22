@@ -248,6 +248,8 @@ export function ApplicantsView({
       ;(card?.querySelector<HTMLElement>('[data-applicant-trigger]') ?? headingRef.current)?.focus({
         preventScroll: true,
       })
+      // On a narrow screen the new column can be outside the board's visible part.
+      card?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
     }
   })
 

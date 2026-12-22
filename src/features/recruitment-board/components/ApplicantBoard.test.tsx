@@ -6,7 +6,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
 import { toast } from 'sonner'
-import { afterEach, expect, test } from 'vitest'
+import { afterEach, expect, test, vi } from 'vitest'
 import App from '../../../App'
 import { resetMockApiTestConfig, setMockApiTestConfig } from '../../../mocks/mockConfig'
 import { saveApplicants } from '../../../mocks/mockDb'
@@ -58,6 +58,7 @@ const renderBoard = (count = 2, url = '/') => {
 const column = (name: string) => screen.getByRole('region', { name })
 
 afterEach(() => {
+  Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView')
   toast.dismiss()
   resetMockApiTestConfig()
   localStorage.clear()
@@ -112,6 +113,8 @@ const moveButton = (applicant: { name: string; id: string }) =>
 
 test('moves a card optimistically, keeps it after success, and keeps keyboard focus on it', async () => {
   const [first] = renderBoard(2, '/?layout=board')
+  const scrollIntoView = vi.fn()
+  HTMLElement.prototype.scrollIntoView = scrollIntoView
   const release = holdMove(() => HttpResponse.json({ ...first, stage: 'INTERVIEW' }))
   const action = await moveButton(first)
   action.focus()
@@ -133,6 +136,8 @@ test('moves a card optimistically, keeps it after success, and keeps keyboard fo
     .closest('li')!
   expect(settled).toHaveAttribute('aria-busy', 'false')
   expect(settled.contains(document.activeElement)).toBe(true)
+  expect(scrollIntoView.mock.contexts).toContain(settled)
+  expect(scrollIntoView).toHaveBeenCalledWith({ block: 'nearest', inline: 'nearest' })
 })
 
 test('returns the same card to its column with focus and a failure alert when the move fails', async () => {
@@ -166,6 +171,7 @@ test('keeps the board layout when browser back closes the detail panel', async (
     await screen.findByRole('button', { name: new RegExp(`지원자 상세 보기: ${first.name}`) }),
   )
   expect(new URLSearchParams(window.location.search).get('applicant')).toBe(first.id)
+  expect(screen.getByRole('dialog', { name: new RegExp(first.name) })).toBeInTheDocument()
   const popped = new Promise((resolve) =>
     window.addEventListener('popstate', resolve, { once: true }),
   )
