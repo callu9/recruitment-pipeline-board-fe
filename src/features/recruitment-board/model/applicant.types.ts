@@ -1,9 +1,4 @@
-export type ApplicantStage =
-  | 'DOCUMENT_REVIEW'
-  | 'INTERVIEW'
-  | 'OFFER'
-  | 'HIRED'
-  | 'REJECTED'
+export type ApplicantStage = 'DOCUMENT_REVIEW' | 'INTERVIEW' | 'OFFER' | 'HIRED' | 'REJECTED'
 
 export const APPLICANT_ROLES = [
   'Frontend Developer',
@@ -54,7 +49,14 @@ export interface ApplicantEvaluation {
   resumeOnReactivation?: boolean
   round?: number
   criteriaScores?: CriterionScore[]
-  revisions?: Array<{ reviewer: ApplicantOwner; score?: number; comment?: string; submittedAt?: string; reason?: string; criteriaScores?: CriterionScore[] }>
+  revisions?: Array<{
+    reviewer: ApplicantOwner
+    score?: number
+    comment?: string
+    submittedAt?: string
+    reason?: string
+    criteriaScores?: CriterionScore[]
+  }>
 }
 
 export interface ApplicantNote {
@@ -119,9 +121,38 @@ export interface Applicant {
   deletedAt?: string
   talentPool?: boolean
   reconnectDate?: string
-  contacts?: Array<{ id: string; channel: string; content: string; date: string; status: 'PLANNED' | 'DONE'; reply: string; actor: ApplicantOwner; followUpDate?: string }>
-  offer?: { conditions: string; proposedAt: string; responseDueDate: string; status: 'DRAFT' | 'SENT' | 'ACCEPTED' | 'DECLINED'; reason: string; active?: boolean; history?: Array<{ conditions: string; proposedAt: string; responseDueDate: string; status: string; reason: string; active?: boolean }> }
-  employment?: { plannedStartDate: string; actualStartDate: string; active?: boolean; history?: Array<{ plannedStartDate: string; actualStartDate: string; active?: boolean }> }
+  contacts?: Array<{
+    id: string
+    channel: string
+    content: string
+    date: string
+    status: 'PLANNED' | 'DONE'
+    reply: string
+    actor: ApplicantOwner
+    followUpDate?: string
+  }>
+  offer?: {
+    conditions: string
+    proposedAt: string
+    responseDueDate: string
+    status: 'DRAFT' | 'SENT' | 'ACCEPTED' | 'DECLINED'
+    reason: string
+    active?: boolean
+    history?: Array<{
+      conditions: string
+      proposedAt: string
+      responseDueDate: string
+      status: string
+      reason: string
+      active?: boolean
+    }>
+  }
+  employment?: {
+    plannedStartDate: string
+    actualStartDate: string
+    active?: boolean
+    history?: Array<{ plannedStartDate: string; actualStartDate: string; active?: boolean }>
+  }
   personId?: string
   previousApplicationId?: string
   source?: string
@@ -150,7 +181,13 @@ export interface SubmitApplicantFeedbackRequest {
 }
 
 export interface ApiErrorBody {
-  code: 'MOCK_FAILURE' | 'NOT_FOUND' | 'INVALID_STAGE' | 'INVALID_TRANSITION' | 'INVALID_EVALUATION' | 'INVALID_BODY'
+  code:
+    | 'MOCK_FAILURE'
+    | 'NOT_FOUND'
+    | 'INVALID_STAGE'
+    | 'INVALID_TRANSITION'
+    | 'INVALID_EVALUATION'
+    | 'INVALID_BODY'
   message: string
 }
 
@@ -163,6 +200,23 @@ export interface ApplicantIntake {
   linkedApplicationId?: string
 }
 
-export const SCHEDULE_STATUS_LABELS = { PLANNED: '예정', CONFIRMED: '확정', COMPLETED: '실시', POSTPONED: '연기', CANCELLED: '취소', NO_SHOW: '노쇼' } as const
-export const LIFECYCLE_LABELS = { ACTIVE: '진행', ON_HOLD: '보류', WITHDRAWN: '철회', OFFER_DECLINED: '오퍼 거절' } as const
-export const OFFER_STATUS_LABELS = { DRAFT: '작성 중', SENT: '제안 완료', ACCEPTED: '지원자 수락', DECLINED: '지원자 거절' } as const
+export const SCHEDULE_STATUS_LABELS = {
+  PLANNED: '예정',
+  CONFIRMED: '확정',
+  COMPLETED: '실시',
+  POSTPONED: '연기',
+  CANCELLED: '취소',
+  NO_SHOW: '노쇼',
+} as const
+export const LIFECYCLE_LABELS = {
+  ACTIVE: '진행',
+  ON_HOLD: '보류',
+  WITHDRAWN: '철회',
+  OFFER_DECLINED: '오퍼 거절',
+} as const
+export const OFFER_STATUS_LABELS = {
+  DRAFT: '작성 중',
+  SENT: '제안 완료',
+  ACCEPTED: '지원자 수락',
+  DECLINED: '지원자 거절',
+} as const

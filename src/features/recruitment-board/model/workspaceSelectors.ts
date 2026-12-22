@@ -1,10 +1,11 @@
-import type {
-  Applicant,
-  ApplicantRole,
-  ApplicantStage,
-  Position,
-} from './applicant.types'
-import { canRecordEmployment, hasActiveOffer, getLocalDateString, STAGE_EVALUATION_TYPES, isTerminalStage } from './stages'
+import type { Applicant, ApplicantRole, ApplicantStage, Position } from './applicant.types'
+import {
+  canRecordEmployment,
+  hasActiveOffer,
+  getLocalDateString,
+  STAGE_EVALUATION_TYPES,
+  isTerminalStage,
+} from './stages'
 
 function localDateValue(value: Date) {
   return `${value.getFullYear()}-${String(value.getMonth() + 1).padStart(2, '0')}-${String(value.getDate()).padStart(2, '0')}`
@@ -40,25 +41,46 @@ export interface WorkspaceFilters {
   positionId: string
 }
 
-export const EMPTY_FILTERS: WorkspaceFilters = { name: '', role: 'ALL', owner: 'ALL', stage: 'ALL', noSchedule: false, overdue: false, positionId: '' }
+export const EMPTY_FILTERS: WorkspaceFilters = {
+  name: '',
+  role: 'ALL',
+  owner: 'ALL',
+  stage: 'ALL',
+  noSchedule: false,
+  overdue: false,
+  positionId: '',
+}
 
 export type ApplicantPageSize = 20 | 50 | 100
 
 export type ApplicantSort = 'APPLIED' | 'DUE' | 'OVERDUE'
 
-export function sortWorkspaceApplicants(applicants: Applicant[], sort: ApplicantSort, today = getLocalDateString()) {
-  const applied = (a: Applicant, b: Applicant) => b.appliedAt.localeCompare(a.appliedAt) || a.id.localeCompare(b.id)
+export function sortWorkspaceApplicants(
+  applicants: Applicant[],
+  sort: ApplicantSort,
+  today = getLocalDateString(),
+) {
+  const applied = (a: Applicant, b: Applicant) =>
+    b.appliedAt.localeCompare(a.appliedAt) || a.id.localeCompare(b.id)
   return [...applicants].sort((a, b) => {
     if (sort === 'APPLIED') return applied(a, b)
     const aPriority = sort === 'DUE' ? Boolean(getWorkDueDates(a).length) : isOverdue(a, today)
     const bPriority = sort === 'DUE' ? Boolean(getWorkDueDates(b).length) : isOverdue(b, today)
-    return Number(bPriority) - Number(aPriority)
-      || (aPriority && bPriority ? (getWorkDueDates(a)[0] ?? '').localeCompare(getWorkDueDates(b)[0] ?? '') : 0)
-      || applied(a, b)
+    return (
+      Number(bPriority) - Number(aPriority) ||
+      (aPriority && bPriority
+        ? (getWorkDueDates(a)[0] ?? '').localeCompare(getWorkDueDates(b)[0] ?? '')
+        : 0) ||
+      applied(a, b)
+    )
   })
 }
 
-export function paginateApplicants(applicants: Applicant[], page: number, pageSize: ApplicantPageSize) {
+export function paginateApplicants(
+  applicants: Applicant[],
+  page: number,
+  pageSize: ApplicantPageSize,
+) {
   const total = applicants.length
   const totalPages = Math.ceil(total / pageSize)
   const validPage = Math.min(Math.max(page, 1), Math.max(totalPages, 1))
@@ -85,43 +107,102 @@ export interface CalendarEvent {
   label: string
 }
 
-export function isArchiveOrTalentPool(applicant: Applicant) { return Boolean(applicant.archivedAt || applicant.talentPool) }
-
-export function isCurrentInterviewSchedule(applicant: Applicant) {
-  return isRecruiting(applicant) && applicant.stage === 'INTERVIEW' && applicant.schedule?.active !== false && Boolean(applicant.schedule)
+export function isArchiveOrTalentPool(applicant: Applicant) {
+  return Boolean(applicant.archivedAt || applicant.talentPool)
 }
 
-export function isRecruiting(applicant: Applicant) { return !applicant.archivedAt && !isTerminalStage(applicant.stage) && (!applicant.lifecycle || applicant.lifecycle === 'ACTIVE') }
+export function isCurrentInterviewSchedule(applicant: Applicant) {
+  return (
+    isRecruiting(applicant) &&
+    applicant.stage === 'INTERVIEW' &&
+    applicant.schedule?.active !== false &&
+    Boolean(applicant.schedule)
+  )
+}
 
-export function isActiveEvaluation(applicant: Applicant, evaluation: NonNullable<Applicant['evaluations']>[number]) {
-  return isRecruiting(applicant) && evaluation.active !== false && evaluation.type === STAGE_EVALUATION_TYPES[applicant.stage]
+export function isRecruiting(applicant: Applicant) {
+  return (
+    !applicant.archivedAt &&
+    !isTerminalStage(applicant.stage) &&
+    (!applicant.lifecycle || applicant.lifecycle === 'ACTIVE')
+  )
+}
+
+export function isActiveEvaluation(
+  applicant: Applicant,
+  evaluation: NonNullable<Applicant['evaluations']>[number],
+) {
+  return (
+    isRecruiting(applicant) &&
+    evaluation.active !== false &&
+    evaluation.type === STAGE_EVALUATION_TYPES[applicant.stage]
+  )
 }
 
 export function hasActiveSchedule(applicant: Applicant) {
-  return isRecruiting(applicant) && applicant.stage === 'INTERVIEW' && applicant.schedule && applicant.schedule.active !== false && !['COMPLETED', 'CANCELLED', 'NO_SHOW', 'POSTPONED'].includes(applicant.schedule.status ?? 'PLANNED')
+  return (
+    isRecruiting(applicant) &&
+    applicant.stage === 'INTERVIEW' &&
+    applicant.schedule &&
+    applicant.schedule.active !== false &&
+    !['COMPLETED', 'CANCELLED', 'NO_SHOW', 'POSTPONED'].includes(
+      applicant.schedule.status ?? 'PLANNED',
+    )
+  )
 }
 
 /** The earliest active evaluation still to be written; the evaluation shortcut and queue date both use it. */
 export function getCurrentPendingEvaluation(applicant: Applicant) {
-  return applicant.evaluations?.filter((evaluation) => isActiveEvaluation(applicant, evaluation) && evaluation.status === 'PENDING').sort((a, b) => a.dueDate.localeCompare(b.dueDate))[0]
+  return applicant.evaluations
+    ?.filter(
+      (evaluation) => isActiveEvaluation(applicant, evaluation) && evaluation.status === 'PENDING',
+    )
+    .sort((a, b) => a.dueDate.localeCompare(b.dueDate))[0]
 }
 
-export function isPendingOfferResponse(applicant: Applicant) { return hasActiveOffer(applicant) && applicant.offer?.status === 'SENT' }
-export function isPendingStart(applicant: Applicant) { return canRecordEmployment(applicant) && applicant.employment?.active !== false && Boolean(applicant.employment?.plannedStartDate) && !applicant.employment?.actualStartDate }
-export function isPendingFollowUp(applicant: Applicant, task: NonNullable<Applicant['followUps']>[number]) {
+export function isPendingOfferResponse(applicant: Applicant) {
+  return hasActiveOffer(applicant) && applicant.offer?.status === 'SENT'
+}
+export function isPendingStart(applicant: Applicant) {
+  return (
+    canRecordEmployment(applicant) &&
+    applicant.employment?.active !== false &&
+    Boolean(applicant.employment?.plannedStartDate) &&
+    !applicant.employment?.actualStartDate
+  )
+}
+export function isPendingFollowUp(
+  applicant: Applicant,
+  task: NonNullable<Applicant['followUps']>[number],
+) {
   // An archived talent-pool record can still be re-contacted; the follow-ups its contacts create stay in the queues.
-  return (!applicant.archivedAt || (applicant.talentPool && applicant.contacts?.some(({ id }) => id === task.id))) && task.active !== false && !task.done && (!task.id.startsWith('handoff-') || (applicant.stage === 'HIRED' && hasActiveOffer(applicant)))
+  return (
+    (!applicant.archivedAt ||
+      (applicant.talentPool && applicant.contacts?.some(({ id }) => id === task.id))) &&
+    task.active !== false &&
+    !task.done &&
+    (!task.id.startsWith('handoff-') || (applicant.stage === 'HIRED' && hasActiveOffer(applicant)))
+  )
 }
 
 export function getWorkDueDates(applicant: Applicant) {
   return [
     ...(isRecruiting(applicant) && applicant.dueDate ? [applicant.dueDate] : []),
-    ...(applicant.evaluations ?? []).filter((evaluation) => isActiveEvaluation(applicant, evaluation) && evaluation.status === 'PENDING').map((evaluation) => evaluation.dueDate),
-    ...(applicant.followUps ?? []).filter((task) => isPendingFollowUp(applicant, task)).map((task) => task.dueDate),
+    ...(applicant.evaluations ?? [])
+      .filter(
+        (evaluation) =>
+          isActiveEvaluation(applicant, evaluation) && evaluation.status === 'PENDING',
+      )
+      .map((evaluation) => evaluation.dueDate),
+    ...(applicant.followUps ?? [])
+      .filter((task) => isPendingFollowUp(applicant, task))
+      .map((task) => task.dueDate),
     ...(isPendingOfferResponse(applicant) ? [applicant.offer!.responseDueDate] : []),
     ...(isPendingStart(applicant) ? [applicant.employment!.plannedStartDate] : []),
     ...(applicant.talentPool && applicant.reconnectDate ? [applicant.reconnectDate] : []),
-  ].filter(Boolean).sort()
+  ]
+    .filter(Boolean)
+    .sort()
 }
 
 export function isOverdue(applicant: Applicant, today = getLocalDateString()) {
@@ -129,10 +210,16 @@ export function isOverdue(applicant: Applicant, today = getLocalDateString()) {
 }
 
 export function hasPendingEvaluation(applicant: Applicant) {
-  return (applicant.evaluations ?? []).some((evaluation) => isActiveEvaluation(applicant, evaluation) && evaluation.status === 'PENDING')
+  return (applicant.evaluations ?? []).some(
+    (evaluation) => isActiveEvaluation(applicant, evaluation) && evaluation.status === 'PENDING',
+  )
 }
 
-export function filterWorkspaceApplicants(applicants: Applicant[], filters: WorkspaceFilters, today = getLocalDateString()) {
+export function filterWorkspaceApplicants(
+  applicants: Applicant[],
+  filters: WorkspaceFilters,
+  today = getLocalDateString(),
+) {
   const name = filters.name.trim().toLowerCase()
   return applicants.filter((applicant) => {
     if (name && !applicant.name.toLowerCase().includes(name)) return false
@@ -147,26 +234,53 @@ export function filterWorkspaceApplicants(applicants: Applicant[], filters: Work
 }
 
 export function getStageCounts(applicants: Applicant[]) {
-  return applicants.reduce<Record<ApplicantStage, number>>((counts, applicant) => {
-    counts[applicant.stage] += 1
-    return counts
-  }, { DOCUMENT_REVIEW: 0, INTERVIEW: 0, OFFER: 0, HIRED: 0, REJECTED: 0 })
+  return applicants.reduce<Record<ApplicantStage, number>>(
+    (counts, applicant) => {
+      counts[applicant.stage] += 1
+      return counts
+    },
+    { DOCUMENT_REVIEW: 0, INTERVIEW: 0, OFFER: 0, HIRED: 0, REJECTED: 0 },
+  )
 }
 
 export function getTodayInterviews(applicants: Applicant[], today = getLocalDateString()) {
-  return applicants.filter((applicant) => hasActiveSchedule(applicant) && applicant.schedule?.date === today)
+  return applicants.filter(
+    (applicant) => hasActiveSchedule(applicant) && applicant.schedule?.date === today,
+  )
 }
 
 export function getMissingEvaluations(applicants: Applicant[]) {
-  return applicants.filter((applicant) => !isTerminalStage(applicant.stage) && hasPendingEvaluation(applicant))
+  return applicants.filter(
+    (applicant) => !isTerminalStage(applicant.stage) && hasPendingEvaluation(applicant),
+  )
 }
 
-export function needsInterviewSchedule(applicant: Applicant) { return isRecruiting(applicant) && applicant.stage === 'INTERVIEW' && applicant.schedule?.status !== 'COMPLETED' && !hasActiveSchedule(applicant) }
-export function getUnscheduledApplicants(applicants: Applicant[]) { return applicants.filter(needsInterviewSchedule) }
-export function getDueOfferResponses(applicants: Applicant[], today = getLocalDateString()) { return applicants.filter((applicant) => isPendingOfferResponse(applicant) && applicant.offer!.responseDueDate <= today) }
-export function getDueStartConfirmations(applicants: Applicant[], today = getLocalDateString()) { return applicants.filter((applicant) => isPendingStart(applicant) && applicant.employment!.plannedStartDate <= today) }
+export function needsInterviewSchedule(applicant: Applicant) {
+  return (
+    isRecruiting(applicant) &&
+    applicant.stage === 'INTERVIEW' &&
+    applicant.schedule?.status !== 'COMPLETED' &&
+    !hasActiveSchedule(applicant)
+  )
+}
+export function getUnscheduledApplicants(applicants: Applicant[]) {
+  return applicants.filter(needsInterviewSchedule)
+}
+export function getDueOfferResponses(applicants: Applicant[], today = getLocalDateString()) {
+  return applicants.filter(
+    (applicant) => isPendingOfferResponse(applicant) && applicant.offer!.responseDueDate <= today,
+  )
+}
+export function getDueStartConfirmations(applicants: Applicant[], today = getLocalDateString()) {
+  return applicants.filter(
+    (applicant) => isPendingStart(applicant) && applicant.employment!.plannedStartDate <= today,
+  )
+}
 
-export function getTodayActionableApplicants(applicants: Applicant[], today = getLocalDateString()) {
+export function getTodayActionableApplicants(
+  applicants: Applicant[],
+  today = getLocalDateString(),
+) {
   const queued = [
     ...getTodayInterviews(applicants, today),
     ...getMissingEvaluations(applicants),
@@ -174,8 +288,13 @@ export function getTodayActionableApplicants(applicants: Applicant[], today = ge
     ...getUnscheduledApplicants(applicants),
     ...getDueOfferResponses(applicants, today),
     ...getDueStartConfirmations(applicants, today),
-    ...applicants.filter((applicant) => applicant.followUps?.some((task) => isPendingFollowUp(applicant, task))),
-    ...applicants.filter((applicant) => applicant.talentPool && applicant.reconnectDate && applicant.reconnectDate <= today),
+    ...applicants.filter((applicant) =>
+      applicant.followUps?.some((task) => isPendingFollowUp(applicant, task)),
+    ),
+    ...applicants.filter(
+      (applicant) =>
+        applicant.talentPool && applicant.reconnectDate && applicant.reconnectDate <= today,
+    ),
   ]
   return [...new Map(queued.map((applicant) => [applicant.id, applicant])).values()]
 }
@@ -183,36 +302,112 @@ export function getTodayActionableApplicants(applicants: Applicant[], today = ge
 export function getCalendarEvents(applicants: Applicant[]): CalendarEvent[] {
   const events: CalendarEvent[] = []
   for (const applicant of applicants) {
-    if (applicant.talentPool && applicant.reconnectDate) events.push({ id: `reconnect-${applicant.id}`, applicantId: applicant.id, applicantName: applicant.name, role: applicant.role, owner: applicant.owner ?? '미지정', date: applicant.reconnectDate, time: '09:00', type: 'FOLLOW_UP', label: '인재풀 재접촉' })
-    for (const task of applicant.archivedAt ? applicant.followUps ?? [] : []) {
-      if (isPendingFollowUp(applicant, task)) events.push({ id: task.id, applicantId: applicant.id, applicantName: applicant.name, role: applicant.role, owner: applicant.owner ?? '미지정', date: task.dueDate, time: '09:00', type: 'FOLLOW_UP', label: task.label })
+    if (applicant.talentPool && applicant.reconnectDate)
+      events.push({
+        id: `reconnect-${applicant.id}`,
+        applicantId: applicant.id,
+        applicantName: applicant.name,
+        role: applicant.role,
+        owner: applicant.owner ?? '미지정',
+        date: applicant.reconnectDate,
+        time: '09:00',
+        type: 'FOLLOW_UP',
+        label: '인재풀 재접촉',
+      })
+    for (const task of applicant.archivedAt ? (applicant.followUps ?? []) : []) {
+      if (isPendingFollowUp(applicant, task))
+        events.push({
+          id: task.id,
+          applicantId: applicant.id,
+          applicantName: applicant.name,
+          role: applicant.role,
+          owner: applicant.owner ?? '미지정',
+          date: task.dueDate,
+          time: '09:00',
+          type: 'FOLLOW_UP',
+          label: task.label,
+        })
     }
     if (applicant.archivedAt) continue
-    if (isPendingOfferResponse(applicant)) events.push({ id: `offer-response-${applicant.id}`, applicantId: applicant.id, applicantName: applicant.name, role: applicant.role, owner: applicant.owner ?? '미지정', date: applicant.offer!.responseDueDate, time: '17:00', type: 'OFFER', label: '오퍼 응답 기한' })
-    if (isPendingStart(applicant)) events.push({ id: `start-${applicant.id}`, applicantId: applicant.id, applicantName: applicant.name, role: applicant.role, owner: applicant.owner ?? '미지정', date: applicant.employment!.plannedStartDate, time: '09:00', type: 'START_DATE', label: '입사 예정' })
+    if (isPendingOfferResponse(applicant))
+      events.push({
+        id: `offer-response-${applicant.id}`,
+        applicantId: applicant.id,
+        applicantName: applicant.name,
+        role: applicant.role,
+        owner: applicant.owner ?? '미지정',
+        date: applicant.offer!.responseDueDate,
+        time: '17:00',
+        type: 'OFFER',
+        label: '오퍼 응답 기한',
+      })
+    if (isPendingStart(applicant))
+      events.push({
+        id: `start-${applicant.id}`,
+        applicantId: applicant.id,
+        applicantName: applicant.name,
+        role: applicant.role,
+        owner: applicant.owner ?? '미지정',
+        date: applicant.employment!.plannedStartDate,
+        time: '09:00',
+        type: 'START_DATE',
+        label: '입사 예정',
+      })
     for (const task of applicant.followUps ?? []) {
-      if (isPendingFollowUp(applicant, task)) events.push({ id: task.id, applicantId: applicant.id, applicantName: applicant.name, role: applicant.role, owner: applicant.owner ?? '미지정', date: task.dueDate, time: '09:00', type: 'FOLLOW_UP', label: task.label })
+      if (isPendingFollowUp(applicant, task))
+        events.push({
+          id: task.id,
+          applicantId: applicant.id,
+          applicantName: applicant.name,
+          role: applicant.role,
+          owner: applicant.owner ?? '미지정',
+          date: task.dueDate,
+          time: '09:00',
+          type: 'FOLLOW_UP',
+          label: task.label,
+        })
     }
     if (!isRecruiting(applicant)) continue
     const owner = applicant.owner ?? '미지정'
     if (hasActiveSchedule(applicant) && applicant.schedule) {
       events.push({
-        id: `${applicant.id}-interview`, applicantId: applicant.id, applicantName: applicant.name,
-        role: applicant.role, owner, date: applicant.schedule.date, time: applicant.schedule.startTime,
-        type: 'INTERVIEW', label: `인터뷰 · ${applicant.schedule.format === 'VIDEO' ? '화상' : '대면'}`,
+        id: `${applicant.id}-interview`,
+        applicantId: applicant.id,
+        applicantName: applicant.name,
+        role: applicant.role,
+        owner,
+        date: applicant.schedule.date,
+        time: applicant.schedule.startTime,
+        type: 'INTERVIEW',
+        label: `인터뷰 · ${applicant.schedule.format === 'VIDEO' ? '화상' : '대면'}`,
       })
     }
-    for (const evaluation of (applicant.evaluations ?? []).filter((item) => isActiveEvaluation(applicant, item) && item.status === 'PENDING')) {
+    for (const evaluation of (applicant.evaluations ?? []).filter(
+      (item) => isActiveEvaluation(applicant, item) && item.status === 'PENDING',
+    )) {
       events.push({
-        id: evaluation.id, applicantId: applicant.id, applicantName: applicant.name,
-        role: applicant.role, owner: evaluation.reviewer, date: evaluation.dueDate, time: '09:00',
-        type: 'EVALUATION', label: `평가 · ${evaluation.status === 'PENDING' ? '대기' : '완료'}`,
+        id: evaluation.id,
+        applicantId: applicant.id,
+        applicantName: applicant.name,
+        role: applicant.role,
+        owner: evaluation.reviewer,
+        date: evaluation.dueDate,
+        time: '09:00',
+        type: 'EVALUATION',
+        label: `평가 · ${evaluation.status === 'PENDING' ? '대기' : '완료'}`,
       })
     }
     if (applicant.stage === 'OFFER' && applicant.dueDate) {
       events.push({
-        id: `${applicant.id}-offer`, applicantId: applicant.id, applicantName: applicant.name,
-        role: applicant.role, owner, date: applicant.dueDate, time: '17:00', type: 'OFFER', label: '처우안 마감',
+        id: `${applicant.id}-offer`,
+        applicantId: applicant.id,
+        applicantName: applicant.name,
+        role: applicant.role,
+        owner,
+        date: applicant.dueDate,
+        time: '17:00',
+        type: 'OFFER',
+        label: '처우안 마감',
       })
     }
   }
@@ -226,7 +421,10 @@ export function getPositionSummaries(positions: Position[], applicants: Applican
       ...position,
       applicantCount: matching.length,
       hiredCount: matching.filter((applicant) => applicant.stage === 'HIRED').length,
-      startedCount: matching.filter((applicant) => applicant.employment?.active !== false && applicant.employment?.actualStartDate).length,
+      startedCount: matching.filter(
+        (applicant) =>
+          applicant.employment?.active !== false && applicant.employment?.actualStartDate,
+      ).length,
       activeCount: matching.filter((applicant) => isRecruiting(applicant)).length,
     }
   })
@@ -236,11 +434,19 @@ export function formatWorkspaceDate(value?: string) {
   return value ? getLocalDateString(value).replaceAll('-', '.') : '미정'
 }
 
-export function formatWorkspaceDueDate(value: string | undefined, active: boolean, today = getLocalDateString()) {
+export function formatWorkspaceDueDate(
+  value: string | undefined,
+  active: boolean,
+  today = getLocalDateString(),
+) {
   const absolute = formatWorkspaceDate(value)
   if (!value || !active) return absolute
-  const day = (date: string) => { const [y, m, d] = getLocalDateString(date).split('-').map(Number); return Date.UTC(y, m - 1, d) / 86400000 }
+  const day = (date: string) => {
+    const [y, m, d] = getLocalDateString(date).split('-').map(Number)
+    return Date.UTC(y, m - 1, d) / 86400000
+  }
   const delta = day(value) - day(today)
-  const urgency = delta === 0 ? '오늘 마감' : delta === 1 ? '내일 마감' : delta < 0 ? `${-delta}일 지연` : ''
+  const urgency =
+    delta === 0 ? '오늘 마감' : delta === 1 ? '내일 마감' : delta < 0 ? `${-delta}일 지연` : ''
   return urgency ? `${absolute} · ${urgency}` : absolute
 }

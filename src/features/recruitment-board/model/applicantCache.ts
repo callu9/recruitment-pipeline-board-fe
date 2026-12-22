@@ -12,5 +12,9 @@ export function moveApplicantOptimistically(
   transitionAt: string,
   options?: StageTransitionOptions,
 ): Applicant[] {
-  return applicants.map((applicant) => applicant.id === applicantId ? applyStageTransition(applicant, targetStage, transitionAt, options) : applicant)
+  return applicants.map((applicant) =>
+    applicant.id === applicantId
+      ? applyStageTransition(applicant, targetStage, transitionAt, options)
+      : applicant,
+  )
 }

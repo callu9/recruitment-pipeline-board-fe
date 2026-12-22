@@ -1,4 +1,4 @@
-@import "tailwindcss";
+@import 'tailwindcss';
 
 :root {
   --background: var(--color-surface);
@@ -77,14 +77,34 @@ body {
 }
 
 @layer base {
-  * { border-color: var(--border); }
+  * {
+    border-color: var(--border);
+  }
   /* Retain headings and native dialog placement that preflight resets. */
-  h1 { font-size: 2em; font-weight: bold; }
-  h2 { font-size: 1.5em; font-weight: bold; }
-  h3 { font-size: 1.17em; font-weight: bold; }
-  strong { font-weight: bold; }
-  dialog { margin: auto; }
+  h1 {
+    font-size: 2em;
+    font-weight: bold;
+  }
+  h2 {
+    font-size: 1.5em;
+    font-weight: bold;
+  }
+  h3 {
+    font-size: 1.17em;
+    font-weight: bold;
+  }
+  strong {
+    font-weight: bold;
+  }
+  dialog {
+    margin: auto;
+  }
 }
 
 /* Sonner variables belong to the theme rather than inline component styles. */
-[data-sonner-toaster] { --normal-bg: var(--background); --normal-text: var(--foreground); --normal-border: var(--border); --border-radius: var(--radius); }
+[data-sonner-toaster] {
+  --normal-bg: var(--background);
+  --normal-text: var(--foreground);
+  --normal-border: var(--border);
+  --border-radius: var(--radius);
+}

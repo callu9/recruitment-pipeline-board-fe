@@ -5,8 +5,7 @@ export const DEFAULT_APPLICANT_SEED_SIZE = 30
 export const PERFORMANCE_APPLICANT_SEED_SIZE = 1000
 
 export type ApplicantSeedSize =
-  | typeof DEFAULT_APPLICANT_SEED_SIZE
-  | typeof PERFORMANCE_APPLICANT_SEED_SIZE
+  typeof DEFAULT_APPLICANT_SEED_SIZE | typeof PERFORMANCE_APPLICANT_SEED_SIZE
 
 export function resolveFailureRate(value: string | undefined) {
   const rate = Number(value ?? DEFAULT_FAILURE_RATE)
@@ -21,9 +20,7 @@ export function resolveApplicantSeedSize(value: string | undefined): ApplicantSe
 }
 
 const browserFailureRate = resolveFailureRate(import.meta.env.VITE_MOCK_FAILURE_RATE)
-const browserApplicantSeedSize = resolveApplicantSeedSize(
-  import.meta.env.VITE_APPLICANT_SEED_SIZE,
-)
+const browserApplicantSeedSize = resolveApplicantSeedSize(import.meta.env.VITE_APPLICANT_SEED_SIZE)
 
 let testConfig: {
   delayMs?: number
@@ -48,7 +45,9 @@ export function getApplicantSeedSize() {
 }
 
 export function getMockDelay(random = Math.random) {
-  return testConfig.delayMs ?? MIN_DELAY_MS + Math.floor(random() * (MAX_DELAY_MS - MIN_DELAY_MS + 1))
+  return (
+    testConfig.delayMs ?? MIN_DELAY_MS + Math.floor(random() * (MAX_DELAY_MS - MIN_DELAY_MS + 1))
+  )
 }
 
 export function shouldMockApiFail(random = Math.random) {

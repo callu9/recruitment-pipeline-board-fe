@@ -32,8 +32,15 @@ afterEach(() => {
 
 describe('loadApplicants', () => {
   test('preserves a larger stored list and edits even when applicant names repeat', () => {
-    const storedApplicants = createSeedApplicants(240).map((applicant) => ({ ...applicant, name: 'Saved Applicant' }))
-    storedApplicants[0] = { ...storedApplicants[0], stage: 'INTERVIEW', notes: [{ id: 'saved-note', author: '김하나', createdAt: '2026-10-07', text: '보존할 메모' }] }
+    const storedApplicants = createSeedApplicants(240).map((applicant) => ({
+      ...applicant,
+      name: 'Saved Applicant',
+    }))
+    storedApplicants[0] = {
+      ...storedApplicants[0],
+      stage: 'INTERVIEW',
+      notes: [{ id: 'saved-note', author: '김하나', createdAt: '2026-10-07', text: '보존할 메모' }],
+    }
     localStorage.setItem(STORAGE_KEY, JSON.stringify(storedApplicants))
 
     expect(loadApplicants()).toEqual(storedApplicants)
@@ -41,7 +48,11 @@ describe('loadApplicants', () => {
   })
 
   test('backfills workspace fields for valid legacy records without changing applicant data', () => {
-    const legacyApplicant = { ...validApplicant, name: 'Saved Applicant', stage: 'INTERVIEW' as const }
+    const legacyApplicant = {
+      ...validApplicant,
+      name: 'Saved Applicant',
+      stage: 'INTERVIEW' as const,
+    }
     localStorage.setItem(STORAGE_KEY, JSON.stringify([legacyApplicant]))
 
     const migrated = loadApplicants()
@@ -58,7 +69,10 @@ describe('loadApplicants', () => {
       timeline: expect.any(Array),
     })
     expect(migrated[0]?.schedule).toBeDefined()
-    expect(JSON.parse(localStorage.getItem(STORAGE_KEY) ?? '')[0]).toMatchObject({ stage: 'INTERVIEW', name: 'Saved Applicant' })
+    expect(JSON.parse(localStorage.getItem(STORAGE_KEY) ?? '')[0]).toMatchObject({
+      stage: 'INTERVIEW',
+      name: 'Saved Applicant',
+    })
   })
 
   test('stores mixed seed data only when storage is empty', () => {
@@ -82,7 +96,10 @@ describe('loadApplicants', () => {
 
     updateApplicantStage('applicant-001', 'INTERVIEW')
 
-    expect(loadApplicants().find(({ id }) => id === 'applicant-001')).toMatchObject({ stage: 'INTERVIEW', nextAction: expect.any(String) })
+    expect(loadApplicants().find(({ id }) => id === 'applicant-001')).toMatchObject({
+      stage: 'INTERVIEW',
+      nextAction: expect.any(String),
+    })
     expect(loadApplicants().find(({ id }) => id === 'applicant-001')?.timeline).toHaveLength(2)
     expect(JSON.parse(localStorage.getItem(performanceStorageKey) ?? '[]')).toHaveLength(1000)
     expect(localStorage.getItem(STORAGE_KEY)).toBe(defaultStorage)
@@ -128,9 +145,16 @@ describe('updateApplicantEvaluation', () => {
     const evaluation = applicants[0]?.evaluations?.[0]
     expect(evaluation).toBeDefined()
 
-    const updated = updateApplicantEvaluation(applicants[0]!.id, evaluation!.id, {
-      reviewer: '이서준', score: 91, comment: '기술 선택의 근거가 명확합니다.',
-    }, '2026-09-08')
+    const updated = updateApplicantEvaluation(
+      applicants[0]!.id,
+      evaluation!.id,
+      {
+        reviewer: '이서준',
+        score: 91,
+        comment: '기술 선택의 근거가 명확합니다.',
+      },
+      '2026-09-08',
+    )
 
     expect(updated.evaluations?.[0]).toMatchObject({ status: 'SUBMITTED', score: 91 })
     expect(loadApplicants()[1]).toEqual(applicants[1])

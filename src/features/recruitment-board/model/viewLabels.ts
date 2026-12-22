@@ -1,0 +1,58 @@
+import { EVALUATION_TYPE_LABELS } from './stages'
+import {
+  type Applicant,
+  type ApplicantOwner,
+  type ApplicantStage,
+  type EvaluationType,
+} from './applicant.types'
+import { getLocalDateString, STAGES } from './stages'
+import { type CalendarEvent } from './workspaceSelectors'
+
+export type MoveDetails = {
+  actor?: ApplicantOwner
+  overrideReason?: string
+  correction?: boolean
+  rejectionReason?: string
+  rejectionMemo?: string
+}
+
+export type PendingConfirmation = {
+  applicant: Applicant
+  targetStage: ApplicantStage
+  trigger: HTMLButtonElement | null
+  correction?: boolean
+  warnings?: string[]
+}
+
+export function dateLabel(value?: string) {
+  return value ? getLocalDateString(value).replaceAll('-', '.') : '미정'
+}
+
+export function fullDateLabel(value?: string) {
+  return value ? getLocalDateString(value).replaceAll('-', '.') : '미정'
+}
+
+export function stageLabel(stage: ApplicantStage) {
+  return STAGES.find(({ code }) => code === stage)?.label ?? stage
+}
+
+// Interview rounds share a type, so the round tells them apart in the list and the form name.
+export function stageLabelForEvaluation(type: EvaluationType, round?: number) {
+  return type === 'INTERVIEW'
+    ? `${EVALUATION_TYPE_LABELS[type]} ${round ?? 1}회차`
+    : EVALUATION_TYPE_LABELS[type]
+}
+
+export function typeLabel(type: CalendarEvent['type']) {
+  return {
+    INTERVIEW: '인터뷰',
+    EVALUATION: '평가',
+    OFFER: '처우',
+    START_DATE: '입사',
+    FOLLOW_UP: '후속 업무',
+  }[type]
+}
+
+export function accessibleApplicantName(applicant: Applicant) {
+  return `${applicant.name} · ${applicant.id}`
+}

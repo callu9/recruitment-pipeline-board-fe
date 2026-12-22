@@ -15,14 +15,29 @@ const firstApplicant: Applicant = {
   note: '',
 }
 
-const secondApplicant: Applicant = { ...firstApplicant, id: 'applicant-2', name: '이준호', stage: 'OFFER' }
+const secondApplicant: Applicant = {
+  ...firstApplicant,
+  id: 'applicant-2',
+  name: '이준호',
+  stage: 'OFFER',
+}
 
 test('moves only the requested applicant without changing the cached inputs', () => {
   const applicants = [firstApplicant, secondApplicant]
 
-  const updated = moveApplicantOptimistically(applicants, firstApplicant.id, 'INTERVIEW', '2026-09-08')
+  const updated = moveApplicantOptimistically(
+    applicants,
+    firstApplicant.id,
+    'INTERVIEW',
+    '2026-09-08',
+  )
 
-  expect(updated[0]).toMatchObject({ ...firstApplicant, stage: 'INTERVIEW', nextAction: '인터뷰 일정 등록', timeline: [{ at: '2026-09-08', label: '서류검토 → 면접' }] })
+  expect(updated[0]).toMatchObject({
+    ...firstApplicant,
+    stage: 'INTERVIEW',
+    nextAction: '인터뷰 일정 등록',
+    timeline: [{ at: '2026-09-08', label: '서류검토 → 면접' }],
+  })
   expect(applicants).toEqual([firstApplicant, secondApplicant])
   expect(updated[1]).toBe(secondApplicant)
 })
