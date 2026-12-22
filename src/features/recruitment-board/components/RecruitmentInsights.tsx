@@ -14,12 +14,17 @@ export function RecruitmentInsights({ applicants }: { applicants: Applicant[] })
       <div className={styles.viewHeader}>
         <div>
           <h2 id="insights-heading">리포트</h2>
-          <p>단계 변경 이력이 있는 지원자 {insights.measuredApplicants}명 기준입니다.</p>
+          <p>
+            전환율과 소요 기간은 단계 변경 이력이 있는 지원자 {insights.measuredApplicants}명
+            기준입니다.
+          </p>
         </div>
       </div>
       <div className={styles.queueSection}>
         <h3>단계별 전환율</h3>
-        <p>각 단계에서 다음 단계로 넘어간 비율입니다.</p>
+        <p>
+          한 단계에서 나간 이동 중 각 경로가 차지한 비율입니다. 전체 지원자 합격률과는 다릅니다.
+        </p>
         {insights.transitions.length ? (
           <ul>
             {insights.transitions.map((row) => (

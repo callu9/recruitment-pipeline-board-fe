@@ -320,7 +320,7 @@ export function OperationForm<T>({
                   sessionStorage.setItem(key, JSON.stringify({ [selection.field]: savedId }))
                 else sessionStorage.removeItem(key)
               } catch {
-                setError('저장했습니다.')
+                setError('저장은 됐지만 작성 중이던 초안을 지우지 못했습니다.')
               }
               setDraftError(false)
               setSaved(true)
