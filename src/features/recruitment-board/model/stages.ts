@@ -66,7 +66,7 @@ export function canRecordEmployment(applicant: Applicant) {
 export function getStageTransitionBlockers(applicant: Applicant, target: ApplicantStage) {
   const blockers: string[] = []
   if (applicant.archivedAt || (applicant.lifecycle && applicant.lifecycle !== 'ACTIVE'))
-    blockers.push('보관·보류·종료한 지원 건은 복원 또는 재개 후 진행하세요.')
+    blockers.push('보관·보류·종료한 지원자는 복원 또는 재개 후 진행하세요.')
   if (applicant.employment?.actualStartDate && target !== applicant.stage)
     blockers.push('실제 입사 후에는 전형 단계를 변경할 수 없습니다.')
   return blockers
@@ -135,7 +135,7 @@ export function getForwardActionLabel(currentStage: ApplicantStage) {
   if (!destination) return '종료됨'
   if (destination === 'HIRED') return '최종 합격'
   if (destination === 'OFFER') return '처우 협의'
-  return '면접 집행'
+  return '면접 진행'
 }
 
 export function getCurrentStageEvaluation(applicant: Applicant) {
@@ -192,7 +192,7 @@ export function submitApplicantEvaluation(
       {
         id: `timeline-${applicant.id}-${(applicant.timeline ?? []).length + 1}`,
         at: submittedAt,
-        label: `${evaluationLabel(applicant.evaluations.find(({ id }) => id === evaluationId)!.type)} 피드백 ${applicant.evaluations.find(({ id }) => id === evaluationId)?.status === 'SUBMITTED' ? '정정' : '작성'}`,
+        label: `${evaluationLabel(applicant.evaluations.find(({ id }) => id === evaluationId)!.type)} 피드백 ${applicant.evaluations.find(({ id }) => id === evaluationId)?.status === 'SUBMITTED' ? '수정' : '작성'}`,
         actor: values.actor ?? values.reviewer,
         reason: values.correctionReason,
       },
@@ -234,16 +234,16 @@ export function applyStageTransition(
       rejectionReason:
         targetStage === 'REJECTED' ? options.rejectionReason : applicant.rejectionReason,
       rejectionMemo: targetStage === 'REJECTED' ? options.rejectionMemo : applicant.rejectionMemo,
-      label: `${stageLabel(applicant.stage)} → ${stageLabel(targetStage)}${options.correction ? ' (단계 정정)' : ''}`,
+      label: `${stageLabel(applicant.stage)} → ${stageLabel(targetStage)}${options.correction ? ' (단계 수정)' : ''}`,
     },
   ]
   const nextAction =
     targetStage === 'INTERVIEW'
       ? applicant.schedule
-        ? '인터뷰 준비'
-        : '인터뷰 일정 등록'
+        ? '면접 준비'
+        : '면접 일정 등록'
       : targetStage === 'OFFER'
-        ? '처우안 발송'
+        ? '오퍼 발송'
         : targetStage === 'DOCUMENT_REVIEW'
           ? '서류 검토'
           : undefined

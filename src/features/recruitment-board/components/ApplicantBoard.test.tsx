@@ -109,7 +109,7 @@ const holdMove = (respond: (applicantId: string) => Response) => {
   return release
 }
 const moveButton = (applicant: { name: string; id: string }) =>
-  screen.findByRole('button', { name: `면접 집행 · ${applicant.name} · ${applicant.id}` })
+  screen.findByRole('button', { name: `면접 진행 · ${applicant.name} · ${applicant.id}` })
 
 test('moves a card optimistically, keeps it after success, and keeps keyboard focus on it', async () => {
   const [first] = renderBoard(2, '/?layout=board')

@@ -75,17 +75,17 @@ export function StageConfirmationDialog({
       }}
     >
       <form onSubmit={submit} noValidate>
-        <h2 id={titleId}>{confirmation.correction ? '단계 정정 확인' : '단계 변경 확인'}</h2>
+        <h2 id={titleId}>{confirmation.correction ? '단계 수정 확인' : '단계 변경 확인'}</h2>
         <p>
           <strong>{confirmation.applicant.name}</strong>님을{' '}
           {stageLabel(confirmation.applicant.stage)}에서 {stageLabel(targetStage)}으로{' '}
-          {confirmation.correction ? '정정' : '변경'}할까요?
+          {confirmation.correction ? '수정' : '변경'}할까요?
         </p>
         {confirmation.correction && (
           <label>
-            정정할 단계
+            변경할 단계
             <NativeSelect
-              aria-label="정정할 단계"
+              aria-label="변경할 단계"
               value={targetStage}
               onChange={(event) => {
                 setTargetStage(event.target.value as ApplicantStage)
@@ -150,8 +150,8 @@ export function StageConfirmationDialog({
         )}
         <p className={styles.muted}>
           {confirmation.correction
-            ? '정정 이력은 타임라인에 남습니다.'
-            : '종료 단계로 이동하면 일반 화면에서 되돌릴 수 없습니다.'}
+            ? '수정 내역은 타임라인에 남습니다.'
+            : '최종합격·불합격은 단계 수정으로만 되돌릴 수 있습니다.'}
         </p>
         <div className={styles.dialogActions}>
           <Button type="button" variant="outline" onClick={() => dialogRef.current?.close()}>

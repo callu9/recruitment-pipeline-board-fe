@@ -266,9 +266,9 @@ export function RecruitmentManagement({
           </NativeSelect>
         </label>
         <label>
-          동일인·재지원 연결
+          기존 지원 내역 연결
           <NativeSelect name="linkedApplicationId">
-            <NativeSelectOption value="">신규 사람</NativeSelectOption>
+            <NativeSelectOption value="">새 지원자</NativeSelectOption>
             {applicants.map((applicant) => (
               <NativeSelectOption key={applicant.id} value={applicant.id}>
                 {applicant.name} · {applicant.email} · {applicant.id} · {personKey(applicant)}
@@ -277,8 +277,8 @@ export function RecruitmentManagement({
           </NativeSelect>
         </label>
         <p>
-          동일 이메일이 있으면 기존 지원 건을 확인하고 연결해야 합니다. 연결해도 별도 지원 건과
-          이력을 생성합니다.
+          같은 이메일의 지원자가 있으면 기존 지원 내역과 연결해 주세요. 연결해도 이번 지원은 따로
+          기록됩니다.
         </p>
       </OperationForm>
       <OperationForm
@@ -289,7 +289,7 @@ export function RecruitmentManagement({
         build={(data) => JSON.parse(text(data, 'json')) as ApplicantIntake[]}
       >
         <label>
-          지원 JSON
+          지원자 데이터 (JSON)
           <textarea
             name="json"
             required
@@ -299,8 +299,7 @@ export function RecruitmentManagement({
           />
         </label>
         <p>
-          1–500건. 중복은 linkedApplicationId로 연결하며, 한 건이라도 입력 오류가 있으면 전체를
-          저장하지 않습니다.
+          한 번에 500건까지 등록할 수 있습니다. 오류가 한 건이라도 있으면 전체를 저장하지 않습니다.
         </p>
       </OperationForm>
     </section>

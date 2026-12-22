@@ -92,7 +92,7 @@ test('renders the workspace tabs, real summary metrics, and dense applicant tabl
 
   expect(await screen.findByRole('table', { name: '지원자 목록' })).toBeInTheDocument()
   expect(
-    within(screen.getByRole('navigation', { name: '워크스페이스 메뉴' })).getByRole('button', {
+    within(screen.getByRole('navigation', { name: '주 메뉴' })).getByRole('button', {
       name: /^지원자/,
     }),
   ).toHaveTextContent('12')
@@ -121,7 +121,7 @@ test('renders the header and tabs before applicants load, with empty tab badges'
     </QueryClientProvider>,
   )
   expect(screen.getByRole('heading', { level: 1, name: '채용 관리' })).toBeInTheDocument()
-  const nav = within(screen.getByRole('navigation', { name: '워크스페이스 메뉴' }))
+  const nav = within(screen.getByRole('navigation', { name: '주 메뉴' }))
   expect(nav.getByRole('button', { name: '지원자' })).toBeInTheDocument()
   expect(screen.getByRole('status')).toHaveTextContent('지원자 정보를 불러오는 중입니다.')
   fireEvent.click(nav.getByRole('button', { name: '캘린더' }))
@@ -154,7 +154,7 @@ test('scrolls the current tab into view again once the badges appear', async () 
         <App />
       </QueryClientProvider>,
     )
-    const nav = within(screen.getByRole('navigation', { name: '워크스페이스 메뉴' }))
+    const nav = within(screen.getByRole('navigation', { name: '주 메뉴' }))
     expect(scrollIntoView).toHaveBeenCalledTimes(1)
     expect(scrollIntoView.mock.contexts[0]).toBe(nav.getByRole('button', { name: '지원자' }))
     release()
@@ -181,14 +181,14 @@ test('keeps the header and tabs when applicants fail to load', async () => {
   )
   expect(await screen.findByRole('alert')).toHaveTextContent('지원자 정보를 불러오지 못했습니다.')
   expect(screen.getByRole('heading', { level: 1, name: '채용 관리' })).toBeInTheDocument()
-  expect(screen.getByRole('navigation', { name: '워크스페이스 메뉴' })).toBeInTheDocument()
+  expect(screen.getByRole('navigation', { name: '주 메뉴' })).toBeInTheDocument()
   expect(screen.getByRole('button', { name: '다시 시도' })).toBeEnabled()
 })
 
 test('shows summary metrics only on the today tab', async () => {
   renderApp()
   await screen.findByRole('table', { name: '지원자 목록' })
-  const nav = within(screen.getByRole('navigation', { name: '워크스페이스 메뉴' }))
+  const nav = within(screen.getByRole('navigation', { name: '주 메뉴' }))
   fireEvent.click(nav.getByRole('button', { name: /^캘린더/ }))
   expect(screen.queryByRole('region', { name: '요약 지표' })).not.toBeInTheDocument()
   fireEvent.click(nav.getByRole('button', { name: /^오늘 할 일/ }))
@@ -199,7 +199,7 @@ test('orders calendar week buttons as previous, today, next', async () => {
   renderApp()
   await screen.findByRole('table', { name: '지원자 목록' })
   fireEvent.click(
-    within(screen.getByRole('navigation', { name: '워크스페이스 메뉴' })).getByRole('button', {
+    within(screen.getByRole('navigation', { name: '주 메뉴' })).getByRole('button', {
       name: /^캘린더/,
     }),
   )
@@ -242,8 +242,8 @@ test('moves ordinary stages without a confirmation and shows the updated row', a
   setMockApiTestConfig({ delayMs: 0, failureRate: 0 })
   saveApplicants(createSeedApplicants(1))
   renderApp(createSeedApplicants(1))
-  const action = await screen.findByRole('button', { name: '면접 집행 · 김민지 · applicant-001' })
-  expect(action).toHaveTextContent('면접 집행')
+  const action = await screen.findByRole('button', { name: '면접 진행 · 김민지 · applicant-001' })
+  expect(action).toHaveTextContent('면접 진행')
   expect(action).not.toHaveTextContent('면접으로 진행')
   fireEvent.click(action)
 
@@ -412,7 +412,7 @@ test('exposes Today, Calendar, and Positions operations views', async () => {
   expect(screen.getByText('일정 미정')).toBeInTheDocument()
 
   fireEvent.click(
-    within(screen.getByRole('navigation', { name: '워크스페이스 메뉴' })).getByRole('button', {
+    within(screen.getByRole('navigation', { name: '주 메뉴' })).getByRole('button', {
       name: /^포지션/,
     }),
   )
@@ -465,7 +465,7 @@ test('keeps optimistic rollback scoped to the failed applicant', async () => {
   )
   renderApp(applicants)
   const firstAction = await screen.findByRole('button', {
-    name: '면접 집행 · 김민지 · applicant-001',
+    name: '면접 진행 · 김민지 · applicant-001',
   })
   fireEvent.click(firstAction)
   const secondAction = screen.getByRole('button', { name: '처우 협의 · Alex Kim · applicant-002' })
@@ -686,7 +686,7 @@ test('resets same-count searches and preserves tab context', async () => {
   fireEvent.click(screen.getByRole('button', { name: /^오늘 할 일/ }))
   expect(screen.getAllByRole('button', { name: /상세 보기:/ }).length).toBeGreaterThan(50)
   fireEvent.click(
-    within(screen.getByRole('navigation', { name: '워크스페이스 메뉴' })).getByRole('button', {
+    within(screen.getByRole('navigation', { name: '주 메뉴' })).getByRole('button', {
       name: /^지원자/,
     }),
   )
@@ -709,7 +709,7 @@ test('applies position navigation with page one while preserving page size', asy
   fireEvent.click(screen.getByRole('button', { name: '다음 페이지' }))
   expect(pageStatus()).toHaveTextContent('2 / 3 페이지')
   fireEvent.click(
-    within(screen.getByRole('navigation', { name: '워크스페이스 메뉴' })).getByRole('button', {
+    within(screen.getByRole('navigation', { name: '주 메뉴' })).getByRole('button', {
       name: /^포지션/,
     }),
   )
@@ -770,7 +770,7 @@ test('clamps the vanished last page, keeps detail and failed rollback, and resto
   )
   const detail = screen.getByRole('dialog')
   fireEvent.click(
-    within(detail).getByRole('button', { name: `면접 집행 · ${last.name} · ${last.id}` }),
+    within(detail).getByRole('button', { name: `면접 진행 · ${last.name} · ${last.id}` }),
   )
   await waitFor(() => expect(pageStatus()).toHaveTextContent('1 / 1 페이지'))
   expect(tableRows().length).toBe(20)
@@ -808,7 +808,7 @@ test('restores heading focus when a focused action row disappears and preserves 
   await screen.findByRole('table', { name: '지원자 목록' })
   fireEvent.click(screen.getByRole('button', { name: /^서류검토 / }))
   fireEvent.click(screen.getByRole('button', { name: '다음 페이지' }))
-  const action = screen.getByRole('button', { name: `면접 집행 · ${last.name} · ${last.id}` })
+  const action = screen.getByRole('button', { name: `면접 진행 · ${last.name} · ${last.id}` })
   action.focus()
   fireEvent.click(action)
   await waitFor(() => expect(pageStatus()).toHaveTextContent('1 / 1 페이지'))
@@ -839,14 +839,14 @@ test('allows page navigation while pending, blocks the same ID, and rolls back o
   )
   const app = renderApp(applicants)
   const action = await screen.findByRole('button', {
-    name: `면접 집행 · ${first.name} · ${first.id}`,
+    name: `면접 진행 · ${first.name} · ${first.id}`,
   })
   fireEvent.click(action)
   fireEvent.click(action)
   await waitFor(() => expect(releases.has(first.id)).toBe(true))
   expect(action).toBeDisabled()
   fireEvent.click(screen.getByRole('button', { name: '다음 페이지' }))
-  fireEvent.click(screen.getByRole('button', { name: `면접 집행 · ${last.name} · ${last.id}` }))
+  fireEvent.click(screen.getByRole('button', { name: `면접 진행 · ${last.name} · ${last.id}` }))
   await waitFor(() => expect(releases.has(last.id)).toBe(true))
   releases.get(last.id)!()
   await successToast()
@@ -954,7 +954,7 @@ test('sorts before pagination, resets sort changes, and preserves sort and size 
   fireEvent.click(screen.getByRole('button', { name: '다음 페이지' }))
   fireEvent.click(screen.getByRole('button', { name: /^오늘 할 일/ }))
   fireEvent.click(
-    within(screen.getByRole('navigation', { name: '워크스페이스 메뉴' })).getByRole('button', {
+    within(screen.getByRole('navigation', { name: '주 메뉴' })).getByRole('button', {
       name: /^지원자/,
     }),
   )
@@ -987,7 +987,7 @@ test('keeps failure A after success B expires and replaces only A on retry, with
   renderApp(applicants, true)
   await screen.findByRole('table', { name: '지원자 목록' })
   const firstMove = () =>
-    screen.getByRole('button', { name: `면접 집행 · ${first!.name} · ${first!.id}` })
+    screen.getByRole('button', { name: `면접 진행 · ${first!.name} · ${first!.id}` })
   fireEvent.click(firstMove())
   const failure = await screen.findByText(/이전 상태로 복원했습니다/)
   expect(failure).toHaveTextContent(first!.id)
@@ -996,7 +996,7 @@ test('keeps failure A after success B expires and replaces only A on retry, with
   expect(document.querySelectorAll('[aria-live="polite"]')).toHaveLength(1)
   expect(failure.closest('[role="alert"]')).toBeNull()
   fireEvent.click(
-    screen.getByRole('button', { name: `면접 집행 · ${second!.name} · ${second!.id}` }),
+    screen.getByRole('button', { name: `면접 진행 · ${second!.name} · ${second!.id}` }),
   )
   const success = await successToast()
   expect(success).toHaveTextContent(second!.name)

@@ -45,9 +45,9 @@ export function stageLabelForEvaluation(type: EvaluationType, round?: number) {
 
 export function typeLabel(type: CalendarEvent['type']) {
   return {
-    INTERVIEW: '인터뷰',
+    INTERVIEW: '면접',
     EVALUATION: '평가',
-    OFFER: '처우',
+    OFFER: '오퍼',
     START_DATE: '입사',
     FOLLOW_UP: '후속 업무',
   }[type]

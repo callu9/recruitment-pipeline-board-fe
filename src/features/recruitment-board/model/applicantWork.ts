@@ -35,10 +35,10 @@ export function getApplicantWork(
 ): ApplicantWork {
   if (applicant.talentPool && applicant.reconnectDate && applicant.reconnectDate <= today)
     return {
-      label: '재접촉 기록',
+      label: '재연락 기록',
       target: '연락 기록',
       dueDate: applicant.reconnectDate,
-      reason: '인재풀의 재접촉 기한을 확인해 주세요.',
+      reason: '인재풀의 재연락 기한을 확인해 주세요.',
     }
   // An on-hold or ended application cannot record assignments, so its assignment check is not the next action.
   const followUp = applicant.followUps
@@ -65,7 +65,7 @@ export function getApplicantWork(
     return {
       label: '보관 기록 확인',
       target: '보관·복원',
-      reason: '보관된 지원 건입니다. 지원 정보에서 복원 여부를 확인하세요.',
+      reason: '보관된 지원자입니다. 지원 정보에서 복원 여부를 확인하세요.',
     }
   if (followUp && followUp.dueDate <= today)
     return {
@@ -157,7 +157,7 @@ export function getApplicantWork(
   return {
     label: '지원 기록 확인',
     target: '지원 상태 관리',
-    reason: '종료된 지원 건의 정보와 후속 기록을 확인하세요.',
+    reason: '종료된 지원자의 정보와 후속 기록을 확인하세요.',
   }
 }
 export function isSupportWork(target: ApplicantWorkTarget) {

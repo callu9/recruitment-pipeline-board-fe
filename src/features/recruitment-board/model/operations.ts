@@ -178,7 +178,7 @@ export function applyApplicantOperation(
     if (operation.reassess && evaluation.status !== 'SUBMITTED')
       throw new Error('기존 평가를 제출한 후 재평가를 등록해 주세요.')
     if (!operation.reassess && evaluation.status === 'SUBMITTED')
-      throw new Error('제출된 평가는 재평가 또는 사유를 남긴 정정을 사용해 주세요.')
+      throw new Error('제출된 평가는 재평가 또는 사유를 남긴 수정을 사용해 주세요.')
     const next = { ...evaluation, reviewer: operation.reviewer, dueDate: operation.dueDate }
     if (
       !applicant.archivedAt &&
@@ -496,7 +496,7 @@ export function applyApplicantOperation(
         (task) => task.active !== false && !task.done,
       )
     )
-      throw new Error('남은 통보·인계 업무를 완료한 후 보관해 주세요.')
+      throw new Error('남은 결과 안내·인수인계 업무를 완료한 후 보관해 주세요.')
     return log(
       {
         ...applicant,
@@ -590,10 +590,10 @@ export function applyApplicantOperation(
         ? schedule.status === 'COMPLETED'
           ? '면접 평가 작성'
           : active
-            ? '인터뷰 준비'
+            ? '면접 준비'
             : schedule.status === 'NO_SHOW'
               ? '노쇼 후속 연락'
-              : '인터뷰 일정 등록'
+              : '면접 일정 등록'
         : applicant.nextAction,
     evaluations: [
       ...evaluations.map((item) =>
@@ -813,7 +813,7 @@ export function createApplication(
   )
   const linked = applicants.find((item) => item.id === input.linkedApplicationId)
   if (duplicate && (!linked || personKey(duplicate) !== personKey(linked)))
-    throw new Error(`동일 이메일 지원 건 ${duplicate.id}를 확인하고 연결해 주세요.`)
+    throw new Error(`같은 이메일의 지원 내역 ${duplicate.id}를 확인하고 연결해 주세요.`)
   if (input.linkedApplicationId && !linked) throw new Error('연결할 지원 건을 찾을 수 없습니다.')
   if (linked && linked.email.trim().toLowerCase() !== input.email.trim().toLowerCase())
     throw new Error('연결한 사람의 이메일을 사용해 주세요.')
