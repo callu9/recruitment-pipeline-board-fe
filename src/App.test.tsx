@@ -980,3 +980,17 @@ test('the support tab shows the same next action as the table row', async () => 
   ).toHaveTextContent(tableLabel)
   expect(within(dialog).queryByText('오퍼 발송', { selector: 'dd' })).not.toBeInTheDocument()
 })
+
+test('opening the detail from the row menu with the keyboard leaves focus inside the panel', async () => {
+  setMockApiTestConfig({ delayMs: 0, failureRate: 0 })
+  renderApp(createSeedApplicants(2))
+  const row = (await screen.findAllByRole('row'))[1]
+  const menu = within(row).getByRole('button', { name: /더 보기/ })
+  menu.focus()
+  fireEvent.keyDown(menu, { key: 'Enter' })
+  fireEvent.click(await screen.findByRole('menuitem', { name: /상세 보기/ }))
+  const dialog = await screen.findByRole('dialog')
+  // Radix returns focus to the trigger on a later timer, so wait past it.
+  await new Promise((resolve) => setTimeout(resolve, 100))
+  expect(dialog).toContainElement(document.activeElement as HTMLElement)
+})

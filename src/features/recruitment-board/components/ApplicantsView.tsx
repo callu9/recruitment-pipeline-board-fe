@@ -75,6 +75,7 @@ export function StageActionButtons({
 }) {
   const nextStage = getAllowedNextStages(applicant.stage).find((stage) => stage !== 'REJECTED')
   const trigger = useRef<HTMLButtonElement>(null)
+  const keepFocus = useRef(false)
   const [container, setContainer] = useState<HTMLDialogElement | undefined>()
   if (applicant.archivedAt || (applicant.lifecycle && applicant.lifecycle !== 'ACTIVE'))
     return (
@@ -120,11 +121,22 @@ export function StageActionButtons({
             <EllipsisIcon />
           </Button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent container={container} align="end">
+        <DropdownMenuContent
+          container={container}
+          align="end"
+          onCloseAutoFocus={(event) => {
+            // The opened detail panel owns focus; the menu must not pull it back to its trigger.
+            if (keepFocus.current) event.preventDefault()
+            keepFocus.current = false
+          }}
+        >
           {onOpenDetail && (
             <DropdownMenuItem
               aria-label={`상세 보기 · ${label}`}
-              onSelect={() => queueMicrotask(() => onOpenDetail(trigger.current ?? undefined))}
+              onSelect={() => {
+                keepFocus.current = true
+                queueMicrotask(() => onOpenDetail(trigger.current ?? undefined))
+              }}
             >
               상세 보기
             </DropdownMenuItem>
