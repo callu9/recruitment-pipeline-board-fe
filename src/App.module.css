@@ -803,20 +803,12 @@ textarea:focus-visible {
   .mainTabs button {
     padding: 0 12px;
   }
-  .viewHeader {
-    align-items: flex-start;
-    flex-direction: column;
-    gap: 10px;
-  }
   .detailPanel {
     width: 100%;
     padding: 22px 18px;
   }
   .headerMeta {
     font-size: 12px;
-  }
-  .calendarFilters {
-    width: 100%;
   }
   .calendarFilters select:not([data-slot]) {
     flex: 1;
@@ -914,11 +906,31 @@ textarea:focus-visible {
   }
   .calendarFilters label {
     flex: 1;
-    min-width: 9.5rem;
+    min-width: 0;
   }
   .calendarFilters [data-slot='native-select-wrapper'] {
     flex: 1 1 0;
+    min-width: 0;
+  }
+}
+/* From 561px the full text fits; on phones the controls share the row instead of scrolling the page. */
+@media (min-width: 561px) and (max-width: 1120px) {
+  .calendarFilters label {
+    min-width: 9.5rem;
+  }
+  .calendarFilters [data-slot='native-select-wrapper'] {
     min-width: 7rem;
+  }
+}
+/* The heading and the two-row toolbar need about 730px side by side; below that the toolbar gets its own line. */
+@media (max-width: 760px) {
+  .viewHeader {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .calendarFilters {
+    width: 100%;
   }
 }
 
