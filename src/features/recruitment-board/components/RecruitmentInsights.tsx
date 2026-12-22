@@ -15,8 +15,8 @@ export function RecruitmentInsights({ applicants }: { applicants: Applicant[] })
         <div>
           <h2 id="insights-heading">리포트</h2>
           <p>
-            전환율과 소요 기간은 단계 변경 이력이 있는 지원자 {insights.measuredApplicants}명
-            기준입니다.
+            단계별 전환율과 단계별 소요 기간은 단계 변경 이력이 있는 지원자{' '}
+            {insights.measuredApplicants}명 기준입니다.
           </p>
         </div>
       </div>
