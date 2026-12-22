@@ -4771,7 +4771,7 @@ UIXU, 실험 설명, 억지 한글화나 slop이 많은 문장들 등 개선점�
 - `node --test .agents/skills/prompt-record/prompt-record.test.mjs`: 5개 통과.
 - YAML 확인: PR 실행은 `Verify and deploy to GitHub Pages-refs/pull/N/merge`, `dev` push 실행은 `...-refs/heads/dev` 그룹이라 서로 취소하지 않는다. deploy job만 `pages` 그룹을 쓴다.
 - Node 26에서의 실패 원인(내장 `localStorage`가 jsdom 것을 가림)은 고치지 않았다.
-- 독립 리뷰(1회차, Codex): 리뷰어가 head 2d6898b, Node v24.18.0에서 직접 실행한 결과다(내가 실행한 것이 아니다). `npm run lint` exit 0, `npm run test` exit 0(17개 파일, 341개 테스트, 74.04s), `npm run build` exit 0. 지적은 위 테스트 timeout 원인을 사실처럼 쓴 문구 1건이었고 이 커밋에서 고쳤다.
+- 독립 리뷰(1회차, Codex): 리뷰어가 head 2d6898b, Node v24.18.0에서 직접 실행한 결과다(내가 실행한 것이 아니다). `npm run lint` exit 0, `npm run test` exit 0(17개 파일, 341개 테스트, 74.04s), `npm run build` exit 0. 지적은 2건이었다. (a) 이슈 본문 전체를 PROMPTS.md에 싣자는 제안은 링크와 요약이 의도한 형태라는 조율 세션의 판단으로 반영하지 않았다. (b) 위 테스트 timeout 원인(부하)을 사실처럼 쓴 문구는 후속 커밋에서 고쳤다.
 - 사용자 수동 검증: 미검증 (사용자가 완료까지 진행을 지시)
 
 ### 연결 커밋
