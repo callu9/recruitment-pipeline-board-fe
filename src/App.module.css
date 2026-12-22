@@ -993,3 +993,42 @@ textarea:focus-visible {
     padding: 16px;
   }
 }
+
+.operationSummary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 44px;
+  padding: 8px 12px;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  list-style: none;
+  font-size: 14px;
+  font-weight: var(--font-weight-semibold);
+}
+.operationSummary::-webkit-details-marker {
+  display: none;
+}
+.operationSummary:hover {
+  background: var(--color-control-hover);
+}
+.operationSummary:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+.operationSummary svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  color: var(--color-text-muted);
+  transition: transform 150ms;
+}
+details[open] > .operationSummary svg {
+  transform: rotate(180deg);
+}
+@media (prefers-reduced-motion: reduce) {
+  .operationSummary svg {
+    transition: none;
+  }
+}

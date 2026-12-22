@@ -668,7 +668,9 @@ test('clamps the vanished last page, keeps detail and failed rollback, and resto
   await waitFor(() => expect(pageStatus()).toHaveTextContent('1 / 1 페이지'))
   expect(tableRows().length).toBe(20)
   expect(
-    within(within(detail).getByRole('group', { name: '현재 채용 단계' })).getByText('면접'),
+    within(within(detail).getByRole('heading', { name: last.name }).parentElement!).getByText(
+      '면접',
+    ),
   ).toBeInTheDocument()
   expect(detail).toContainElement(document.activeElement as HTMLElement)
   await waitFor(() => expect(release).toBeTypeOf('function'))
@@ -923,3 +925,58 @@ test('keeps failure A after success B expires and replaces only A on retry, with
   expect(document.querySelectorAll('[data-sonner-toast]')).toHaveLength(1)
   await waitFor(() => expect(retried).not.toBeInTheDocument(), { timeout: 5500 })
 }, 15_000)
+
+test('table rows put the work, stage move and menu on one line and end rows only say 종료', async () => {
+  setMockApiTestConfig({ delayMs: 0, failureRate: 0 })
+  const [active, ended] = createSeedApplicants(2).map((item, index) => ({
+    ...item,
+    stage: index === 0 ? ('INTERVIEW' as const) : ('HIRED' as const),
+  }))
+  renderApp([active, ended])
+  const activeRow = (await screen.findByText(active.name)).closest('tr')!
+  const names = within(activeRow)
+    .getAllByRole('button')
+    .map((button) => button.getAttribute('aria-label'))
+  expect(names).toEqual([
+    `지원자 상세 보기: ${active.name} · ${active.id}`,
+    expect.stringMatching(new RegExp(` · ${active.name} · ${active.id}$`)),
+    `처우 협의 · ${active.name} · ${active.id}`,
+    `더 보기 · ${active.name} · ${active.id}`,
+  ])
+  fireEvent.keyDown(within(activeRow).getByRole('button', { name: /더 보기/ }), { key: 'Enter' })
+  expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual([
+    '상세 보기',
+    '불합격 처리',
+  ])
+  fireEvent.click(screen.getByRole('menuitem', { name: /상세 보기/ }))
+  expect(await screen.findByRole('dialog')).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: '상세 패널 닫기' }))
+
+  const endedRow = screen.getByText(ended.name).closest('tr')!
+  expect(
+    within(endedRow)
+      .getAllByRole('button')
+      .map((button) => button.getAttribute('aria-label')),
+  ).toEqual([`지원자 상세 보기: ${ended.name} · ${ended.id}`])
+  expect(within(endedRow).getByText('종료')).toBeInTheDocument()
+})
+
+test('the support tab shows the same next action as the table row', async () => {
+  setMockApiTestConfig({ delayMs: 0, failureRate: 0 })
+  const [applicant] = createSeedApplicants(1).map((item) => ({
+    ...item,
+    stage: 'OFFER' as const,
+    nextAction: '오퍼 발송',
+  }))
+  renderApp([applicant])
+  const row = (await screen.findByText(applicant.name)).closest('tr')!
+  const workButton = within(row).getAllByRole('button')[1]
+  const tableLabel = workButton.textContent!
+  fireEvent.click(within(row).getByRole('button', { name: /지원자 상세 보기:/ }))
+  const dialog = await screen.findByRole('dialog')
+  fireEvent.click(within(dialog).getByRole('tab', { name: '지원 정보' }))
+  expect(
+    within(dialog).getByText('다음 할 일', { selector: 'dt' }).nextElementSibling,
+  ).toHaveTextContent(tableLabel)
+  expect(within(dialog).queryByText('오퍼 발송', { selector: 'dd' })).not.toBeInTheDocument()
+})

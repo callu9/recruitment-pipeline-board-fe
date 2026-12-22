@@ -6,6 +6,11 @@ import { ApplicantOperations } from './ApplicantOperations'
 import { createSeedApplicants, SEED_POSITIONS } from '../../../mocks/seedApplicants'
 import { contactVersion } from '../model/operations'
 
+const openOthers = () => {
+  const toggle = screen.queryByRole('button', { name: '다른 작업' })
+  if (toggle?.getAttribute('aria-expanded') === 'false') fireEvent.click(toggle)
+}
+
 test('G17 R2: assignment form does not carry a completed answer to another position', () => {
   const applicant = {
     ...createSeedApplicants(1, '2026-10-07')[0]!,
@@ -73,6 +78,7 @@ test('G17 R4: the general follow-up form does not offer assignment checks', () =
       />
     </QueryClientProvider>,
   )
+  openOthers()
   const options = within(
     within(screen.getByRole('form', { name: '후속 업무 관리' })).getByLabelText('편집할 업무'),
   )
@@ -165,6 +171,7 @@ test('Form sync R3: a draft pointing at a task that no longer exists returns to 
       />
     </QueryClientProvider>,
   )
+  openOthers()
   const form = screen.getByRole('form', { name: '후속 업무 관리' })
   fireEvent.change(within(form).getByLabelText('후속 업무'), {
     target: { value: '서류 보완 요청' },
@@ -253,6 +260,7 @@ test('Form sync R5: single-record forms follow stored changes but keep fields th
       <ApplicantOperations {...props} applicant={applicant} />
     </QueryClientProvider>,
   )
+  openOthers()
   const work = screen.getByRole('form', { name: '담당 업무 편집' })
   const offer = screen.getByRole('form', { name: '오퍼 관리' })
   fireEvent.change(within(offer).getByLabelText('오퍼 조건'), { target: { value: '연봉 조정 중' } })

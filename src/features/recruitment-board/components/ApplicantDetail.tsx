@@ -84,6 +84,10 @@ export function ApplicantDetail({
         : target === 'progress'
           ? dialog.querySelector<HTMLElement>('[aria-label="현재 채용 단계"]')
           : dialog.querySelector<HTMLElement>(`[data-operation-title="${target}"]`)
+    // A form under "다른 작업" is hidden until that group is expanded.
+    const toggle = dialog.querySelector<HTMLElement>('[data-others-toggle]')
+    if (section?.closest('[data-operation-group="other"]') && toggle?.ariaExpanded === 'false')
+      toggle.click()
     if (section instanceof HTMLDetailsElement) section.open = true
     const control = section?.querySelector<HTMLElement>(
       'input:not(:disabled),select:not(:disabled),textarea:not(:disabled),button:not(:disabled)',
@@ -133,16 +137,28 @@ export function ApplicantDetail({
     >
       <div className={styles.detailHeader}>
         <div>
-          <h2 id={titleId}>{applicant.name}</h2>
-          <p>{applicant.role}</p>
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 id={titleId}>{applicant.name}</h2>
+            <StatusPill
+              tone={
+                applicant.stage === 'HIRED'
+                  ? 'green'
+                  : applicant.stage === 'REJECTED'
+                    ? 'red'
+                    : 'blue'
+              }
+            >
+              {stageLabel(applicant.stage)}
+            </StatusPill>
+          </div>
+          <p className={styles.muted}>
+            {applicant.role} · 담당 {applicant.owner ?? '미지정'}
+          </p>
         </div>
         <Button type="button" variant="outline" aria-label="상세 패널 닫기" onClick={close}>
           닫기
         </Button>
       </div>
-      <p className={styles.muted}>
-        {positionTitle ?? '포지션 미지정'} · 담당 {applicant.owner ?? '미지정'}
-      </p>
       <div role="tablist" aria-label="지원자 상세 영역" className={styles.detailTabs}>
         {(
           [
@@ -280,19 +296,7 @@ export function ApplicantDetail({
           )}
         </section>
         <div className={styles.detailActions} role="group" aria-label="현재 채용 단계">
-          <StatusPill
-            tone={
-              applicant.stage === 'HIRED'
-                ? 'green'
-                : applicant.stage === 'REJECTED'
-                  ? 'red'
-                  : 'blue'
-            }
-          >
-            {stageLabel(applicant.stage)}
-          </StatusPill>
           <StageActionButtons
-            secondary
             applicant={applicant}
             isPending={isPending}
             onMove={onMove}
@@ -381,7 +385,7 @@ export function ApplicantDetail({
             </div>
             <div>
               <dt>다음 할 일</dt>
-              <dd>{applicant.nextAction ?? '없음'}</dd>
+              <dd>{work.label}</dd>
             </div>
             <div>
               <dt>마감일</dt>
