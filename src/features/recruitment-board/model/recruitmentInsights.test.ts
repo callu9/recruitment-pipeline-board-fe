@@ -5,7 +5,12 @@ import { applyStageTransition } from './stages'
 import { applyApplicantOperation } from './operations'
 
 test('does not infer history from current stage counts', () => {
-  const insight = getRecruitmentInsights(createSeedApplicants(30))
+  const insight = getRecruitmentInsights(
+    createSeedApplicants(30).map((applicant) => ({
+      ...applicant,
+      timeline: [{ id: 'intake', at: '2026-10-01', label: '지원서 접수' }],
+    })),
+  )
   expect(insight.transitions).toEqual([])
   expect(insight.hiringDays).toEqual([])
   expect(insight.measuredApplicants).toBe(0)

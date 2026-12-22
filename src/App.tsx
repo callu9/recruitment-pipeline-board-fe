@@ -90,12 +90,14 @@ function App() {
   }, [])
   const {
     view,
+    layout,
     filters,
     sort,
     page,
     pageSize,
     selectedId,
     setView,
+    setLayout,
     setFilters,
     setSort,
     setPage,
@@ -185,6 +187,15 @@ function App() {
     page,
     pageSize,
   )
+  // The board shows every stage as a column, so the stage filter and pagination do not apply.
+  const boardApplicants =
+    layout === 'board'
+      ? sortWorkspaceApplicants(
+          filterWorkspaceApplicants(visibleApplicants, { ...filters, stage: 'ALL' }, today),
+          sort,
+          today,
+        )
+      : []
   // The archive shares the page state with applicants, so only the applicants list may clamp it.
   useLayoutEffect(() => {
     if (view !== 'archive' && !applicantsPending && !applicantsError && page !== pagination.page)
@@ -443,6 +454,9 @@ function App() {
               emptyContext={view === 'archive' ? 'archive' : 'applicants'}
               applicants={visibleApplicants}
               pagination={pagination}
+              layout={layout}
+              onLayoutChange={setLayout}
+              boardApplicants={boardApplicants}
               pageSize={pageSize}
               sort={sort}
               onSortChange={updateSort}
