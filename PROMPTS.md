@@ -4727,3 +4727,60 @@ Codex에서 넘어온 미완료 작업이다. 다음 지시서를 먼저 읽고 
   ```
 
 - 해시: 최종 동기화 대기
+
+## [code-format] 소스 코드 포맷 적용
+
+### 기록 출처
+
+- hook 생성 기록이 아니다. 이 세션에는 `PROMPT_LOG_SESSION_ID` hook이 없어 수동으로 기록한다. 가짜 ID나 다른 세션 로그를 쓰지 않고, 사용자가 실제로 보낸 원문만 그대로 옮긴다.
+- 사용자가 완료까지 진행하라고 지시해 AGENTS.md의 사용자 검증 대기·커밋 요청 대기 게이트는 이번 에픽에서 건너뛴다.
+
+### 프롬프트 1 — 최초 요청
+
+```text
+UIXU, 실험 설명, 억지 한글화나 slop이 많은 문장들 등 개선점이 많아 보인다.
+머지되지 않은 PR들도 다 머지해서 정리하고, 주니어 프론트엔드 엔지니어의 채용 ATS 내부 서비스 구현 실험을 목표로 프로젝트의 전반적인 개선이 필요해 보임. md 파일들 뒤져서 과제 목표 한번 더 확인하고.
+꼼꼼히 분석해서 개선점 제안 먼저.
+```
+
+### 프롬프트 2 — 진행 지시
+
+```text
+응 쭉쭉 진행해. 완료까지.
+```
+
+### 작업 지시
+
+- https://github.com/callu9/recruitment-pipeline-board-fe/issues/17 (에픽 #15)
+- `src/App.tsx`와 `src/ApplicantOperations.tsx`가 한 줄에 여러 문장·JSX가 이어져 읽고 리뷰할 수 없어 먼저 포맷을 맞춘다.
+- `.prettierrc`(세미콜론 없음, 작은따옴표, printWidth 100, trailing comma all)를 추가하고 `npx prettier@3`을 `src`에 한 번 실행한다.
+- 의존성을 추가하지 않으며 `package.json`·`package-lock.json`은 바뀌면 안 된다. 포맷 결과 외 수정은 하지 않는다.
+
+### AI 출력 요지
+
+- `.prettierrc` 1개를 추가하고 `npx prettier@3 --write "src/**/*.{ts,tsx,css}"`를 한 번 실행했다. 소스·테스트·CSS 49개 파일이 다시 줄바꿈·들여쓰기되었다.
+- 로직, 문구, 테스트 단언은 수정하지 않았다. lint가 포맷 때문에 깨지지 않아 추가로 고친 줄은 없다.
+
+### 리뷰 / 검증
+
+- `npm run lint`: 통과(출력 없음).
+- `npm run build`: 통과, JS 934.20kB(base `origin/dev` 934.05kB).
+- `npx prettier@3 --check "src/**/*.{ts,tsx,css}"`: `All matched files use Prettier code style!`.
+- 한글 문구 비교: 줄바꿈이 바뀌어 줄 단위 비교는 맞지 않아, 테스트를 뺀 `src`의 한글 단어(`[가-힣]+`)를 개수와 함께 base(`git archive origin/dev`)와 head에서 `grep -rhoE '[가-힣]+' ... | sort | uniq -c`로 뽑아 `diff`했다. 차이 없음(619종).
+- `npm run test`: 이 머신 부하(load average 90–230)에서 기본 5초 timeout으로 3개, 이어서 20개가 실패했다(모두 `Test timed out`, assertion 실패 없음). 설정은 바꾸지 않고 `npx vitest run --maxWorkers=2`로 다시 실행해 17파일 341개 통과했다. 기본 설정의 `npm run test` 통과는 이 환경에서 확인하지 못했다(미검증).
+- 작업 시작 시 워크트리에서 `package-lock.json`이 이미 수정되어 있어(`libc` 필드 삭제) `git checkout`으로 되돌렸고, `npm ci`로 설치해 이후 변경되지 않음을 확인했다.
+- 사용자 수동 검증: 미검증 (사용자가 완료까지 진행을 지시)
+
+### 연결 커밋
+
+- 예정 메시지:
+
+  ```text
+  style(code-format): src 전체에 Prettier 포맷 적용
+
+  - 기존 스타일(세미콜론 없음, 작은따옴표, 100자, trailing comma all)로 .prettierrc 추가
+  - npx prettier@3 한 번 실행으로 한 줄에 이어진 문장·JSX를 줄바꿈
+  - 의존성·로직·문구 변경 없음
+  ```
+
+- 해시: 최종 동기화 대기

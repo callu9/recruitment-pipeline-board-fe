@@ -20,7 +20,10 @@ async function patchApplicantFeedback({ applicantId, evaluationId, ...body }: Fe
   return response.json() as Promise<Applicant>
 }
 
-export function useSubmitApplicantFeedback({ onError, onSuccess }: {
+export function useSubmitApplicantFeedback({
+  onError,
+  onSuccess,
+}: {
   onError: (variables: FeedbackVariables) => void
   onSuccess: (applicant: Applicant, variables: FeedbackVariables) => void
 }) {
@@ -28,11 +31,13 @@ export function useSubmitApplicantFeedback({ onError, onSuccess }: {
   const pendingIdsRef = useRef(getApplicantPending(queryClient))
   const [pendingIds, setPendingIds] = useState<Set<string>>(new Set())
   const mutation = useMutation({
-    mutationFn: patchApplicantFeedback, retry: false,
+    mutationFn: patchApplicantFeedback,
+    retry: false,
     onMutate: () => queryClient.cancelQueries({ queryKey: applicantsQueryKey }),
     onSuccess: (applicant, variables) => {
       queryClient.setQueryData<Applicant[]>(applicantsQueryKey, (current = []) =>
-        replaceApplicant(current, applicant))
+        replaceApplicant(current, applicant),
+      )
       onSuccess(applicant, variables)
     },
     onError: (_error, variables) => onError(variables),
@@ -46,7 +51,11 @@ export function useSubmitApplicantFeedback({ onError, onSuccess }: {
     },
   })
 
-  function submitFeedback(applicantId: string, evaluationId: string, values: SubmitApplicantFeedbackRequest) {
+  function submitFeedback(
+    applicantId: string,
+    evaluationId: string,
+    values: SubmitApplicantFeedbackRequest,
+  ) {
     if (pendingIdsRef.current.has(applicantId)) return
     pendingIdsRef.current.add(applicantId)
     setPendingIds((current) => new Set(current).add(applicantId))

@@ -6,7 +6,10 @@ export interface ApplicantFilters {
   role: ApplicantRole | 'ALL'
 }
 
-export function filterApplicants(applicants: Applicant[], { nameQuery, role }: ApplicantFilters): Applicant[] {
+export function filterApplicants(
+  applicants: Applicant[],
+  { nameQuery, role }: ApplicantFilters,
+): Applicant[] {
   const normalizedNameQuery = nameQuery.trim().toLowerCase()
 
   return applicants.filter(
@@ -20,7 +23,9 @@ export function getApplicantRoles(applicants: Applicant[]): ApplicantRole[] {
   return [...new Set(applicants.map((applicant) => applicant.role))]
 }
 
-export function groupApplicantsByStage(applicants: Applicant[]): Record<ApplicantStage, Applicant[]> {
+export function groupApplicantsByStage(
+  applicants: Applicant[],
+): Record<ApplicantStage, Applicant[]> {
   const grouped = {} as Record<ApplicantStage, Applicant[]>
   for (const { code } of STAGES) grouped[code] = []
 

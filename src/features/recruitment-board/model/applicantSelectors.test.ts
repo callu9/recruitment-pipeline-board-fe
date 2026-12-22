@@ -47,7 +47,9 @@ test('filters by a trimmed case-insensitive name query without changing the sour
   const source = [...applicants, englishNameApplicant]
   const sourceBeforeFiltering = [...source]
 
-  expect(filterApplicants(source, { nameQuery: '  aLeX  ', role: 'ALL' })).toEqual([englishNameApplicant])
+  expect(filterApplicants(source, { nameQuery: '  aLeX  ', role: 'ALL' })).toEqual([
+    englishNameApplicant,
+  ])
   expect(source).toEqual(sourceBeforeFiltering)
   expect(applicants).toEqual([
     expect.objectContaining({ id: 'applicant-1', name: '김민지' }),
@@ -56,12 +58,23 @@ test('filters by a trimmed case-insensitive name query without changing the sour
 })
 
 test('combines name and role filters and returns each current role once', () => {
-  const alexDesigner: Applicant = { ...applicants[0], id: 'applicant-3', name: 'Alex Kim', role: 'Product Designer' }
+  const alexDesigner: Applicant = {
+    ...applicants[0],
+    id: 'applicant-3',
+    name: 'Alex Kim',
+    role: 'Product Designer',
+  }
   const alexDeveloper: Applicant = { ...applicants[0], id: 'applicant-4', name: 'Alex Lee' }
   const source = [...applicants, alexDesigner, alexDeveloper]
 
-  expect(filterApplicants(source, { nameQuery: 'alex', role: 'Frontend Developer' })).toEqual([alexDeveloper])
-  expect(getApplicantRoles(source)).toEqual(['Frontend Developer', 'Product Manager', 'Product Designer'])
+  expect(filterApplicants(source, { nameQuery: 'alex', role: 'Frontend Developer' })).toEqual([
+    alexDeveloper,
+  ])
+  expect(getApplicantRoles(source)).toEqual([
+    'Frontend Developer',
+    'Product Manager',
+    'Product Designer',
+  ])
 })
 
 test('filters and groups 1,000 applicants without losing or duplicating results', () => {
@@ -73,9 +86,15 @@ test('filters and groups 1,000 applicants without losing or duplicating results'
   const grouped = groupApplicantsByStage(filtered)
 
   expect(filtered.length).toBeGreaterThan(0)
-  expect(filtered.every(({ name, role }) =>
-    name.toLowerCase().includes('alex') && role === 'Backend Developer')).toBe(true)
-  expect(Object.values(grouped).flat().map(({ id }) => id).sort()).toEqual(
-    filtered.map(({ id }) => id).sort(),
-  )
+  expect(
+    filtered.every(
+      ({ name, role }) => name.toLowerCase().includes('alex') && role === 'Backend Developer',
+    ),
+  ).toBe(true)
+  expect(
+    Object.values(grouped)
+      .flat()
+      .map(({ id }) => id)
+      .sort(),
+  ).toEqual(filtered.map(({ id }) => id).sort())
 })

@@ -17,7 +17,9 @@ describe('createSeedApplicants', () => {
     expect(applicants).toHaveLength(30)
     expect(new Set(applicants.map(({ name }) => name)).size).toBe(applicants.length)
     expect(new Set(applicants.map(({ role }) => role))).toEqual(new Set(APPLICANT_ROLES))
-    expect(new Set(applicants.map(({ stage }) => stage))).toEqual(new Set(STAGES.map(({ code }) => code)))
+    expect(new Set(applicants.map(({ stage }) => stage))).toEqual(
+      new Set(STAGES.map(({ code }) => code)),
+    )
     expect(applicants.some(({ schedule }) => schedule?.date === '2026-10-07')).toBe(true)
     expect(applicants.some(({ stage, schedule }) => stage === 'INTERVIEW' && !schedule)).toBe(true)
   })

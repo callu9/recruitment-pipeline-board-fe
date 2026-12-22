@@ -1,6 +1,26 @@
-import { applyApplicantOperation, createApplication, findEmailConflict, validatePosition, type ApplicantOperation } from '../features/recruitment-board/model/operations'
-import { APPLICANT_OWNERS, APPLICANT_ROLES, type Applicant, type ApplicantStage, type ApplicantIntake, type Position, type SubmitApplicantFeedbackRequest } from '../features/recruitment-board/model/applicant.types'
-import { applyStageTransition, getLocalDateString, STAGES, submitApplicantEvaluation, type StageTransitionOptions } from '../features/recruitment-board/model/stages'
+import {
+  applyApplicantOperation,
+  createApplication,
+  findEmailConflict,
+  validatePosition,
+  type ApplicantOperation,
+} from '../features/recruitment-board/model/operations'
+import {
+  APPLICANT_OWNERS,
+  APPLICANT_ROLES,
+  type Applicant,
+  type ApplicantStage,
+  type ApplicantIntake,
+  type Position,
+  type SubmitApplicantFeedbackRequest,
+} from '../features/recruitment-board/model/applicant.types'
+import {
+  applyStageTransition,
+  getLocalDateString,
+  STAGES,
+  submitApplicantEvaluation,
+  type StageTransitionOptions,
+} from '../features/recruitment-board/model/stages'
 import { createSeedApplicants, SEED_POSITIONS } from './seedApplicants'
 import {
   DEFAULT_APPLICANT_SEED_SIZE,
@@ -30,17 +50,20 @@ function isApplicant(value: unknown): value is Applicant {
     typeof applicant.experienceYears === 'number' &&
     Array.isArray(applicant.skills) &&
     applicant.skills.every((skill) => typeof skill === 'string') &&
-    typeof applicant.note === 'string'
-    && (applicant.owner === undefined || APPLICANT_OWNERS.includes(applicant.owner as (typeof APPLICANT_OWNERS)[number]))
-    && (applicant.positionId === undefined || typeof applicant.positionId === 'string')
-    && (applicant.nextAction === undefined || typeof applicant.nextAction === 'string')
-    && (applicant.dueDate === undefined || typeof applicant.dueDate === 'string')
-    && (applicant.schedule === undefined || applicant.schedule === null || typeof applicant.schedule === 'object')
-    && (applicant.evaluations === undefined || Array.isArray(applicant.evaluations))
-    && (applicant.notes === undefined || Array.isArray(applicant.notes))
-    && (applicant.timeline === undefined || Array.isArray(applicant.timeline))
-    && (applicant.rejectionReason === undefined || typeof applicant.rejectionReason === 'string')
-    && (applicant.rejectionMemo === undefined || typeof applicant.rejectionMemo === 'string')
+    typeof applicant.note === 'string' &&
+    (applicant.owner === undefined ||
+      APPLICANT_OWNERS.includes(applicant.owner as (typeof APPLICANT_OWNERS)[number])) &&
+    (applicant.positionId === undefined || typeof applicant.positionId === 'string') &&
+    (applicant.nextAction === undefined || typeof applicant.nextAction === 'string') &&
+    (applicant.dueDate === undefined || typeof applicant.dueDate === 'string') &&
+    (applicant.schedule === undefined ||
+      applicant.schedule === null ||
+      typeof applicant.schedule === 'object') &&
+    (applicant.evaluations === undefined || Array.isArray(applicant.evaluations)) &&
+    (applicant.notes === undefined || Array.isArray(applicant.notes)) &&
+    (applicant.timeline === undefined || Array.isArray(applicant.timeline)) &&
+    (applicant.rejectionReason === undefined || typeof applicant.rejectionReason === 'string') &&
+    (applicant.rejectionMemo === undefined || typeof applicant.rejectionMemo === 'string')
   )
 }
 
@@ -61,18 +84,21 @@ export function saveApplicants(applicants: Applicant[]) {
 }
 
 function hasMissingWorkspaceFields(applicant: Applicant) {
-  return applicant.owner === undefined
-    || applicant.positionId === undefined
-    || applicant.schedule === undefined
-    || applicant.evaluations === undefined
-    || applicant.notes === undefined
-    || applicant.timeline === undefined
+  return (
+    applicant.owner === undefined ||
+    applicant.positionId === undefined ||
+    applicant.schedule === undefined ||
+    applicant.evaluations === undefined ||
+    applicant.notes === undefined ||
+    applicant.timeline === undefined
+  )
 }
 
 function migrateWorkspaceFields(applicants: Applicant[]) {
   const templates = createSeedApplicants(Math.max(applicants.length, getApplicantSeedSize()))
   return applicants.map((applicant, index) => {
-    const template = templates.find(({ id }) => id === applicant.id) ?? templates[index % templates.length]
+    const template =
+      templates.find(({ id }) => id === applicant.id) ?? templates[index % templates.length]
     return {
       ...applicant,
       owner: applicant.owner === undefined ? template.owner : applicant.owner,
@@ -80,7 +106,8 @@ function migrateWorkspaceFields(applicants: Applicant[]) {
       nextAction: applicant.nextAction === undefined ? template.nextAction : applicant.nextAction,
       dueDate: applicant.dueDate === undefined ? template.dueDate : applicant.dueDate,
       schedule: applicant.schedule === undefined ? template.schedule : applicant.schedule,
-      evaluations: applicant.evaluations === undefined ? template.evaluations : applicant.evaluations,
+      evaluations:
+        applicant.evaluations === undefined ? template.evaluations : applicant.evaluations,
       notes: applicant.notes === undefined ? template.notes : applicant.notes,
       timeline: applicant.timeline === undefined ? template.timeline : applicant.timeline,
     }
@@ -107,16 +134,25 @@ export function resetApplicants(size = getApplicantSeedSize()) {
   return applicants
 }
 
-export function updateApplicantStage(applicantId: string, stage: ApplicantStage, transitionAt = getLocalDateString(), options?: StageTransitionOptions): Applicant {
+export function updateApplicantStage(
+  applicantId: string,
+  stage: ApplicantStage,
+  transitionAt = getLocalDateString(),
+  options?: StageTransitionOptions,
+): Applicant {
   const storedApplicants = readStoredApplicants()
   const applicants = storedApplicants
-    ? (storedApplicants.some(hasMissingWorkspaceFields) ? migrateWorkspaceFields(storedApplicants) : storedApplicants)
+    ? storedApplicants.some(hasMissingWorkspaceFields)
+      ? migrateWorkspaceFields(storedApplicants)
+      : storedApplicants
     : createSeedApplicants(getApplicantSeedSize())
   const applicant = applicants.find(({ id }) => id === applicantId)
   if (!applicant) throw new Error(`Applicant not found: ${applicantId}`)
 
   const updatedApplicant = applyStageTransition(applicant, stage, transitionAt, options)
-  saveApplicants(applicants.map((current) => (current.id === applicantId ? updatedApplicant : current)))
+  saveApplicants(
+    applicants.map((current) => (current.id === applicantId ? updatedApplicant : current)),
+  )
   return updatedApplicant
 }
 
@@ -131,7 +167,9 @@ export function updateApplicantEvaluation(
   if (!applicant) throw new Error(`Applicant not found: ${applicantId}`)
 
   const updatedApplicant = submitApplicantEvaluation(applicant, evaluationId, values, submittedAt)
-  saveApplicants(applicants.map((current) => current.id === applicantId ? updatedApplicant : current))
+  saveApplicants(
+    applicants.map((current) => (current.id === applicantId ? updatedApplicant : current)),
+  )
   return updatedApplicant
 }
 
@@ -142,13 +180,15 @@ export function getApplicantSnapshot() {
 function isPosition(value: unknown): value is Position {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false
   const position = value as Record<string, unknown>
-  return typeof position.id === 'string'
-    && typeof position.title === 'string'
-    && APPLICANT_ROLES.includes(position.role as Position['role'])
-    && typeof position.department === 'string'
-    && typeof position.requiredCount === 'number'
-    && typeof position.deadline === 'string'
-    && ['OPEN', 'PAUSED', 'CLOSED'].includes(position.status as string)
+  return (
+    typeof position.id === 'string' &&
+    typeof position.title === 'string' &&
+    APPLICANT_ROLES.includes(position.role as Position['role']) &&
+    typeof position.department === 'string' &&
+    typeof position.requiredCount === 'number' &&
+    typeof position.deadline === 'string' &&
+    ['OPEN', 'PAUSED', 'CLOSED'].includes(position.status as string)
+  )
 }
 
 export function loadPositions(): Position[] {
@@ -165,25 +205,54 @@ export function loadPositions(): Position[] {
   return SEED_POSITIONS
 }
 
-export function updateApplicantOperation(id: string, operation: ApplicantOperation, actor: Applicant['owner'] & string) {
+export function updateApplicantOperation(
+  id: string,
+  operation: ApplicantOperation,
+  actor: Applicant['owner'] & string,
+) {
   const applicants = loadApplicants()
   const applicant = applicants.find((item) => item.id === id)
   if (!applicant) throw new Error('지원자를 찾을 수 없습니다.')
-  const conflict = operation?.kind === 'profile' && typeof operation.email === 'string' ? findEmailConflict(applicant, operation.email, applicants) : undefined
-  if (conflict) throw new Error(`동일 이메일 지원 건 ${conflict.id}가 있습니다. 동일인이면 지원 접수에서 연결해 주세요.`)
-  const updated = applyApplicantOperation(applicant, operation, actor, new Date().toISOString(), loadPositions())
-  saveApplicants(updated.deletedAt ? applicants.filter((item) => item.id !== id) : applicants.map((item) => item.id === id ? updated : item))
+  const conflict =
+    operation?.kind === 'profile' && typeof operation.email === 'string'
+      ? findEmailConflict(applicant, operation.email, applicants)
+      : undefined
+  if (conflict)
+    throw new Error(
+      `동일 이메일 지원 건 ${conflict.id}가 있습니다. 동일인이면 지원 접수에서 연결해 주세요.`,
+    )
+  const updated = applyApplicantOperation(
+    applicant,
+    operation,
+    actor,
+    new Date().toISOString(),
+    loadPositions(),
+  )
+  saveApplicants(
+    updated.deletedAt
+      ? applicants.filter((item) => item.id !== id)
+      : applicants.map((item) => (item.id === id ? updated : item)),
+  )
   return updated
 }
 
 export function createApplicants(inputs: ApplicantIntake[], actor: Applicant['owner'] & string) {
-  if (!Array.isArray(inputs) || inputs.length < 1 || inputs.length > 500) throw new Error('1–500건을 입력해 주세요.')
+  if (!Array.isArray(inputs) || inputs.length < 1 || inputs.length > 500)
+    throw new Error('1–500건을 입력해 주세요.')
   const existing = loadApplicants()
   const all = [...existing]
   const created: Applicant[] = []
   for (const input of inputs) {
-    const applicant = createApplication(input, all, loadPositions(), actor, crypto.randomUUID(), new Date().toISOString())
-    all.push(applicant); created.push(applicant)
+    const applicant = createApplication(
+      input,
+      all,
+      loadPositions(),
+      actor,
+      crypto.randomUUID(),
+      new Date().toISOString(),
+    )
+    all.push(applicant)
+    created.push(applicant)
   }
   saveApplicants(all)
   return created
@@ -193,6 +262,13 @@ export function savePosition(input: Position) {
   if (!APPLICANT_ROLES.includes(input.role)) throw new Error('직무를 확인해 주세요.')
   const positions = loadPositions()
   const position = { ...input, id: input.id || crypto.randomUUID() }
-  localStorage.setItem(POSITIONS_STORAGE_KEY, JSON.stringify(positions.some(({ id }) => id === position.id) ? positions.map((item) => item.id === position.id ? position : item) : [...positions, position]))
+  localStorage.setItem(
+    POSITIONS_STORAGE_KEY,
+    JSON.stringify(
+      positions.some(({ id }) => id === position.id)
+        ? positions.map((item) => (item.id === position.id ? position : item))
+        : [...positions, position],
+    ),
+  )
   return position
 }

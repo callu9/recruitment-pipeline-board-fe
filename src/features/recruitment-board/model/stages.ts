@@ -35,7 +35,8 @@ export function isTerminalStage(stage: ApplicantStage) {
   return TERMINAL_STAGES.includes(stage)
 }
 
-const stageLabel = (stage: ApplicantStage) => STAGES.find(({ code }) => code === stage)?.label ?? stage
+const stageLabel = (stage: ApplicantStage) =>
+  STAGES.find(({ code }) => code === stage)?.label ?? stage
 
 export function getLocalDateString(date: Date | string = new Date()) {
   if (typeof date === 'string') {
@@ -46,17 +47,28 @@ export function getLocalDateString(date: Date | string = new Date()) {
 }
 
 export function hasActiveOffer(applicant: Applicant) {
-  return !applicant.archivedAt && (!applicant.lifecycle || applicant.lifecycle === 'ACTIVE') && ['OFFER', 'HIRED'].includes(applicant.stage) && applicant.offer?.active !== false
+  return (
+    !applicant.archivedAt &&
+    (!applicant.lifecycle || applicant.lifecycle === 'ACTIVE') &&
+    ['OFFER', 'HIRED'].includes(applicant.stage) &&
+    applicant.offer?.active !== false
+  )
 }
 
 export function canRecordEmployment(applicant: Applicant) {
-  return hasActiveOffer(applicant) && applicant.stage === 'HIRED' && applicant.offer?.status === 'ACCEPTED'
+  return (
+    hasActiveOffer(applicant) &&
+    applicant.stage === 'HIRED' &&
+    applicant.offer?.status === 'ACCEPTED'
+  )
 }
 
 export function getStageTransitionBlockers(applicant: Applicant, target: ApplicantStage) {
   const blockers: string[] = []
-  if (applicant.archivedAt || (applicant.lifecycle && applicant.lifecycle !== 'ACTIVE')) blockers.push('보관·보류·종료한 지원 건은 복원 또는 재개 후 진행하세요.')
-  if (applicant.employment?.actualStartDate && target !== applicant.stage) blockers.push('실제 입사 후에는 전형 단계를 변경할 수 없습니다.')
+  if (applicant.archivedAt || (applicant.lifecycle && applicant.lifecycle !== 'ACTIVE'))
+    blockers.push('보관·보류·종료한 지원 건은 복원 또는 재개 후 진행하세요.')
+  if (applicant.employment?.actualStartDate && target !== applicant.stage)
+    blockers.push('실제 입사 후에는 전형 단계를 변경할 수 없습니다.')
   return blockers
 }
 
@@ -64,25 +76,57 @@ export function getStageTransitionBlockers(applicant: Applicant, target: Applica
 export function isClosedInterviewRound(applicant: Applicant, evaluation: ApplicantEvaluation) {
   if (evaluation.type !== 'INTERVIEW' || !applicant.schedule) return false
   const round = evaluation.round ?? 1
-  const latest = (applicant.schedule.round ?? 1) === round ? applicant.schedule : applicant.schedule.history?.findLast((item) => (item.round ?? 1) === round)
+  const latest =
+    (applicant.schedule.round ?? 1) === round
+      ? applicant.schedule
+      : applicant.schedule.history?.findLast((item) => (item.round ?? 1) === round)
   return ['CANCELLED', 'POSTPONED', 'NO_SHOW'].includes(latest?.status ?? '')
 }
 
 export function retireRecruitmentWork(applicant: Applicant, at: string, notify = true): Applicant {
-  if (applicant.employment?.actualStartDate) throw new Error('실제 입사 후에는 철회·거절로 종료할 수 없습니다.')
+  if (applicant.employment?.actualStartDate)
+    throw new Error('실제 입사 후에는 철회·거절로 종료할 수 없습니다.')
   let offer = applicant.offer
   if (offer && applicant.lifecycle === 'OFFER_DECLINED' && offer.status !== 'DECLINED') {
     const { history, ...previous } = offer
-    offer = { ...offer, status: 'DECLINED', reason: applicant.lifecycleReason ?? '', history: [...(history ?? []), previous] }
+    offer = {
+      ...offer,
+      status: 'DECLINED',
+      reason: applicant.lifecycleReason ?? '',
+      history: [...(history ?? []), previous],
+    }
   }
   return {
-    ...applicant, dueDate: undefined,
+    ...applicant,
+    dueDate: undefined,
     schedule: applicant.schedule ? { ...applicant.schedule, active: false } : applicant.schedule,
-    evaluations: applicant.evaluations?.map((evaluation) => ({ ...evaluation, resumeOnReactivation: evaluation.active !== false || evaluation.resumeOnReactivation === true, active: false })),
+    evaluations: applicant.evaluations?.map((evaluation) => ({
+      ...evaluation,
+      resumeOnReactivation: evaluation.active !== false || evaluation.resumeOnReactivation === true,
+      active: false,
+    })),
     offer: offer ? { ...offer, active: false } : offer,
-    employment: applicant.employment ? { ...applicant.employment, active: false } : applicant.employment,
-    followUps: [...(applicant.followUps ?? []).map((task) => /^(result-|handoff-|lifecycle-result-)/.test(task.id) || (task.id.startsWith('assignment-') && !task.done) ? { ...task, active: false } : task),
-      ...(notify ? [{ id: `lifecycle-result-${applicant.id}-${(applicant.timeline ?? []).length + 1}`, label: '종료 확인 통보', dueDate: getLocalDateString(at), done: false }] : [])],
+    employment: applicant.employment
+      ? { ...applicant.employment, active: false }
+      : applicant.employment,
+    followUps: [
+      ...(applicant.followUps ?? []).map((task) =>
+        /^(result-|handoff-|lifecycle-result-)/.test(task.id) ||
+        (task.id.startsWith('assignment-') && !task.done)
+          ? { ...task, active: false }
+          : task,
+      ),
+      ...(notify
+        ? [
+            {
+              id: `lifecycle-result-${applicant.id}-${(applicant.timeline ?? []).length + 1}`,
+              label: '종료 확인 통보',
+              dueDate: getLocalDateString(at),
+              done: false,
+            },
+          ]
+        : []),
+    ],
   }
 }
 
@@ -96,7 +140,11 @@ export function getForwardActionLabel(currentStage: ApplicantStage) {
 
 export function getCurrentStageEvaluation(applicant: Applicant) {
   const type = STAGE_EVALUATION_TYPES[applicant.stage]
-  return type ? applicant.evaluations?.findLast((evaluation) => evaluation.type === type && evaluation.active !== false) : undefined
+  return type
+    ? applicant.evaluations?.findLast(
+        (evaluation) => evaluation.type === type && evaluation.active !== false,
+      )
+    : undefined
 }
 
 export function submitApplicantEvaluation(
@@ -109,31 +157,52 @@ export function submitApplicantEvaluation(
 
   return {
     ...applicant,
-    evaluations: applicant.evaluations.map((evaluation) => evaluation.id === evaluationId
-      ? {
-          ...evaluation,
-          revisions: evaluation.status === 'SUBMITTED' ? [...(evaluation.revisions ?? []), { reviewer: evaluation.reviewer, score: evaluation.score, comment: evaluation.comment, submittedAt: evaluation.submittedAt, reason: values.correctionReason, criteriaScores: evaluation.criteriaScores }] : evaluation.revisions,
-          status: 'SUBMITTED',
-          reviewer: values.reviewer,
-          score: values.score,
-          comment: values.comment.trim(),
-          criteriaScores: values.criteriaScores?.map(({ criterion, score }) => ({ criterion, score })),
-          submittedAt,
-        }
-      : evaluation),
+    evaluations: applicant.evaluations.map((evaluation) =>
+      evaluation.id === evaluationId
+        ? {
+            ...evaluation,
+            revisions:
+              evaluation.status === 'SUBMITTED'
+                ? [
+                    ...(evaluation.revisions ?? []),
+                    {
+                      reviewer: evaluation.reviewer,
+                      score: evaluation.score,
+                      comment: evaluation.comment,
+                      submittedAt: evaluation.submittedAt,
+                      reason: values.correctionReason,
+                      criteriaScores: evaluation.criteriaScores,
+                    },
+                  ]
+                : evaluation.revisions,
+            status: 'SUBMITTED',
+            reviewer: values.reviewer,
+            score: values.score,
+            comment: values.comment.trim(),
+            criteriaScores: values.criteriaScores?.map(({ criterion, score }) => ({
+              criterion,
+              score,
+            })),
+            submittedAt,
+          }
+        : evaluation,
+    ),
     timeline: [
       ...(applicant.timeline ?? []),
       {
         id: `timeline-${applicant.id}-${(applicant.timeline ?? []).length + 1}`,
         at: submittedAt,
         label: `${evaluationLabel(applicant.evaluations.find(({ id }) => id === evaluationId)!.type)} 피드백 ${applicant.evaluations.find(({ id }) => id === evaluationId)?.status === 'SUBMITTED' ? '정정' : '작성'}`,
-        actor: values.actor ?? values.reviewer, reason: values.correctionReason,
+        actor: values.actor ?? values.reviewer,
+        reason: values.correctionReason,
       },
     ],
   }
 }
 
-function evaluationLabel(type: EvaluationType) { return { SCREEN: '서류검토', INTERVIEW: '면접', FINAL: '처우협의' }[type] }
+function evaluationLabel(type: EvaluationType) {
+  return { SCREEN: '서류검토', INTERVIEW: '면접', FINAL: '처우협의' }[type]
+}
 
 export interface StageTransitionOptions {
   actor?: Applicant['owner']
@@ -157,51 +226,102 @@ export function applyStageTransition(
     {
       id: `timeline-${applicant.id}-${(applicant.timeline ?? []).length + 1}`,
       at: transitionAt,
-      fromStage: applicant.stage, toStage: targetStage, correction: options.correction,
-      actor: options.actor, reason: options.overrideReason,
-      rejectionReason: targetStage === 'REJECTED' ? options.rejectionReason : applicant.rejectionReason,
+      fromStage: applicant.stage,
+      toStage: targetStage,
+      correction: options.correction,
+      actor: options.actor,
+      reason: options.overrideReason,
+      rejectionReason:
+        targetStage === 'REJECTED' ? options.rejectionReason : applicant.rejectionReason,
       rejectionMemo: targetStage === 'REJECTED' ? options.rejectionMemo : applicant.rejectionMemo,
       label: `${stageLabel(applicant.stage)} → ${stageLabel(targetStage)}${options.correction ? ' (단계 정정)' : ''}`,
     },
   ]
-  const nextAction = targetStage === 'INTERVIEW'
-    ? (applicant.schedule ? '인터뷰 준비' : '인터뷰 일정 등록')
-    : targetStage === 'OFFER'
-      ? '처우안 발송'
-      : targetStage === 'DOCUMENT_REVIEW'
-        ? '서류 검토'
-        : undefined
+  const nextAction =
+    targetStage === 'INTERVIEW'
+      ? applicant.schedule
+        ? '인터뷰 준비'
+        : '인터뷰 일정 등록'
+      : targetStage === 'OFFER'
+        ? '처우안 발송'
+        : targetStage === 'DOCUMENT_REVIEW'
+          ? '서류 검토'
+          : undefined
   const targetEvaluationType = STAGE_EVALUATION_TYPES[targetStage]
   const targetSchedule = targetStage === 'INTERVIEW' ? applicant.schedule : null
   const scheduleReviewer = APPLICANT_OWNERS.find((owner) => owner === targetSchedule?.interviewer)
-  const evaluations = targetEvaluationType
-    && !(applicant.evaluations ?? []).some(({ type }) => type === targetEvaluationType)
-    ? [
-        ...(applicant.evaluations ?? []),
-        {
-          id: `evaluation-${applicant.id}-${targetEvaluationType.toLowerCase()}`,
-          type: targetEvaluationType,
-          status: 'PENDING' as const,
-          dueDate: targetSchedule?.date ?? transitionDate,
-          reviewer: scheduleReviewer ?? applicant.owner ?? APPLICANT_OWNERS[0],
-        },
-      ]
-    : applicant.evaluations
+  const evaluations =
+    targetEvaluationType &&
+    !(applicant.evaluations ?? []).some(({ type }) => type === targetEvaluationType)
+      ? [
+          ...(applicant.evaluations ?? []),
+          {
+            id: `evaluation-${applicant.id}-${targetEvaluationType.toLowerCase()}`,
+            type: targetEvaluationType,
+            status: 'PENDING' as const,
+            dueDate: targetSchedule?.date ?? transitionDate,
+            reviewer: scheduleReviewer ?? applicant.owner ?? APPLICANT_OWNERS[0],
+          },
+        ]
+      : applicant.evaluations
   const updated: Applicant = {
     ...applicant,
     stage: targetStage,
     nextAction,
     rejectionReason: targetStage === 'REJECTED' ? options.rejectionReason?.trim() : undefined,
-    rejectionMemo: targetStage === 'REJECTED' ? options.rejectionMemo?.trim() || undefined : undefined,
-    evaluations: evaluations?.map((evaluation) => ({ ...evaluation, active: evaluation.type === targetEvaluationType && !isClosedInterviewRound(applicant, evaluation) })),
+    rejectionMemo:
+      targetStage === 'REJECTED' ? options.rejectionMemo?.trim() || undefined : undefined,
+    evaluations: evaluations?.map((evaluation) => ({
+      ...evaluation,
+      active:
+        evaluation.type === targetEvaluationType && !isClosedInterviewRound(applicant, evaluation),
+    })),
     // Returning to INTERVIEW reopens only a still-planned schedule; completed, cancelled, postponed or no-show ones need a new registration.
-    schedule: applicant.schedule ? { ...applicant.schedule, active: targetStage === 'INTERVIEW' && ['PLANNED', 'CONFIRMED'].includes(applicant.schedule.status ?? 'PLANNED') } : applicant.schedule,
+    schedule: applicant.schedule
+      ? {
+          ...applicant.schedule,
+          active:
+            targetStage === 'INTERVIEW' &&
+            ['PLANNED', 'CONFIRMED'].includes(applicant.schedule.status ?? 'PLANNED'),
+        }
+      : applicant.schedule,
     dueDate: undefined,
-    offer: applicant.offer && (applicant.stage === 'REJECTED' || !['OFFER', 'HIRED'].includes(targetStage)) ? { ...applicant.offer, active: false } : applicant.offer,
-    employment: applicant.employment && targetStage !== 'HIRED' ? { ...applicant.employment, active: false } : applicant.employment,
-    followUps: [...(applicant.followUps ?? []).map((task) => /^(result-|handoff-|lifecycle-result-)/.test(task.id) || (targetStage === 'HIRED' && task.id.startsWith('assignment-') && !task.done) ? { ...task, active: false } : task),
-      ...(targetStage === 'HIRED' ? [{ id: `result-${applicant.id}-${timeline.length}`, label: '결과 통보', dueDate: transitionDate, done: false }] : []),
-      ...(targetStage === 'HIRED' ? [{ id: `handoff-${applicant.id}-${timeline.length}`, label: '입사 인계', dueDate: transitionDate, done: false }] : []),
+    offer:
+      applicant.offer &&
+      (applicant.stage === 'REJECTED' || !['OFFER', 'HIRED'].includes(targetStage))
+        ? { ...applicant.offer, active: false }
+        : applicant.offer,
+    employment:
+      applicant.employment && targetStage !== 'HIRED'
+        ? { ...applicant.employment, active: false }
+        : applicant.employment,
+    followUps: [
+      ...(applicant.followUps ?? []).map((task) =>
+        /^(result-|handoff-|lifecycle-result-)/.test(task.id) ||
+        (targetStage === 'HIRED' && task.id.startsWith('assignment-') && !task.done)
+          ? { ...task, active: false }
+          : task,
+      ),
+      ...(targetStage === 'HIRED'
+        ? [
+            {
+              id: `result-${applicant.id}-${timeline.length}`,
+              label: '결과 통보',
+              dueDate: transitionDate,
+              done: false,
+            },
+          ]
+        : []),
+      ...(targetStage === 'HIRED'
+        ? [
+            {
+              id: `handoff-${applicant.id}-${timeline.length}`,
+              label: '입사 인계',
+              dueDate: transitionDate,
+              done: false,
+            },
+          ]
+        : []),
     ],
     timeline,
   }
@@ -216,5 +336,9 @@ export function canTransitionTo(currentStage: ApplicantStage, targetStage: Appli
   return getAllowedNextStages(currentStage).includes(targetStage)
 }
 
-export const EVALUATION_TYPE_LABELS = { SCREEN: '서류검토', INTERVIEW: '면접', FINAL: '처우협의' } as const
+export const EVALUATION_TYPE_LABELS = {
+  SCREEN: '서류검토',
+  INTERVIEW: '면접',
+  FINAL: '처우협의',
+} as const
 export const EVALUATION_STATUS_LABELS = { PENDING: '작성 필요', SUBMITTED: '작성 완료' } as const
