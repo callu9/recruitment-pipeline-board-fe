@@ -1,7 +1,7 @@
-import type { Applicant } from './features/recruitment-board/model/applicant.types'
-import { getRecruitmentInsights } from './features/recruitment-board/model/recruitmentInsights'
-import { STAGES } from './features/recruitment-board/model/stages'
-import styles from './App.module.css'
+import type { Applicant } from '../model/applicant.types'
+import { getRecruitmentInsights } from '../model/recruitmentInsights'
+import { STAGES } from '../model/stages'
+import styles from '../../../App.module.css'
 const label = (code: string) => STAGES.find((stage) => stage.code === code)?.label ?? code
 const average = (values: number[]) =>
   values.length

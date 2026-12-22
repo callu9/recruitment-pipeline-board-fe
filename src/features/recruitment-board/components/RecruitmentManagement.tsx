@@ -8,13 +8,13 @@ import {
   type ApplicantIntake,
   type ApplicantOwner,
   type Position,
-} from './features/recruitment-board/model/applicant.types'
-import { applicantsQueryKey } from './features/recruitment-board/api/useApplicantsQuery'
-import { positionsQueryKey } from './features/recruitment-board/api/usePositionsQuery'
+} from '../model/applicant.types'
+import { applicantsQueryKey } from '../api/useApplicantsQuery'
+import { positionsQueryKey } from '../api/usePositionsQuery'
 import { OperationForm, type RecordSelection } from './ApplicantOperations'
-import { getLocalDateString } from './features/recruitment-board/model/stages'
-import { personKey } from './features/recruitment-board/model/operations'
-import styles from './App.module.css'
+import { getLocalDateString } from '../model/stages'
+import { personKey } from '../model/operations'
+import styles from '../../../App.module.css'
 
 const text = (data: FormData, key: string) => String(data.get(key) ?? '')
 // Saves outlive this component: leaving the positions tab unmounts the form while its request is still in flight.

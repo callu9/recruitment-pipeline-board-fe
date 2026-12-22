@@ -2,9 +2,9 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, expect, test } from 'vitest'
 import { RecruitmentManagement } from './RecruitmentManagement'
-import { positionsQueryKey } from './features/recruitment-board/api/usePositionsQuery'
-import { resetMockApiTestConfig, setMockApiTestConfig } from './mocks/mockConfig'
-import { SEED_POSITIONS } from './mocks/seedApplicants'
+import { positionsQueryKey } from '../api/usePositionsQuery'
+import { resetMockApiTestConfig, setMockApiTestConfig } from '../../../mocks/mockConfig'
+import { SEED_POSITIONS } from '../../../mocks/seedApplicants'
 
 afterEach(() => {
   resetMockApiTestConfig()

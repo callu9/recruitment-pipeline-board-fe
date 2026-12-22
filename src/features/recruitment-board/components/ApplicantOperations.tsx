@@ -1,14 +1,11 @@
-import { formatWorkspaceDate } from './features/recruitment-board/model/workspaceSelectors'
+import { formatWorkspaceDate } from '../model/workspaceSelectors'
 import { Input } from '@/components/ui/input'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
-import {
-  EVALUATION_TYPE_LABELS,
-  EVALUATION_STATUS_LABELS,
-} from './features/recruitment-board/model/stages'
+import { EVALUATION_TYPE_LABELS, EVALUATION_STATUS_LABELS } from '../model/stages'
 import { Button } from '@/components/ui/button'
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { applicantsQueryKey } from './features/recruitment-board/api/useApplicantsQuery'
+import { applicantsQueryKey } from '../api/useApplicantsQuery'
 import {
   APPLICANT_OWNERS,
   SCHEDULE_STATUS_LABELS,
@@ -17,13 +14,9 @@ import {
   type Applicant,
   type ApplicantOwner,
   type Position,
-} from './features/recruitment-board/model/applicant.types'
-import {
-  contactVersion,
-  getAssignmentStatus,
-  type ApplicantOperation,
-} from './features/recruitment-board/model/operations'
-import styles from './App.module.css'
+} from '../model/applicant.types'
+import { contactVersion, getAssignmentStatus, type ApplicantOperation } from '../model/operations'
+import styles from '../../../App.module.css'
 
 /** A form that edits one stored record chosen in a select; '' in that select means a new record. */
 export interface RecordSelection<T> {

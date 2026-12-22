@@ -4784,3 +4784,66 @@ UIXU, 실험 설명, 억지 한글화나 slop이 많은 문장들 등 개선점�
   ```
 
 - 해시: 최종 동기화 대기
+
+## [view-split] App.tsx 화면별 파일 분리와 최상위 컴포넌트 이동
+
+### 기록 출처
+
+- hook 생성 기록이 아니다. 이 세션에는 `PROMPT_LOG_SESSION_ID` hook이 없어 수동으로 기록한다. 가짜 ID나 다른 세션 로그를 쓰지 않고, 사용자가 실제로 보낸 원문만 그대로 옮긴다.
+- 사용자가 완료까지 진행하라고 지시해 AGENTS.md의 사용자 검증 대기·커밋 요청 대기 게이트는 이번 에픽에서 건너뛴다.
+
+### 프롬프트 1 — 최초 요청
+
+```text
+UIXU, 실험 설명, 억지 한글화나 slop이 많은 문장들 등 개선점이 많아 보인다.
+머지되지 않은 PR들도 다 머지해서 정리하고, 주니어 프론트엔드 엔지니어의 채용 ATS 내부 서비스 구현 실험을 목표로 프로젝트의 전반적인 개선이 필요해 보임. md 파일들 뒤져서 과제 목표 한번 더 확인하고.
+꼼꼼히 분석해서 개선점 제안 먼저.
+```
+
+### 프롬프트 2 — 진행 지시
+
+```text
+응 쭉쭉 진행해. 완료까지.
+```
+
+### 작업 지시
+
+- https://github.com/callu9/recruitment-pipeline-board-fe/issues/17 (에픽 #15)
+- 포맷 적용 뒤에도 `src/App.tsx`가 1,900줄에 컴포넌트 11개가 들어 있고, 일부 컴포넌트 파일이 `src/` 최상위에 있어 `features/recruitment-board/` 구조와 어긋난다.
+- `App.tsx`의 컴포넌트 10개를 `features/recruitment-board/components/` 파일로 옮기고 `App.tsx`에는 `App` 셸만 남긴다. 공용 라벨 헬퍼는 작은 파일 하나로 옮긴다.
+- `ApplicantOperations`·`RecruitmentManagement`·`RecruitmentInsights`와 그 테스트를 `git mv`로 같은 폴더로 옮긴다.
+- 순수 이동이다. 로직, JSX, 문구, `className`, 접근성 속성, 컴포넌트 이름과 props를 바꾸지 않고 테스트는 import 경로만 고친다.
+
+### AI 출력 요지
+
+- `StatusPill`, `StageConfirmationDialog`, `FeedbackForm`, `ApplicantDetail`, `TodayView`, `CalendarView`, `PositionsView`, `IntakeDialog`, `MutationToaster`, `Metric`을 `features/recruitment-board/components/<이름>.tsx`로 옮기고 `export`만 붙였다.
+- 여러 컴포넌트가 함께 쓰는 `dateLabel`·`fullDateLabel`·`stageLabel`·`stageLabelForEvaluation`·`typeLabel`·`accessibleApplicantName`과 `MoveDetails`·`PendingConfirmation` 타입을 새 파일 `model/viewLabels.ts`로 옮겼다. `canLeaveWorkspaceDraft`는 `App`만 써서 `App.tsx`에 남겼다.
+- `ApplicantOperations`, `RecruitmentManagement`, `RecruitmentInsights`와 테스트 2개를 `git mv`로 `components/`에 옮기고 상대 import 경로만 고쳤다.
+- 이동은 줄 범위를 잘라 붙이는 스크립트로 했고(스크립트는 저장소에 넣지 않았다), 사용하는 import만 남긴 뒤 `prettier`로 정리했다. `App.tsx`는 556줄이다.
+
+### 리뷰 / 검증
+
+- `npx tsc -b`: 오류 없음. 스크립트 첫 결과에서 나온 import 경로 오류, `...EMPTY_FILTERS` 사용 누락, 헬퍼 파일의 자기 참조 import는 스크립트를 고쳐 다시 생성했다.
+- `npm run lint`: 통과(출력 없음).
+- `npm run build`: 통과, JS 934.21kB(base `origin/dev` 934.05kB, +0.02%).
+- `npx prettier@3 --check "src/**/*.{ts,tsx,css}"`: `All matched files use Prettier code style!`.
+- 본문 보존 확인: 원래 `App.tsx`와 새 파일들의 코드를 import·`export` 키워드·빈 줄을 빼고 줄 단위로 정렬해 `diff`했다. 차이는 `APPLICANT_OWNERS,` import 지정자 줄 2개뿐이다(필터에서 제외하지 못한 import 줄).
+- 한글 문구 비교: 테스트를 뺀 `src`의 한글 단어(`[가-힣]+`)를 개수와 함께 base(`git archive origin/dev`)와 head에서 `grep -rhoE '[가-힣]+' ... | sort | uniq -c`로 뽑아 `diff`했다. 차이 없음.
+- `src/` 최상위는 `App.module.css`, `App.test.tsx`, `App.tsx`, `App.workflow.test.tsx`, `index.css`, `main.tsx`와 기존 폴더(`components`, `features`, `mocks`, `test`)뿐이다(`ls src`). `App.tsx`의 `function`은 `canLeaveWorkspaceDraft`와 `App`이다(`grep -n "^function" src/App.tsx`).
+- `npm run test`: 이 머신 부하(load average 70–230)에서 기본 5초 timeout으로 일부 테스트가 실패해(모두 `Test timed out`, assertion 실패 없음) 설정은 바꾸지 않고 `npx vitest run --maxWorkers=1`로 다시 실행해 17파일 341개 통과했다. 기본 설정의 `npm run test` 통과는 이 환경에서 확인하지 못했다(미검증).
+- 브라우저에서 화면을 직접 열어 보지 않았다(미검증). 화면 동작은 기존 테스트 341개에 의존한다.
+- 사용자 수동 검증: 미검증 (사용자가 완료까지 진행을 지시)
+
+### 연결 커밋
+
+- 예정 메시지:
+
+  ```text
+  refactor(view-split): App.tsx 컴포넌트를 화면별 파일로 분리
+
+  - StatusPill 등 컴포넌트 10개를 features/recruitment-board/components로 이동
+  - 공용 라벨 헬퍼와 타입을 model/viewLabels.ts로 이동, App.tsx에는 App 셸만 유지
+  - ApplicantOperations·RecruitmentManagement·RecruitmentInsights와 테스트를 git mv로 이동
+  ```
+
+- 해시: 최종 동기화 대기

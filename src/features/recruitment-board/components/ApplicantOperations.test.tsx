@@ -3,8 +3,8 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { expect, test } from 'vitest'
 import { ApplicantOperations } from './ApplicantOperations'
-import { createSeedApplicants, SEED_POSITIONS } from './mocks/seedApplicants'
-import { contactVersion } from './features/recruitment-board/model/operations'
+import { createSeedApplicants, SEED_POSITIONS } from '../../../mocks/seedApplicants'
+import { contactVersion } from '../model/operations'
 
 test('G17 R2: assignment form does not carry a completed answer to another position', () => {
   const applicant = {
