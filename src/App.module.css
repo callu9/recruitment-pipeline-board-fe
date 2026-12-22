@@ -40,9 +40,12 @@
 .mainTabs {
   display: flex;
   gap: 4px;
+  overflow-x: auto;
   border-bottom: 1px solid #d9e0e8;
 }
 .mainTabs button {
+  flex: none;
+  white-space: nowrap;
   min-height: 46px;
   padding: 0 17px;
   border: 0;
@@ -493,7 +496,15 @@
 .calendarFilters {
   display: flex;
   flex-wrap: wrap;
+  align-items: flex-end;
   gap: 6px;
+}
+.calendarFilters label {
+  display: grid;
+  gap: 2px;
+  color: #748196;
+  font-size: 12px;
+  font-weight: 700;
 }
 .calendarFilters select:not([data-slot]) {
   height: 32px;
@@ -783,9 +794,6 @@ textarea:focus-visible {
   .metric strong {
     font-size: 21px;
   }
-  .mainTabs {
-    overflow-x: auto;
-  }
   .mainTabs button {
     padding: 0 12px;
   }
@@ -889,8 +897,8 @@ textarea:focus-visible {
 }
 @media (max-width: 560px) {
   .calendarFilters [data-slot='native-select-wrapper'] {
-    flex: 1;
-    min-width: 0;
+    flex: 1 1 8rem;
+    min-width: 8rem;
   }
 }
 

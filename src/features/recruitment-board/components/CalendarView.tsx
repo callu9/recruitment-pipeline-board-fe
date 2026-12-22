@@ -60,16 +60,20 @@ export function CalendarView({
           </p>
         </div>
         <div className={styles.calendarFilters}>
-          <label>
-            표시 시작일
-            <Input
-              type="date"
-              value={calendarStart}
-              onChange={(event) => {
-                if (event.target.value) setCalendarStart(event.target.value)
-              }}
-            />
-          </label>
+          <Button
+            variant="outline"
+            type="button"
+            onClick={() => {
+              const date = new Date(`${calendarStart}T12:00:00`)
+              date.setDate(date.getDate() - 7)
+              setCalendarStart(getLocalDateString(date))
+            }}
+          >
+            이전 주
+          </Button>
+          <Button variant="outline" type="button" onClick={() => setCalendarStart(today)}>
+            오늘
+          </Button>
           <Button
             variant="outline"
             type="button"
@@ -87,20 +91,17 @@ export function CalendarView({
           >
             다음 주
           </Button>
-          <Button
-            variant="outline"
-            type="button"
-            onClick={() => {
-              const date = new Date(`${calendarStart}T12:00:00`)
-              date.setDate(date.getDate() - 7)
-              setCalendarStart(getLocalDateString(date))
-            }}
-          >
-            이전 주
-          </Button>
-          <Button variant="outline" type="button" onClick={() => setCalendarStart(today)}>
-            오늘
-          </Button>
+          <label>
+            표시 시작일
+            <Input
+              className="h-9 max-sm:h-11"
+              type="date"
+              value={calendarStart}
+              onChange={(event) => {
+                if (event.target.value) setCalendarStart(event.target.value)
+              }}
+            />
+          </label>
           <NativeSelect
             aria-label="이벤트 유형 필터"
             value={type}

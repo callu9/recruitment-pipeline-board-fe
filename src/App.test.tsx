@@ -101,6 +101,78 @@ test('renders the workspace tabs, real summary metrics, and dense applicant tabl
   expect(screen.queryByText('채용 단계 보드')).not.toBeInTheDocument()
 })
 
+test('renders the header and tabs before applicants load, with empty tab badges', async () => {
+  let release: () => void = () => {}
+  const gate = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  server.use(
+    http.get('*/api/applicants', async () => {
+      await gate
+      return HttpResponse.json(createSeedApplicants(12))
+    }),
+    http.get('*/api/positions', () => HttpResponse.json(SEED_POSITIONS)),
+  )
+  render(
+    <QueryClientProvider
+      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+    >
+      <App />
+    </QueryClientProvider>,
+  )
+  expect(screen.getByRole('heading', { level: 1, name: '채용 관리' })).toBeInTheDocument()
+  const nav = within(screen.getByRole('navigation', { name: '워크스페이스 메뉴' }))
+  expect(nav.getByRole('button', { name: '지원자' })).toBeInTheDocument()
+  expect(screen.getByRole('status')).toHaveTextContent('지원자 정보를 불러오는 중입니다.')
+  fireEvent.click(nav.getByRole('button', { name: '캘린더' }))
+  expect(nav.getByRole('button', { name: '캘린더' })).toHaveAttribute('aria-current', 'page')
+  expect(screen.getByRole('status')).toBeInTheDocument()
+  release()
+  await waitFor(() => expect(screen.queryByRole('status')).not.toBeInTheDocument())
+  expect(nav.getByRole('button', { name: /^캘린더/ })).toHaveTextContent(/\d+건/)
+})
+
+test('keeps the header and tabs when applicants fail to load', async () => {
+  server.use(
+    http.get('*/api/applicants', () => HttpResponse.json({ message: 'fail' }, { status: 503 })),
+    http.get('*/api/positions', () => HttpResponse.json(SEED_POSITIONS)),
+  )
+  render(
+    <QueryClientProvider
+      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+    >
+      <App />
+    </QueryClientProvider>,
+  )
+  expect(await screen.findByRole('alert')).toHaveTextContent('지원자 정보를 불러오지 못했습니다.')
+  expect(screen.getByRole('heading', { level: 1, name: '채용 관리' })).toBeInTheDocument()
+  expect(screen.getByRole('navigation', { name: '워크스페이스 메뉴' })).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: '다시 시도' })).toBeEnabled()
+})
+
+test('shows summary metrics only on the today tab', async () => {
+  renderApp()
+  await screen.findByRole('table', { name: '지원자 목록' })
+  const nav = within(screen.getByRole('navigation', { name: '워크스페이스 메뉴' }))
+  fireEvent.click(nav.getByRole('button', { name: /^캘린더/ }))
+  expect(screen.queryByRole('region', { name: '요약 지표' })).not.toBeInTheDocument()
+  fireEvent.click(nav.getByRole('button', { name: /^오늘 할 일/ }))
+  expect(screen.getByRole('region', { name: '요약 지표' })).toBeInTheDocument()
+})
+
+test('orders calendar week buttons as previous, today, next', async () => {
+  renderApp()
+  await screen.findByRole('table', { name: '지원자 목록' })
+  fireEvent.click(
+    within(screen.getByRole('navigation', { name: '워크스페이스 메뉴' })).getByRole('button', {
+      name: /^캘린더/,
+    }),
+  )
+  const names = ['이전 주', '오늘', '다음 주'].map((name) => screen.getByRole('button', { name }))
+  expect(names[0].compareDocumentPosition(names[1]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  expect(names[1].compareDocumentPosition(names[2]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+})
+
 test('combines owner, no-schedule, and overdue filters and resets them', async () => {
   const applicants = createSeedApplicants(12)
   renderApp(applicants)

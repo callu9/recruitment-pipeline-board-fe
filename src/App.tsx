@@ -112,6 +112,13 @@ function App() {
   } | null>(null)
   const [retryingApplicants, setRetryingApplicants] = useState(false)
   const today = getLocalDateString()
+  const tabsRef = useRef<HTMLElement | null>(null)
+  // On a narrow screen the tab row scrolls sideways; keep the current tab in sight.
+  useEffect(() => {
+    tabsRef.current
+      ?.querySelector('[aria-current="page"]')
+      ?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
+  }, [view])
   const detailTrigger = useRef<HTMLButtonElement | null>(null)
   const applicantsHeading = useRef<HTMLHeadingElement | null>(null)
   const restoreTrigger = useRef<{ trigger: HTMLButtonElement | null } | null>(null)
@@ -335,35 +342,10 @@ function App() {
       unit: '명',
     },
   ]
-  if (applicantsPending && !retryingApplicants)
-    return (
-      <main className={styles.shell}>
-        <div className={styles.loadingState} aria-busy="true" role="status">
-          <h1>지원자 정보를 불러오는 중입니다.</h1>
-          <p>채용 운영 데이터를 준비하고 있습니다.</p>
-        </div>
-      </main>
-    )
-  if (applicantsError || retryingApplicants)
-    return (
-      <main className={styles.shell}>
-        <div className={styles.errorState} role="alert" aria-busy={retryingApplicants}>
-          <h1>지원자 정보를 불러오지 못했습니다.</h1>
-          <p>잠시 후 다시 시도해 주세요.</p>
-          <Button
-            variant="outline"
-            type="button"
-            disabled={retryingApplicants}
-            onClick={() => {
-              setRetryingApplicants(true)
-              void retryApplicants()
-            }}
-          >
-            다시 시도
-          </Button>
-        </div>
-      </main>
-    )
+  const applicantsLoading = applicantsPending && !retryingApplicants
+  const applicantsFailed = !applicantsLoading && (applicantsError || retryingApplicants)
+  const applicantsReady = !applicantsLoading && !applicantsFailed
+  const readyView = applicantsReady ? view : null
   return (
     <main className={styles.shell}>
       <header className={styles.appHeader}>
@@ -384,7 +366,7 @@ function App() {
           <span className={styles.liveDot}>● 이 브라우저의 로컬 데이터 · 인증/공유 없음</span>
         </div>
       </header>
-      <nav className={styles.mainTabs} aria-label="워크스페이스 메뉴">
+      <nav className={styles.mainTabs} aria-label="워크스페이스 메뉴" ref={tabsRef}>
         {tabs.map((tab) => (
           <button
             type="button"
@@ -396,16 +378,41 @@ function App() {
             }}
           >
             {tab.label}
-            <span>
-              {tab.count}
-              {tab.unit}
-            </span>
+            {applicantsReady && (
+              <span>
+                {tab.count}
+                {tab.unit}
+              </span>
+            )}
           </button>
         ))}
       </nav>
       <div className={`${styles.workspaceBody} ${selectedApplicant ? styles.hasDetail : ''}`}>
         <div className={styles.workspaceContent}>
-          {view !== 'applicants' && (
+          {applicantsLoading && (
+            <div className={styles.loadingState} aria-busy="true" role="status">
+              <h2>지원자 정보를 불러오는 중입니다.</h2>
+              <p>채용 운영 데이터를 준비하고 있습니다.</p>
+            </div>
+          )}
+          {applicantsFailed && (
+            <div className={styles.errorState} role="alert" aria-busy={retryingApplicants}>
+              <h2>지원자 정보를 불러오지 못했습니다.</h2>
+              <p>잠시 후 다시 시도해 주세요.</p>
+              <Button
+                variant="outline"
+                type="button"
+                disabled={retryingApplicants}
+                onClick={() => {
+                  setRetryingApplicants(true)
+                  void retryApplicants()
+                }}
+              >
+                다시 시도
+              </Button>
+            </div>
+          )}
+          {readyView === 'today' && (
             <section className={styles.metrics} aria-label="요약 지표">
               <Metric label="전체 지원자" value={applicants.length} detail="전체 파이프라인" />
               <Metric label="진행 중" value={activeApplicants.length} detail="종료 단계 제외" />
@@ -422,7 +429,7 @@ function App() {
               />
             </section>
           )}
-          {view === 'positions' && (
+          {readyView === 'positions' && (
             <RecruitmentManagement
               actor={actor}
               positions={positions}
@@ -430,7 +437,7 @@ function App() {
               mode="positions"
             />
           )}
-          {view === 'applicants' && applicants.length === 0 && (
+          {readyView === 'applicants' && applicants.length === 0 && (
             <div className={styles.emptyState}>
               <h1>등록된 지원자가 없습니다.</h1>
               <Button
@@ -445,17 +452,17 @@ function App() {
               <p>지원 접수 또는 가져오기로 채용 운영을 시작하세요.</p>
             </div>
           )}
-          {((view === 'applicants' && applicants.length > 0) || view === 'archive') && (
+          {((readyView === 'applicants' && applicants.length > 0) || readyView === 'archive') && (
             <ApplicantsView
               onIntake={
-                view === 'applicants'
+                readyView === 'applicants'
                   ? (trigger) => {
                       intakeTrigger.current = trigger
                       setIntakeOpen(true)
                     }
                   : undefined
               }
-              emptyContext={view === 'archive' ? 'archive' : 'applicants'}
+              emptyContext={readyView === 'archive' ? 'archive' : 'applicants'}
               applicants={visibleApplicants}
               pagination={pagination}
               layout={layout}
@@ -481,14 +488,14 @@ function App() {
               today={today}
             />
           )}
-          {view === 'insights' && <RecruitmentInsights applicants={applicants} />}
-          {view === 'today' && (
+          {readyView === 'insights' && <RecruitmentInsights applicants={applicants} />}
+          {readyView === 'today' && (
             <TodayView applicants={applicants} onSelect={selectApplicant} today={today} />
           )}
-          {view === 'calendar' && (
+          {readyView === 'calendar' && (
             <CalendarView applicants={applicants} onSelect={selectApplicant} today={today} />
           )}
-          {view === 'positions' &&
+          {readyView === 'positions' &&
             (positionsError ? (
               <div className={styles.errorState} role="alert">
                 <h2>포지션 정보를 불러오지 못했습니다.</h2>
