@@ -305,8 +305,10 @@ export function ApplicantDetail({
       requestAnimationFrame(() => focusWorkRef.current('progress'))
     } else focusWork(title)
   }
-  /** Opens a submitted evaluation's form in the block, for its correction. `row` is the row of 기록 it was asked from. */
+  /** Opens a submitted evaluation's form in the block, for its correction, unless the evaluation form it would take the place of is kept. `row` is the row of 기록 it was asked from. */
   function revise(evaluation?: ApplicantEvaluation, row: HTMLElement | null = null) {
+    // Before anything changes: a press that is declined leaves the open correction its own way back.
+    if (!canLeave(EVALUATION)) return
     revisedFrom.current = row
     setRevising(version(evaluation))
     requestAnimationFrame(() => focusWorkRef.current('evaluation'))

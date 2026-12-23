@@ -1410,6 +1410,100 @@ test('review 3: the question is about the form being left: a draft that another 
   }
 })
 
+test('review 3b: 평가 수정 of a row of 기록 asks first too when the evaluation form it takes the place of could not store its draft, a first evaluation or another correction: declined, that form stays with what was typed and its 취소 still goes back to its own row; with the draft stored it asks nothing', async () => {
+  // 서류검토 and 면접 1회차 are written, each a row of 기록 to correct, and 면접 2회차 is to write.
+  const [screening, interview] = withPast().evaluations!
+  render(
+    view(undefined, {
+      ...withPast(),
+      evaluations: [
+        screening!,
+        { ...interview!, status: 'SUBMITTED', submittedAt: '2026-10-07', result: 'PASS' },
+        { ...interview!, id: 'interview-2', round: 2, dueDate: '2026-10-09' },
+      ],
+    }),
+  )
+  const detail = screen.getByRole('dialog')
+  const documentRow = within(detail).getByRole('button', { name: /서류검토 · 합격/ })
+  const interviewRow = within(detail).getByRole('button', { name: /면접 1회차 · 합격/ })
+  // Unfolds the row of 기록 and presses its 평가 수정, with the keyboard on it as a press has.
+  const reviseFrom = (row: HTMLElement) => {
+    if (row.getAttribute('aria-expanded') !== 'true') fireEvent.click(row)
+    const button = within(row.parentElement!).getByRole('button', { name: '평가 수정' })
+    button.focus()
+    fireEvent.click(button)
+    return button
+  }
+  const ground = () => within(detail).getByLabelText('TypeScript 근거')
+  const reason = () => within(detail).getByLabelText('수정 사유')
+  const writing = shownIn(detail)
+  expect(writing.forms).toEqual(['면접 2회차 피드백'])
+
+  const { storage, confirm } = withoutDrafts(false)
+  try {
+    // A first evaluation. Declined: it is as it was with what was typed, and the keyboard is on the button pressed.
+    fireEvent.change(ground(), { target: { value: '면접에서 확인' } })
+    expect(within(detail).getByRole('alert')).toHaveTextContent('임시 저장에 실패')
+    const pressed = reviseFrom(documentRow)
+    expect(confirm).toHaveBeenCalledTimes(1)
+    expect(confirm).toHaveBeenLastCalledWith(QUESTION)
+    expect(shownIn(detail)).toEqual(writing)
+    expect(ground()).toHaveValue('면접에서 확인')
+    expect(pressed).toHaveFocus()
+    // Accepted: the correction opens as it does, with the focus in its form.
+    confirm.mockReturnValue(true)
+    reviseFrom(documentRow)
+    expect(confirm).toHaveBeenCalledTimes(2)
+    expect(shownIn(detail)).toMatchObject({
+      title: [['서류검토 평가 수정']],
+      forms: ['서류검토 피드백'],
+    })
+    await waitFor(() =>
+      expect(within(detail).getByRole('form', { name: '서류검토 피드백' })).toContainElement(
+        document.activeElement as HTMLElement,
+      ),
+    )
+
+    // A correction left for the correction of another evaluation: the same.
+    confirm.mockReturnValue(false)
+    fireEvent.change(reason(), { target: { value: '근거 보완' } })
+    const correcting = shownIn(detail)
+    reviseFrom(interviewRow)
+    expect(confirm).toHaveBeenCalledTimes(3)
+    expect(shownIn(detail)).toEqual(correcting)
+    expect(reason()).toHaveValue('근거 보완')
+    confirm.mockReturnValue(true)
+    reviseFrom(interviewRow)
+    expect(confirm).toHaveBeenCalledTimes(4)
+    expect(shownIn(detail)).toMatchObject({
+      title: [['면접 1회차 평가 수정']],
+      forms: ['면접 1회차 피드백'],
+    })
+
+    // A press that was declined opened nothing: 취소 of the correction it left alone goes back to the row that one was opened from.
+    confirm.mockReturnValue(false)
+    fireEvent.change(reason(), { target: { value: '결과 정정' } })
+    reviseFrom(documentRow)
+    expect(confirm).toHaveBeenCalledTimes(5)
+    expect(reason()).toHaveValue('결과 정정')
+    confirm.mockReturnValue(true)
+    fireEvent.click(within(detail).getByRole('button', { name: '취소' }))
+    expect(shownIn(detail)).toEqual(writing)
+    await waitFor(() => expect(interviewRow).toHaveFocus())
+
+    // Once a draft is stored again there is nothing to ask about.
+    storage.mockRestore()
+    fireEvent.change(ground(), { target: { value: '다시 씀' } })
+    expect(within(detail).queryByRole('alert')).not.toBeInTheDocument()
+    reviseFrom(documentRow)
+    expect(confirm).toHaveBeenCalledTimes(6)
+    expect(shownIn(detail).title).toEqual([['서류검토 평가 수정']])
+  } finally {
+    storage.mockRestore()
+    confirm.mockRestore()
+  }
+})
+
 test('a move that fails brings the move row back with the focus on it, not left on the close button', () => {
   const show = (item: Applicant, isPending = false) =>
     view(undefined, item, '2026-10-07', () => {}, { isPending })
