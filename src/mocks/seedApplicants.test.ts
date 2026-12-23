@@ -14,7 +14,7 @@ import {
   getStageCounts,
   getWorkDueDates,
 } from '../features/recruitment-board/model/workspaceSelectors'
-import { createSeedApplicants, createSeedPositions } from './seedApplicants'
+import { createSeedApplicants, createSeedPositions, SEED_REQUIREMENTS } from './seedApplicants'
 
 describe('createSeedApplicants', () => {
   test('uses Korean applicant names and Korean role names shared with the positions', () => {
@@ -101,7 +101,9 @@ describe('createSeedApplicants', () => {
       }
       const results = new Set<string>()
       for (const applicant of createSeedApplicants(size, today)) {
-        const { must, nice } = positions.find(({ id }) => id === applicant.positionId)!.requirements!
+        const { must, nice } = positions.find(
+          ({ id }) => id === applicant.positionId,
+        )!.requirements!
         const rejectedFrom =
           applicant.stage === 'REJECTED' ? applicant.timeline!.at(-1)!.fromStage : undefined
         for (const evaluation of applicant.evaluations ?? []) {
@@ -127,20 +129,44 @@ describe('createSeedApplicants', () => {
               : 'PASS',
           )
           results.add(result!)
-          for (const { verdict, note } of judgements) {
-            // The evidence agrees with the résumé: a named skill is one the applicant lists, the years are theirs.
-            const skill = note?.match(/^이력서 · (.+)$/)?.[1]
-            if (skill) expect(applicant.skills).toContain(skill)
-            if (skill) expect(verdict).toBe('MET')
-            const years = note?.match(/^경력 (\d+)년$/)?.[1]
-            if (years) expect(Number(years)).toBe(applicant.experienceYears)
-            if (verdict === 'UNKNOWN') expect(note).toBeUndefined()
-          }
+          // Every verdict follows the résumé: the applicant's years and skills against what the requirement asks.
+          const { experienceYears: years, skills } = applicant
+          const asked = [
+            ...SEED_REQUIREMENTS[applicant.role].must,
+            ...SEED_REQUIREMENTS[applicant.role].nice,
+          ]
+          judgements.forEach(({ verdict, note }, order) => {
+            const [, needed, ...names] = asked[order]!
+            const skill = names.find((name) => skills.includes(name))
+            const seen = `${verdict} ${note ?? ''}`
+            if (years < needed) expect(seen).toBe(`UNMET 경력 ${years}년`)
+            else if (!names.length || skill)
+              expect(seen).toBe(`MET ${needed ? `경력 ${years}년` : `이력서 · ${skill}`}`)
+            // Not on the résumé: unknown at the document stage, and for a nice-to-have at any stage.
+            else if (evaluation.type === 'SCREEN' || order >= must.length)
+              expect(seen).toBe('UNKNOWN ')
+            // The interview settles a must the résumé left open; only a failed one leaves it unmet.
+            else
+              expect(seen).toBe(
+                verdict === 'UNMET' ? 'UNMET 실무 경험 확인 안 됨' : 'MET 면접 확인',
+              )
+          })
         }
       }
       expect([...results].sort()).toEqual(['FAIL', 'PASS'])
     },
   )
+
+  test('keeps the interview pass of the applicant rejected at the offer, with the offer as the reason', () => {
+    const kang = createSeedApplicants(30, '2026-12-22').find(({ name }) => name === '강동현')!
+    expect(kang.timeline!.at(-1)).toMatchObject({
+      fromStage: 'OFFER',
+      toStage: 'REJECTED',
+      rejectionReason: '처우 조건 불일치',
+    })
+    expect(kang.rejectionReason).toBe('처우 조건 불일치')
+    expect(kang.evaluations!.at(-1)).toMatchObject({ type: 'INTERVIEW', result: 'PASS' })
+  })
 
   test.each([30, 1000])(
     'gives each of %i applicants a résumé: company, skills of the role, source, links, salary and start date',

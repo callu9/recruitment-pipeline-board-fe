@@ -44,7 +44,7 @@ function addDays(today: string, offset: number) {
 
 // 요건 이름과, 시드 평가가 이력서에서 그 요건을 확인하는 기준: 숫자는 경력 연수, 글자는 그중 하나가 있으면 되는 기술 이름.
 type SeedRequirement = [name: string, years: number, ...skills: string[]]
-const SEED_REQUIREMENTS: Record<
+export const SEED_REQUIREMENTS: Record<
   ApplicantRole,
   { must: SeedRequirement[]; nice: SeedRequirement[] }
 > = {
@@ -263,8 +263,8 @@ const SEED_SOURCES = [
 ]
 
 /**
- * 시드 평가의 요건별 판정. 서류 평가는 이력서에 적힌 것만 본다: 경력 연수가 모자라면 미충족, 기술이 이력서에 없으면 미확인.
- * 면접 평가는 서류 판정을 이어받아 미확인으로 남은 필수 요건을 확인한다. 불합격 평가에는 미충족인 필수 요건이 하나는 있다.
+ * 시드 평가의 요건별 판정. 이력서에 적힌 것과 어긋나지 않는다: 경력 연수가 모자라면 미충족, 기술이 이력서에 없으면 미확인.
+ * 면접 평가는 미확인으로 남은 필수 요건을 확인한다. 면접 불합격은 그중 마지막 요건을 확인하지 못한 것이다.
  */
 function seedJudgements(
   role: ApplicantRole,
@@ -275,24 +275,21 @@ function seedJudgements(
 ): RequirementJudgement[] {
   const { must, nice } = SEED_REQUIREMENTS[role]
   const judge = ([requirement, needed, ...names]: SeedRequirement): RequirementJudgement => {
+    if (years < needed) return { requirement, verdict: 'UNMET', note: `경력 ${years}년` }
     const skill = names.find((name) => skills.includes(name))
     if (names.length && !skill) return { requirement, verdict: 'UNKNOWN' }
-    if (years < needed) return { requirement, verdict: 'UNMET', note: `경력 ${years}년` }
     return { requirement, verdict: 'MET', note: needed ? `경력 ${years}년` : `이력서 · ${skill}` }
   }
   const judged = must.map(judge)
-  if (type === 'INTERVIEW')
-    for (const item of judged)
-      if (item.verdict === 'UNKNOWN') Object.assign(item, { verdict: 'MET', note: '면접 확인' })
-  if (failed && !judged.some(({ verdict }) => verdict === 'UNMET')) {
-    // 이력서로 걸러지지 않은 불합격: 확인하지 못한 필수 요건(없으면 마지막 필수 요건)이 사유다.
-    const cause =
-      must.findLast(([, , ...names]) => names.length && !names.some((n) => skills.includes(n))) ??
-      must.at(-1)!
-    Object.assign(judged[must.indexOf(cause)], {
-      verdict: 'UNMET',
-      note: type === 'INTERVIEW' ? '실무 경험 확인 안 됨' : '이력서에 관련 경험 없음',
-    })
+  if (type === 'INTERVIEW') {
+    const open = judged.filter(({ verdict }) => verdict === 'UNKNOWN')
+    for (const item of open)
+      Object.assign(
+        item,
+        failed && item === open.at(-1)
+          ? { verdict: 'UNMET', note: '실무 경험 확인 안 됨' }
+          : { verdict: 'MET', note: '면접 확인' },
+      )
   }
   return [...judged, ...nice.map(judge)]
 }
@@ -330,20 +327,31 @@ export function createSeedApplicants(
     const appliedDay = addDays(today, -daysAgo)
     const id = `applicant-${String(number).padStart(3, '0')}`
     const rejectedFrom = index % 3
-    // 서류를 통과한 지원자는 그 직무의 경력 요건을 채운다(합격 평가에 미충족인 경력 요건이 없도록).
-    const passedScreen =
-      stage !== 'DOCUMENT_REVIEW' && !(stage === 'REJECTED' && rejectedFrom === 0)
+    // 불합격 평가는 지원자에게 실제로 모자란 요건에서 나온다: 서류에서 떨어진 지원자는 경력 요건에 못 미치고,
+    // 서류를 통과한 지원자는 채운다. 시드에서 서류 불합격은 경력 요건이 있는 직무에만 나온다.
+    const screenFailed = stage === 'REJECTED' && rejectedFrom === 0
+    const passedScreen = stage !== 'DOCUMENT_REVIEW' && !screenFailed
     const neededYears = Math.max(...SEED_REQUIREMENTS[role].must.map(([, years]) => years))
-    const experienceYears = Math.max(
-      (index % 10) + 1,
-      passedScreen && neededYears ? neededYears + (index % 3) : 0,
-    )
+    const experienceYears =
+      screenFailed && neededYears
+        ? Math.min((index % 10) + 1, neededYears - 1)
+        : Math.max((index % 10) + 1, passedScreen && neededYears ? neededYears + (index % 3) : 0)
     // 같은 직무 안에서 몇 번째 지원자인지에 따라 직장과 기술을 고른다.
     const profile = SEED_PROFILES[role]
     const turn = Math.floor(index / APPLICANT_ROLES.length)
     const listed = SEED_SOURCES[index % SEED_SOURCES.length]
     const source = listed === '헤드헌터' && experienceYears < 5 ? '채용 플랫폼' : listed
-    const skills = profile.skills[(turn + index) % profile.skills.length]
+    const resumeSkills = profile.skills[(turn + index) % profile.skills.length]
+    // 면접에서 떨어진 지원자의 이력서에는 필수 요건 하나의 기술이 없다. 다 있으면 마지막 요건의 기술을 뺀다.
+    const skillMusts = SEED_REQUIREMENTS[role].must
+      .map(([, , ...names]) => names)
+      .filter((names) => names.length)
+    const skills =
+      stage === 'REJECTED' &&
+      rejectedFrom === 1 &&
+      skillMusts.every((names) => names.some((name) => resumeSkills.includes(name)))
+        ? resumeSkills.filter((name) => !skillMusts.at(-1)?.includes(name))
+        : resumeSkills
     const path =
       stage === 'REJECTED'
         ? [...STAGE_PATH.slice(0, rejectedFrom + 1), stage]
