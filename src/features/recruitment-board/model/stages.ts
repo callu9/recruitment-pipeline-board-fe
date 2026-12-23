@@ -212,6 +212,8 @@ export function submitApplicantEvaluation(
         ),
         actor: values.actor ?? values.reviewer,
         reason: values.correctionReason,
+        // The label has the type but not the round: 기록 knows whose line this is by the id.
+        evaluationId,
       },
     ],
   }

@@ -89,6 +89,8 @@ export interface ApplicantTimelineEvent {
   actor?: ApplicantOwner
   reason?: string
   lifecycle?: NonNullable<Applicant['lifecycle']>
+  /** The evaluation whose save wrote this line. */
+  evaluationId?: string
 }
 
 export interface Position {

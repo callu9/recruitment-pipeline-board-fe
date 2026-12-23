@@ -143,7 +143,11 @@ test('submits feedback without mutating the source applicant', () => {
     submittedAt: '2026-09-08',
     revisions: undefined,
   })
-  expect(updated.timeline?.at(-1)?.label).toBe('서류검토 피드백 작성 · 보류 · 과제 결과 확인')
+  // The history line says so, and names the evaluation it was written for.
+  expect(updated.timeline?.at(-1)).toMatchObject({
+    label: '서류검토 피드백 작성 · 보류 · 과제 결과 확인',
+    evaluationId: 'screen-1',
+  })
   expect(applicant.evaluations[0]?.status).toBe('PENDING')
 
   // Evaluating again keeps the first evaluation as a revision; what was left to check belongs to HOLD only.
@@ -178,6 +182,7 @@ test('submits feedback without mutating the source applicant', () => {
   expect(corrected.timeline?.at(-1)).toMatchObject({
     label: '서류검토 피드백 수정 · 합격',
     reason: '과제 확인',
+    evaluationId: 'screen-1',
   })
 })
 

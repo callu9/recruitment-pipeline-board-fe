@@ -692,12 +692,116 @@ test('review 2, record rows: an evaluation stays one row however often it is cor
     ['2026-10-06', '담당자·업무 변경', undefined],
     ['2026-10-01', '지원 · 직접 지원', undefined],
   ])
-  // Corrected with the same words the same day, the two corrections cannot be told apart, so which row comes first is not known. Both rows are there and no save is.
-  expect(
-    rows(rounds('근거 보완', '근거 보완'))
-      .map(([, text]) => text)
-      .sort(),
-  ).toEqual(['담당자·업무 변경', '면접 1회차 · 합격', '면접 2회차 · 합격', '지원 · 직접 지원'])
+  // Corrected with the same words the same day: each line names the evaluation it saved, so the rows are in the same order.
+  expect(rows(rounds('근거 보완', '근거 보완'))).toEqual([
+    ['2026-10-06', '면접 1회차 · 합격', 1],
+    ['2026-10-06', '면접 2회차 · 합격', 1],
+    ['2026-10-06', '담당자·업무 변경', undefined],
+    ['2026-10-01', '지원 · 직접 지원', undefined],
+  ])
+})
+
+test('review 3, record rows: an evaluation takes the lines its own saves wrote, so its row is where its last save is, whatever another round saved the same day', () => {
+  const day = '2026-10-06'
+  const pending = { status: 'PENDING' as const, reviewer: '김하나' as const, dueDate: '2026-10-08' }
+  const applied = { id: 't1', at: '2026-10-01', label: '지원 · 직접 지원', actor: '김하나' as const }
+  const save = (
+    applicant: Applicant,
+    id: string,
+    values: Pick<SubmitApplicantFeedbackRequest, 'result' | 'nextCheck' | 'correctionReason'>,
+  ) =>
+    submitApplicantEvaluation(applicant, id, { reviewer: '김하나', judgements: [], ...values }, day)
+  // A line of something else, written between two saves.
+  const noted = (applicant: Applicant): Applicant => ({
+    ...applicant,
+    timeline: [
+      ...applicant.timeline!,
+      { id: `work-${applicant.timeline!.length}`, at: day, label: '담당자·업무 변경' },
+    ],
+  })
+  const rows = (applicant: Applicant) =>
+    getRecordRows(applicant).map(({ text, evaluation }) => [text, evaluation?.revisions?.length])
+  const written = () => {
+    const two = person('rounds', {
+      stage: 'INTERVIEW',
+      timeline: [applied],
+      evaluations: [
+        { ...pending, id: 'first', type: 'INTERVIEW', round: 1 },
+        { ...pending, id: 'second', type: 'INTERVIEW', round: 2 },
+      ],
+    })
+    return save(save(two, 'first', { result: 'PASS' }), 'second', {
+      result: 'HOLD',
+      nextCheck: '과제 확인',
+    })
+  }
+
+  // The second round's earlier correction says what the first round's last one will say, for the same reason, the same day; the work changed between the two rounds' last saves.
+  let crossed = save(written(), 'second', { result: 'PASS', correctionReason: '근거 보완' })
+  crossed = save(crossed, 'second', { result: 'FAIL', correctionReason: '재검토' })
+  crossed = save(noted(crossed), 'first', { result: 'PASS', correctionReason: '근거 보완' })
+  expect(rows(crossed)).toEqual([
+    ['면접 1회차 · 합격', 1],
+    ['담당자·업무 변경', undefined],
+    ['면접 2회차 · 불합격', 2],
+    ['지원 · 직접 지원', undefined],
+  ])
+
+  // Both rounds corrected the same day to the same result and thing to check, for the same reason.
+  const alike = { result: 'HOLD', nextCheck: '레퍼런스 확인', correctionReason: '근거 보완' } as const
+  const same = save(noted(save(written(), 'second', alike)), 'first', alike)
+  expect(rows(same)).toEqual([
+    ['면접 1회차 · 보류', 1],
+    ['담당자·업무 변경', undefined],
+    ['면접 2회차 · 보류', 1],
+    ['지원 · 직접 지원', undefined],
+  ])
+
+  // That is known from the line itself: a save names its evaluation on the line it writes.
+  expect(crossed.timeline!.map(({ evaluationId }) => evaluationId)).toEqual([
+    undefined,
+    'first',
+    'second',
+    'second',
+    'second',
+    undefined,
+    'first',
+  ])
+
+  // Lines that name no evaluation (written before a save did) are still told by what they say: every evaluation is one row and no save or other record is lost, and only where two such lines say the same is the place of the two rows not known.
+  const unnamed = (applicant: Applicant): Applicant => ({
+    ...applicant,
+    timeline: applicant.timeline!.map(({ id, at, label, actor, reason }) => ({
+      id,
+      at,
+      label,
+      actor,
+      reason,
+    })),
+  })
+  for (const [applicant, expected] of [
+    [crossed, rows(crossed)],
+    [same, rows(same)],
+  ] as const)
+    expect(rows(unnamed(applicant)).map(String).sort()).toEqual(expected.map(String).sort())
+  // Lines of both kinds that say the same of the same day, one round corrected before the lines named their evaluation and the other after: the named line is its evaluation's alone, the save that has it takes no other, and the unnamed line of that evaluation's first save is still no row.
+  const pass = { result: 'PASS', correctionReason: '근거 보완' } as const
+  const mixed = (before: string, after: string) =>
+    rows(save(noted(unnamed(save(noted(written()), before, pass))), after, pass))
+  expect(mixed('second', 'first')).toEqual([
+    ['면접 1회차 · 합격', 1],
+    ['담당자·업무 변경', undefined],
+    ['면접 2회차 · 합격', 1],
+    ['담당자·업무 변경', undefined],
+    ['지원 · 직접 지원', undefined],
+  ])
+  expect(mixed('first', 'second')).toEqual([
+    ['면접 2회차 · 합격', 1],
+    ['담당자·업무 변경', undefined],
+    ['면접 1회차 · 합격', 1],
+    ['담당자·업무 변경', undefined],
+    ['지원 · 직접 지원', undefined],
+  ])
 })
 
 const record = (applicant: Applicant) =>

@@ -304,7 +304,7 @@ const versions = <T>(record: T | null | undefined, history: T[] = []) =>
 
 /**
  * The one list of 기록: the history, the evaluations, the memos and the contacts, newest first. Of the same moment, the one written later comes first.
- * A submitted evaluation is one row, whichever stage and round it belongs to and however often it was corrected: the history line of its last save becomes that row, the lines of its earlier saves are left out (the row unfolds to what they said), and one without a line (seeded) sits under the history of its day.
+ * A submitted evaluation is one row, whichever stage and round it belongs to and however often it was corrected: the history line of its last save becomes that row, the lines of its earlier saves are left out (the row unfolds to what they said), and one without a line (seeded) sits under the history of its day. A save names its evaluation on its line, so each row is where its own last save is.
  * An interview, an offer and a start plan as each save left them, and a follow-up that is over, are one row each unless the block shows it: the history line of that save, made to say what the line leaves out, or a row of its own when no line was written (seeded, or ended by a move). The line of the interview or the offer the block shows is left as written until the block shows it no more.
  */
 export function getRecordRows(applicant: Applicant): RecordRow[] {
@@ -313,7 +313,7 @@ export function getRecordRows(applicant: Applicant): RecordRow[] {
   const lines = new Map<(typeof timeline)[number], Partial<RecordRow> | null>()
   // The records no line was written for.
   const loose: RecordRow[] = []
-  /** Gives a record its history line: the last one with that text that no later record has. The save of an evaluation is also known by its day and by the reason it corrected for. */
+  /** Gives a record its history line: the last one with that text that no later record has. A line that names its evaluation is that evaluation's alone; the save of an evaluation whose line names none is known by its day and the reason it corrected for as well. */
   const take = (
     label: string,
     row: Partial<RecordRow> | null = {},
@@ -322,6 +322,7 @@ export function getRecordRows(applicant: Applicant): RecordRow[] {
     const line = timeline.findLast(
       (event) =>
         !lines.has(event) &&
+        !event.evaluationId &&
         sameText(event.label, label) &&
         (!save || (event.at === save.at && (event.reason ?? '') === (save.reason ?? ''))),
     )
@@ -345,20 +346,24 @@ export function getRecordRows(applicant: Applicant): RecordRow[] {
       author: evaluation.reviewer,
       evaluation,
     }
-    // Each save wrote a line: the first as written, the later ones as corrected, with the reason kept beside what that save replaced. The line of the last save is this row; the earlier ones are no rows, since the row unfolds to what they saved.
-    // Two evaluations of one stage saved alike on one day (the same result, thing to check and reason) have lines that cannot be told apart: each still takes as many as it has saves, and only which of the two rows comes first is unknown.
-    const [written] = [...(evaluation.revisions ?? []), evaluation]
+    // Each save wrote a line. The line of the last save is this row; the earlier ones are no rows, since the row unfolds to what they saved.
+    const own = timeline.filter(({ evaluationId }) => evaluationId === evaluation.id).toReversed()
+    own.forEach((line, index) => lines.set(line, index ? null : row))
+    // A save from before the lines named their evaluation is found by what its line says: the first as written, the later ones as corrected, with the reason kept beside what that save replaced.
+    // Two evaluations of one stage saved alike on one day (the same result, thing to check and reason) have such lines that cannot be told apart: each still takes as many as it has saves, and only where the two rows are is unknown.
+    const [written = false] = [...(evaluation.revisions ?? []), evaluation]
       .map(({ result, nextCheck, submittedAt: at }, index) => ({
         label: result && evaluationSaveLabel(evaluation.type, index > 0, result, nextCheck),
         at,
         reason: evaluation.revisions?.[index - 1]?.reason,
       }))
-      // From the last save back, so each takes the latest line that fits.
+      // From the last save back, so each takes the latest line that fits; the last saves are the ones with a line of their own.
       .toReversed()
+      .slice(own.length)
       .map(({ label, at, reason }, index) =>
-        Boolean(label && at && take(label, index ? null : row, { at, reason })),
+        Boolean(label && at && take(label, index || own.length ? null : row, { at, reason })),
       )
-    if (!written) loose.unshift(row)
+    if (!own.length && !written) loose.unshift(row)
   }
   const shown = getBlockRecords(applicant)
   for (const task of (applicant.followUps ?? []).toReversed()) {
