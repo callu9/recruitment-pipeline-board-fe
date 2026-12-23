@@ -1176,7 +1176,9 @@
 .recordList :is(li, li > button) > span:first-child {
   font-variant-numeric: tabular-nums;
 }
-.recordList :is(li, li > button) > span:nth-child(2) {
+/* What was typed wraps, inside a word only when it cannot fit: a row's text and, in an unfolded evaluation, the line of what it said before with the reason of its correction. */
+.recordList :is(li, li > button) > span:nth-child(2),
+.recordList li > div > p {
   word-break: keep-all;
   overflow-wrap: anywhere;
 }
@@ -1376,11 +1378,20 @@
 .rqVerdict[data-verdict='UNMET'] svg {
   color: var(--color-late-text);
 }
+/* The ground is what the evaluation says, so it is never cut: it wraps in its column, between words and inside one only when that cannot fit. */
 .rqWhy {
-  overflow: hidden;
   color: var(--color-text-muted);
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+/* Beside the verdict, a ground of several lines makes the row taller; the name and the verdict stay on its first line, where a one-line row has them. */
+@media (min-width: 760px) {
+  .rqRead {
+    align-items: start;
+  }
+  .rqRead > * {
+    padding-block: calc((var(--height-row) - 1px - 1lh) / 2);
+  }
 }
 /* A choice is a 28px box over an invisible radio, so the keyboard and the name stay the radio's. */
 .rqOption,
