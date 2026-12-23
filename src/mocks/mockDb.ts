@@ -2,6 +2,7 @@ import {
   applyApplicantOperation,
   createApplication,
   findEmailConflict,
+  STORAGE_VERSION,
   validatePosition,
   type ApplicantOperation,
 } from '../features/recruitment-board/model/operations'
@@ -28,8 +29,8 @@ import {
   type ApplicantSeedSize,
 } from './mockConfig'
 
-export const STORAGE_KEY = 'recruitment-pipeline-board:applicants:v2'
-export const POSITIONS_STORAGE_KEY = 'recruitment-pipeline-board:positions:v2'
+export const STORAGE_KEY = `recruitment-pipeline-board:applicants:${STORAGE_VERSION}`
+export const POSITIONS_STORAGE_KEY = `recruitment-pipeline-board:positions:${STORAGE_VERSION}`
 
 export function getApplicantsStorageKey(size: ApplicantSeedSize = getApplicantSeedSize()) {
   return size === DEFAULT_APPLICANT_SEED_SIZE ? STORAGE_KEY : `${STORAGE_KEY}:${size}`

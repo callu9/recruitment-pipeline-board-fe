@@ -5799,6 +5799,18 @@ UIXU, 실험 설명, 억지 한글화나 slop이 많은 문장들 등 개선점�
 - 알려 둘 것: 포지션 탭에서 포지션명과 직무가 같은 글자라 한 행에 두 번 보인다(예: `프론트엔드 개발자` / `Product · 프론트엔드 개발자`). 이슈가 같은 이름을 쓰라고 정한 결과다. `README.md`, `docs/TECH_SPEC.md`, `docs/LOCAL_BROWSER_TESTING.md`에는 예전 키(`v1`)와 영어 직무명이 남아 있다. 이슈의 파일 목록 밖이라 고치지 않았다.
 - `node --test .agents/skills/prompt-record/prompt-record.test.mjs`와 `git diff --check`의 결과는 PR 본문에 적는다.
 - 사용자 수동 검증: 대기. 조율 세션이 구현 화면의 전후 스크린샷을 사용자에게 보여 주고, 사용자가 확인한 뒤에만 머지한다.
+- 독립 리뷰 1회차 (Codex, head 9a7df85). 아래 재실행과 지적은 리뷰어 Codex의 것이며 내가 다시 실행한 것이 아니다.
+  - 리뷰어의 재실행(Node v24.18.0): `npm run lint` exit 0. `npm run test` exit 0, 23파일 387개 통과(39.90s). `npm run build` exit 0, 500kB 청크 경고. 프롬프트 계약 테스트 5개 통과. `git diff --check` exit 0.
+  - 리뷰어 지적 1(높음): 시드가 예전 ID를 다른 사람에게 다시 쓰는데 운영 폼의 sessionStorage 초안 키는 그대로라, 예전 초안이 새 지원자 폼에 복원된다. 예전 `recruitment-operation-draft:applicant-002:지원 정보 편집` 초안이 있으면 패널 제목은 새 지원자 `이하은`인데 이름 입력에는 `Alex Kim 초안`이 보였다.
+  - 리뷰어 지적 2: `README.md:29`, `README.md:75`, `docs/TECH_SPEC.md:298`, `docs/LOCAL_BROWSER_TESTING.md:17`이 아직 `v1` 저장 키를 가리킨다.
+- 위 두 지적의 처리(후속 커밋, 아래는 내가 한 것):
+  - 저장 버전 상수 `STORAGE_VERSION`(`v2`)과 초안 키를 만드는 `operationDraftKey`를 `model/operations.ts`에 두었다. 운영 폼 초안 키는 `recruitment-operation-draft:v2:{id}:{폼 이름}`이 되어 버전 없는 예전 키를 읽지 않는다. `mockDb.ts`의 저장 키 두 개도 같은 상수에서 만들어, 다음에 시드를 다시 깔며 버전을 올리면 초안 키도 함께 바뀐다(키 값은 그대로 `…:v2`). 지원 건 삭제 때 초안을 지우는 접두사(`useApplicantOperation.ts`)도 같은 함수를 쓴다.
+  - 테스트 `PR #40 R1: a draft saved before the reseed is not restored onto the applicant who now has that ID`(`ApplicantOperations.test.tsx`)를 추가했다. 예전 형식 키에 `Alex Kim 초안`을 넣고 `applicant-002`(이하은)의 `지원 정보 편집` 폼을 열어 이름 입력이 `이하은`인지 본다. 키를 예전 형식으로 되돌리면 `Expected 이하은 / Received Alex Kim 초안`으로 실패하고, 되돌린 것을 복구하면 통과하는 것을 확인했다.
+  - 초안 키 문자열을 직접 쓰던 테스트 여섯 곳(`ApplicantOperations.test.tsx` 2, `RecruitmentManagement.test.tsx` 4)은 키에 `v2:`만 넣었고 단언은 그대로다.
+  - 문서 네 곳의 저장 키를 `v2`로 고쳤다(`README.md`는 29–31행의 세 줄과 75행). `README.md:26`의 줄 번호 참조는 import가 늘어 `ApplicantOperations.tsx:84`로 맞췄다.
+  - 고치지 않고 알려 둘 것: 평가 초안 키(`recruitment-feedback-draft:{평가 ID}`, `FeedbackForm.tsx:31`)에는 버전이 없다. 시드의 평가 ID는 형식이 바뀌어(`evaluation-NNN` → `evaluation-NNN-{종류}`) 겹치지 않지만, 단계 이동 때 만들어지는 평가 ID(`evaluation-applicant-NNN-{종류}`)는 예전 시드와 새 시드에서 같을 수 있다. 코드로만 읽었고 재현하지 않았다(`미검증`). 이슈는 운영 폼 초안 키만 지목해 범위 밖으로 두었다.
+  - 실행(Node v24.18.0, 이 worktree, 커밋 전 작업 트리): `npm run lint` exit 0. `npm run build` exit 0, 500kB 청크 경고만. `npx vitest run`에 바꾼 테스트 파일 세 개(`ApplicantOperations.test.tsx`, `RecruitmentManagement.test.tsx`, `mockDb.test.ts`)만 주면 39개 통과.
+  - `npm run test`는 exit 1, 23파일 388개 중 13개 실패(88.85s)였다. `Test timed out in 5000ms` 8건과 `findByRole`이 요소를 기다리다 끝난 5건이며, 실행 직후 1분 load average가 258.15였다(같은 기기의 다른 세션이 iOS 시뮬레이터 테스트를 돌리고 있었다). `npx vitest run --maxWorkers=2`도 exit 1, 5개 실패(133.42s, 모두 `Test timed out`, 앞 실행과 겹치지 않는 테스트, load average 283–311). 시간 제한만 늘린 `npx vitest run --maxWorkers=2 --testTimeout=30000`은 exit 0, 23파일 388개 통과(79.63s, load average 321.15)였다. 부하가 없는 상태의 `npm run test` 통과는 이 커밋에서 확인하지 못했다(`미검증`).
 
 ### 연결 커밋
 
@@ -5811,6 +5823,18 @@ UIXU, 실험 설명, 억지 한글화나 slop이 많은 문장들 등 개선점�
   - 단계별 인원을 서류검토 9, 면접 7, 처우협의 4, 최종합격 3, 불합격 7 비율로 나눔
   - 지나온 단계까지만 평가를 두고 종료된 지원자에게 남은 할 일과 진행 중인 문장이 없게 함
   - 저장 키를 v2로 올려 예전 데이터가 있는 브라우저에도 새 시드가 보이게 함
+  ```
+
+- 해시: 최종 동기화 대기
+- 예정 메시지(후속):
+
+  ```text
+  fix(seed-realism): 운영 폼 초안 키에 저장 버전을 넣고 문서의 저장 키를 v2로 수정
+
+  - 시드가 예전 ID를 다른 사람에게 다시 써서 예전 초안이 새 지원자 폼에 복원되던 문제를 고침
+  - 저장 키와 초안 키가 같은 버전 상수를 쓰게 하고, 예전 초안을 읽지 않는지 테스트로 고정
+  - README, TECH_SPEC, LOCAL_BROWSER_TESTING의 v1 저장 키를 v2로 수정
+  - 독립 리뷰 1회차의 지적 두 건과 처리를 기록
   ```
 
 - 해시: 최종 동기화 대기

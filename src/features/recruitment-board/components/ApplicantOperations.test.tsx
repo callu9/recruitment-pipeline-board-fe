@@ -124,7 +124,7 @@ test('Form sync P3: a restored contact-linked task keeps its date read-only', ()
     actor: '김하나' as const,
   }
   sessionStorage.setItem(
-    `recruitment-operation-draft:${applicant.id}:후속 업무 관리`,
+    `recruitment-operation-draft:v2:${applicant.id}:후속 업무 관리`,
     JSON.stringify({ id: contact.id }),
   )
   render(
@@ -153,7 +153,7 @@ test('Form sync P3: a restored contact-linked task keeps its date read-only', ()
 test('Form sync R3: a draft pointing at a task that no longer exists returns to a new task', async () => {
   const applicant = createSeedApplicants(1, '2026-10-07')[0]!
   sessionStorage.setItem(
-    `recruitment-operation-draft:${applicant.id}:후속 업무 관리`,
+    `recruitment-operation-draft:v2:${applicant.id}:후속 업무 관리`,
     JSON.stringify({ id: 'contact-gone-1' }),
   )
   const saves: unknown[] = []
@@ -477,5 +477,30 @@ test('Form sync R11: a failed save reaches the same form reopened while it was i
     expect(within(reopened).getByRole('alert')).toHaveTextContent('저장하지 못했습니다'),
   )
   expect(within(reopened).getByLabelText('새 메모')).toHaveValue('메모')
+  sessionStorage.clear()
+})
+test('PR #40 R1: a draft saved before the reseed is not restored onto the applicant who now has that ID', () => {
+  const applicant = createSeedApplicants(2, '2026-10-07')[1]!
+  // The key as it was written before the storage version became part of it.
+  sessionStorage.setItem(
+    'recruitment-operation-draft:applicant-002:지원 정보 편집',
+    JSON.stringify({ name: 'Alex Kim 초안' }),
+  )
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <ApplicantOperations
+        actor="김하나"
+        pending={false}
+        save={async () => null}
+        positions={SEED_POSITIONS}
+        applicant={applicant}
+      />
+    </QueryClientProvider>,
+  )
+  openOthers()
+  expect(applicant).toMatchObject({ id: 'applicant-002', name: '이하은' })
+  expect(
+    within(screen.getByRole('form', { name: '지원 정보 편집' })).getByLabelText('이름'),
+  ).toHaveValue('이하은')
   sessionStorage.clear()
 })

@@ -21,7 +21,12 @@ import {
   type ApplicantOwner,
   type Position,
 } from '../model/applicant.types'
-import { contactVersion, getAssignmentStatus, type ApplicantOperation } from '../model/operations'
+import {
+  contactVersion,
+  getAssignmentStatus,
+  operationDraftKey,
+  type ApplicantOperation,
+} from '../model/operations'
 import styles from '../../../App.module.css'
 
 /** A form that edits one stored record chosen in a select; '' in that select means a new record. */
@@ -76,7 +81,7 @@ export function OperationForm<T>({
   const [error, setError] = useState('')
   const [draftError, setDraftError] = useState(false)
   const [saved, setSaved] = useState(false)
-  const key = `recruitment-operation-draft:${id}:${title}`
+  const key = operationDraftKey(id, title)
   // Record fields always come from stored data; a draft only overrides what the user typed. Filling waits until the record is loaded.
   const waiting = useRef<{ id: string; draft: Record<string, string> } | null>(null)
   const selectionRef = useRef(selection)
