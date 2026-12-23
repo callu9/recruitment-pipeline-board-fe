@@ -162,9 +162,13 @@ body {
   --normal-border: var(--border);
   --border-radius: var(--radius);
 }
-/* Sonner sets 13px on the toast with two attribute selectors, so the text step needs a third to win. */
+/* Sonner sets 13px on the toast with two attribute selectors and 1.5 on its title with three, so each rule here carries one more to win. Korean wraps between words, not inside one. */
 [data-sonner-toaster] [data-sonner-toast][data-styled='true'] {
   font-size: var(--font-size-sm);
+  word-break: keep-all;
+}
+[data-sonner-toaster] [data-sonner-toast][data-styled='true'] [data-title] {
+  line-height: var(--line-height-sm);
 }
 
 /* Same content with nothing moving: no entrance, no slide, no press shift. */
