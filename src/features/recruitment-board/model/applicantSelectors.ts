@@ -185,6 +185,17 @@ export interface StageBlock {
   actions: string[]
 }
 
+/** The interview, the offer and the start dates the block shows now. Whatever else was saved of them is read in 기록. */
+function getBlockRecords({ stage, schedule, offer, employment }: Applicant) {
+  const starting = employment && employment.active !== false ? employment : undefined
+  const offered = stage === 'OFFER' && offer && offer.active !== false ? offer : undefined
+  return {
+    schedule: stage === 'INTERVIEW' && schedule && schedule.active !== false ? schedule : undefined,
+    offer: offered,
+    employment: stage === 'HIRED' || (offered && starting?.plannedStartDate) ? starting : undefined,
+  }
+}
+
 /** The one block of the detail's left column. With nothing in it there is no block: a rejected applicant with no work left. */
 export function getStageBlock(
   applicant: Applicant,
@@ -198,10 +209,10 @@ export function getStageBlock(
     : getCurrentStageEvaluation(applicant)
   const submitted = last?.status === 'SUBMITTED' ? last : undefined
   const held = submitted?.result === 'HOLD'
-  const { stage, schedule, offer, employment } = applicant
+  const { schedule, offer, employment } = getBlockRecords(applicant)
   const rows: StageBlock['rows'] = []
   if (held && submitted.nextCheck) rows.push({ label: '확인할 것', value: submitted.nextCheck })
-  if (stage === 'INTERVIEW' && schedule && schedule.active !== false) {
+  if (schedule) {
     const link = schedule.location?.startsWith('http') ? schedule.location : undefined
     rows.push(
       {
@@ -218,20 +229,18 @@ export function getStageBlock(
       { label: '면접관', value: schedule.interviewer },
     )
   }
-  const starting = employment && employment.active !== false ? employment : undefined
-  if (stage === 'OFFER' && offer && offer.active !== false) {
+  if (offer) {
     rows.push(
       { label: '제안', value: offer.conditions },
       { label: '회신 기한', value: formatWorkspaceDate(offer.responseDueDate) },
       { label: '응답', value: OFFER_STATUS_LABELS[offer.status] },
     )
-    if (starting?.plannedStartDate)
-      rows.push({ label: '입사', value: formatWorkspaceDate(starting.plannedStartDate) })
-  }
-  if (stage === 'HIRED' && starting) {
-    rows.push({ label: '입사 예정일', value: formatWorkspaceDate(starting.plannedStartDate) })
-    if (starting.actualStartDate)
-      rows.push({ label: '실제 입사일', value: formatWorkspaceDate(starting.actualStartDate) })
+    if (employment)
+      rows.push({ label: '입사', value: formatWorkspaceDate(employment.plannedStartDate) })
+  } else if (employment) {
+    rows.push({ label: '입사 예정일', value: formatWorkspaceDate(employment.plannedStartDate) })
+    if (employment.actualStartDate)
+      rows.push({ label: '실제 입사일', value: formatWorkspaceDate(employment.actualStartDate) })
   }
   // The evaluation and the move row are the block and the foot themselves; a form the position does not have gets no button.
   const forms = [...getPrimaryOperationTitles(applicant, work)].filter(
@@ -285,57 +294,146 @@ export interface RecordRow {
 const recordTime = (value: string) =>
   /^\d{4}-\d{2}-\d{2}$/.test(value) ? new Date(`${value}T00:00:00`).getTime() : Date.parse(value)
 
+// A history line was written from the form's text as typed; the record keeps it trimmed.
+const sameText = (a: string, b: string) =>
+  a.replace(/\s+/g, ' ').trim() === b.replace(/\s+/g, ' ').trim()
+
+/** A record and what it was before each save, newest first. */
+const versions = <T>(record: T | null | undefined, history: T[] = []) =>
+  record ? [record, ...history.toReversed()] : []
+
 /**
  * The one list of 기록: the history, the evaluations, the memos and the contacts, newest first. Of the same moment, the one written later comes first.
  * A submitted evaluation is one row, whichever stage and round it belongs to: the history line of its last save becomes that row, and one without a line (seeded) sits under the history of its day.
+ * An interview, an offer and a start plan as each save left them, and a follow-up that is over, are one row each unless the block shows it: the history line of that save, made to say what the line leaves out, or a row of its own when no line was written (seeded, or ended by a move).
  */
 export function getRecordRows(applicant: Applicant): RecordRow[] {
   const timeline = applicant.timeline ?? []
-  const lineOf = new Map<ApplicantEvaluation, (typeof timeline)[number]>()
-  const evaluations = (applicant.evaluations ?? []).filter(({ status }) => status === 'SUBMITTED')
-  for (const evaluation of evaluations) {
-    const label =
-      evaluation.result &&
-      evaluationSaveLabel(
-        evaluation.type,
-        Boolean(evaluation.revisions?.length),
-        evaluation.result,
-        evaluation.nextCheck,
-      )
-    const taken = new Set(lineOf.values())
+  // What a history line reads as, once the record it was written for is found.
+  const lines = new Map<(typeof timeline)[number], Partial<RecordRow>>()
+  // The records no line was written for.
+  const loose: RecordRow[] = []
+  /** Gives a record its history line: the last one with that text that no later record has. */
+  const take = (label: string, row: Partial<RecordRow> = {}, at?: string) => {
     const line = timeline.findLast(
-      (event) => event.label === label && event.at === evaluation.submittedAt && !taken.has(event),
+      (event) => !lines.has(event) && sameText(event.label, label) && (!at || event.at === at),
     )
-    if (line) lineOf.set(evaluation, line)
+    if (line) lines.set(line, row)
+    return Boolean(line)
   }
-  const evaluationRow = (evaluation: ApplicantEvaluation): RecordRow => ({
-    id: evaluation.id,
-    at: evaluation.submittedAt ?? evaluation.dueDate,
-    text: [
-      stageLabelForEvaluation(evaluation.type, evaluation.round),
-      evaluation.result && EVALUATION_RESULT_LABELS[evaluation.result],
-    ]
-      .filter(Boolean)
-      .join(' · '),
-    author: evaluation.reviewer,
-    evaluation,
-  })
-  const evaluationAt = new Map([...lineOf].map(([evaluation, line]) => [line, evaluation]))
+  const add = (at: string, text: string) =>
+    loose.unshift({ id: `record-${loose.length}`, at, text })
+  // Records are walked from the last kind to the first and from the newest of each: a line goes to the latest record with its text, and a record without a line goes before those already there, so they end up in the order things happened.
+  for (const evaluation of (applicant.evaluations ?? []).toReversed()) {
+    if (evaluation.status !== 'SUBMITTED') continue
+    const row: RecordRow = {
+      id: evaluation.id,
+      at: evaluation.submittedAt ?? evaluation.dueDate,
+      text: [
+        stageLabelForEvaluation(evaluation.type, evaluation.round),
+        evaluation.result && EVALUATION_RESULT_LABELS[evaluation.result],
+      ]
+        .filter(Boolean)
+        .join(' · '),
+      author: evaluation.reviewer,
+      evaluation,
+    }
+    const written =
+      evaluation.result &&
+      evaluation.submittedAt &&
+      take(
+        evaluationSaveLabel(
+          evaluation.type,
+          Boolean(evaluation.revisions?.length),
+          evaluation.result,
+          evaluation.nextCheck,
+        ),
+        row,
+        evaluation.submittedAt,
+      )
+    if (!written) loose.unshift(row)
+  }
+  const shown = getBlockRecords(applicant)
+  for (const task of (applicant.followUps ?? []).toReversed()) {
+    // One still open is in the block.
+    if (isPendingFollowUp(applicant, task)) continue
+    const due = formatWorkspaceDate(task.dueDate)
+    const done = `후속 업무 완료 · ${task.label}`
+    // A finished one has the line of its completion, or of the assignment's submission, which says the due date itself.
+    if (
+      task.done &&
+      (take(done, { text: `${done} · ${due}` }) || take(`${task.label} · 기한 ${task.dueDate}`))
+    )
+      continue
+    add(
+      task.dueDate,
+      `${task.label} · ${due} · ${task.active === false ? '종료된 업무 이력' : task.done ? '완료' : '대기'}`,
+    )
+  }
+  const { schedule, offer, employment } = applicant
+  for (const item of versions(employment, employment?.history)) {
+    const day = (value: string, none = '') => (value ? formatWorkspaceDate(value) : none)
+    if (
+      take(`입사 예정 ${item.plannedStartDate} · 실제 ${item.actualStartDate || '미입사'}`) ||
+      item === shown.employment
+    )
+      continue
+    add(
+      item.plannedStartDate,
+      `${item !== employment ? '이전 입사 계획' : item.active === false ? '종료된 입사 계획' : '입사 예정'} ${day(item.plannedStartDate)} · 실제 ${day(item.actualStartDate, '미입사')}`,
+    )
+  }
+  for (const item of versions(offer, offer?.history)) {
+    const status =
+      OFFER_STATUS_LABELS[item.status as keyof typeof OFFER_STATUS_LABELS] ?? item.status
+    const due = `응답 기한 ${item.responseDueDate}`
+    if (
+      take(`오퍼 ${status} · ${item.conditions} · ${item.reason}`, {
+        text: [`오퍼 ${status}`, item.conditions, due, item.reason].filter(Boolean).join(' · '),
+      }) ||
+      item === shown.offer
+    )
+      continue
+    add(
+      item.proposedAt,
+      [
+        `${item !== offer ? '이전 오퍼' : item.active === false ? '종료된 오퍼 이력' : '오퍼'}: ${item.conditions}`,
+        status,
+        due,
+        item.reason,
+      ]
+        .filter(Boolean)
+        .join(' · '),
+    )
+  }
+  for (const item of versions(schedule, schedule?.history)) {
+    const round = `${item.round ?? 1}회차`
+    const status = SCHEDULE_STATUS_LABELS[item.status ?? 'PLANNED']
+    const time = `${item.startTime}–${item.endTime}`
+    const how = [item.format === 'VIDEO' ? '화상 면접' : '대면 면접', item.interviewer]
+    const saved = `면접 ${round} 일정 ${status} · ${item.date} ${time}`
+    if (take(saved, { text: [saved, ...how].join(' · ') }) || item === shown.schedule) continue
+    add(
+      item.date,
+      [
+        `${item === schedule ? '이전 면접 일정' : '일정 이력'}: ${round}`,
+        `${formatWorkspaceDate(item.date)} ${time}`,
+        ...how,
+        status,
+      ].join(' · '),
+    )
+  }
   return [
-    ...evaluations.filter((evaluation) => !lineOf.has(evaluation)).map(evaluationRow),
-    ...timeline.map((event) => {
-      const evaluation = evaluationAt.get(event)
-      return evaluation
-        ? evaluationRow(evaluation)
-        : {
-            id: event.id,
-            at: event.at,
-            text: [event.label, event.rejectionReason, event.rejectionMemo, event.reason]
-              .filter(Boolean)
-              .join(' · '),
-            author: event.actor,
-          }
-    }),
+    ...loose,
+    ...timeline.map((event) => ({
+      id: event.id,
+      at: event.at,
+      text: [event.label, event.rejectionReason, event.rejectionMemo, event.reason]
+        .filter(Boolean)
+        .join(' · '),
+      author: event.actor,
+      ...lines.get(event),
+    })),
     ...(applicant.notes ?? []).map((note) => ({
       id: note.id,
       at: note.createdAt,
