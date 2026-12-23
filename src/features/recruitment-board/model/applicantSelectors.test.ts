@@ -757,6 +757,46 @@ test('review 3, record rows: an evaluation takes the lines its own saves wrote, 
     ['지원 · 직접 지원', undefined],
   ])
 
+  // In the app every line carries the moment it was written, a save's too (its evaluation keeps the day): the rows of one day are in the order things happened, whatever is between them.
+  const moment = (time: string) => `${day}T${time}:00`
+  const saveAt = (
+    applicant: Applicant,
+    time: string,
+    id: string,
+    values: Parameters<typeof save>[2],
+  ) =>
+    submitApplicantEvaluation(
+      applicant,
+      id,
+      { reviewer: '김하나', judgements: [], ...values },
+      moment(time),
+    )
+  let live = person('rounds', {
+    stage: 'INTERVIEW',
+    timeline: [applied, { id: 'plan', at: moment('09:00'), label: '면접 준비 요청' }],
+    notes: [{ id: 'note', author: '김하나', createdAt: moment('09:20'), text: '과제 확인함' }],
+    evaluations: [
+      { ...pending, id: 'first', type: 'INTERVIEW', round: 1 },
+      { ...pending, id: 'second', type: 'INTERVIEW', round: 2 },
+    ],
+  })
+  live = saveAt(live, '09:10', 'second', { result: 'HOLD', nextCheck: '과제 확인' })
+  live = saveAt(live, '09:30', 'second', { result: 'PASS', correctionReason: '근거 보완' })
+  live = {
+    ...live,
+    timeline: [...live.timeline!, { id: 'work', at: moment('09:40'), label: '담당자·업무 변경' }],
+  }
+  live = saveAt(live, '09:50', 'first', { result: 'PASS' })
+  expect(getRecordRows(live).map(({ at, text }) => [at, text])).toEqual([
+    [moment('09:50'), '면접 1회차 · 합격'],
+    [moment('09:40'), '담당자·업무 변경'],
+    [moment('09:30'), '면접 2회차 · 합격'],
+    [moment('09:20'), '메모 · 과제 확인함'],
+    [moment('09:00'), '면접 준비 요청'],
+    ['2026-10-01', '지원 · 직접 지원'],
+  ])
+  expect(live.evaluations!.map(({ submittedAt }) => submittedAt)).toEqual([day, day])
+
   // That is known from the line itself: a save names its evaluation on the line it writes.
   expect(crossed.timeline!.map(({ evaluationId }) => evaluationId)).toEqual([
     undefined,

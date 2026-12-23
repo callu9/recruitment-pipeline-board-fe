@@ -160,11 +160,13 @@ export function submitApplicantEvaluation(
   applicant: Applicant,
   evaluationId: string,
   values: SubmitApplicantFeedbackRequest,
-  submittedAt: string,
+  at: string,
 ): Applicant {
   const previous = applicant.evaluations?.find(({ id }) => id === evaluationId)
   if (!applicant.evaluations || !previous) return applicant
   const nextCheck = values.result === 'HOLD' ? values.nextCheck?.trim() : undefined
+  // The evaluation keeps the day of the save. Its line keeps the moment, as the line of a move or an operation does: 기록 has the lines of one day in the order they were written.
+  const submittedAt = getLocalDateString(at)
 
   return {
     ...applicant,
@@ -203,7 +205,7 @@ export function submitApplicantEvaluation(
       ...(applicant.timeline ?? []),
       {
         id: `timeline-${applicant.id}-${(applicant.timeline ?? []).length + 1}`,
-        at: submittedAt,
+        at,
         label: evaluationSaveLabel(
           previous.type,
           previous.status === 'SUBMITTED',

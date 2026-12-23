@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import type { Applicant } from '../features/recruitment-board/model/applicant.types'
+import { getLocalDateString } from '../features/recruitment-board/model/stages'
 import { resetMockApiTestConfig, setMockApiTestConfig } from './mockConfig'
 import {
   POSITIONS_STORAGE_KEY,
@@ -189,5 +190,15 @@ describe('updateApplicantEvaluation', () => {
       judgements: [{ requirement: 'TypeScript', verdict: 'MET', note: '이력서 · TypeScript' }],
     })
     expect(loadApplicants()[1]).toEqual(applicants[1])
+
+    // A save from the app is stamped with its moment on the history line and with its day on the evaluation.
+    const line = updateApplicantEvaluation(applicants[0]!.id, evaluation!.id, {
+      reviewer: '이서준',
+      judgements: [],
+      result: 'PASS',
+      correctionReason: '근거 보완',
+    }).timeline!.at(-1)!
+    expect(line.at).toMatch(/^\d{4}-\d{2}-\d{2}T/)
+    expect(loadApplicants()[0]!.evaluations![0]!.submittedAt).toBe(getLocalDateString(line.at))
   })
 })

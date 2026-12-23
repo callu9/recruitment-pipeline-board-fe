@@ -163,13 +163,13 @@ export function updateApplicantEvaluation(
   applicantId: string,
   evaluationId: string,
   values: SubmitApplicantFeedbackRequest,
-  submittedAt = getLocalDateString(),
+  at = new Date().toISOString(),
 ): Applicant {
   const applicants = loadApplicants()
   const applicant = applicants.find(({ id }) => id === applicantId)
   if (!applicant) throw new Error(`Applicant not found: ${applicantId}`)
 
-  const updatedApplicant = submitApplicantEvaluation(applicant, evaluationId, values, submittedAt)
+  const updatedApplicant = submitApplicantEvaluation(applicant, evaluationId, values, at)
   saveApplicants(
     applicants.map((current) => (current.id === applicantId ? updatedApplicant : current)),
   )

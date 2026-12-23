@@ -161,13 +161,16 @@ test('submits feedback without mutating the source applicant', () => {
       nextCheck: '남기지 않는 값',
       correctionReason: '과제 확인',
     },
-    '2026-09-09',
+    // The moment of the save, as the app gives it.
+    '2026-09-09T10:30:00',
   )
   expect(corrected.evaluations?.[0]).toMatchObject({
     reviewer: '김하나',
     judgements: [{ requirement: 'TypeScript', verdict: 'MET' }],
     result: 'PASS',
     nextCheck: undefined,
+    // The evaluation keeps the day.
+    submittedAt: '2026-09-09',
     revisions: [
       {
         reviewer: '이서준',
@@ -179,7 +182,9 @@ test('submits feedback without mutating the source applicant', () => {
       },
     ],
   })
+  // Its line keeps the moment, so 기록 can tell it from what else was written that day.
   expect(corrected.timeline?.at(-1)).toMatchObject({
+    at: '2026-09-09T10:30:00',
     label: '서류검토 피드백 수정 · 합격',
     reason: '과제 확인',
     evaluationId: 'screen-1',

@@ -334,9 +334,9 @@ export function getRecordRows(applicant: Applicant): RecordRow[] {
   // Records are walked from the last kind to the first and from the newest of each: a line goes to the latest record with its text, and a record without a line goes before those already there, so they end up in the order things happened.
   for (const evaluation of (applicant.evaluations ?? []).toReversed()) {
     if (evaluation.status !== 'SUBMITTED') continue
-    const row: RecordRow = {
+    // What the row says. When it was is on the line it takes: the moment of that save.
+    const row = {
       id: evaluation.id,
-      at: evaluation.submittedAt ?? evaluation.dueDate,
       text: [
         stageLabelForEvaluation(evaluation.type, evaluation.round),
         evaluation.result && EVALUATION_RESULT_LABELS[evaluation.result],
@@ -363,7 +363,8 @@ export function getRecordRows(applicant: Applicant): RecordRow[] {
       .map(({ label, at, reason }, index) =>
         Boolean(label && at && take(label, index || own.length ? null : row, { at, reason })),
       )
-    if (!own.length && !written) loose.unshift(row)
+    if (!own.length && !written)
+      loose.unshift({ ...row, at: evaluation.submittedAt ?? evaluation.dueDate })
   }
   const shown = getBlockRecords(applicant)
   for (const task of (applicant.followUps ?? []).toReversed()) {
