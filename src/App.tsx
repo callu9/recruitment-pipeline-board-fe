@@ -598,7 +598,8 @@ function App() {
       )}
       <MutationToaster
         id={toasterId}
-        modalKey={`${selectedId ?? ''}:${detailRequest.sequence}:${confirmation?.applicant.id ?? ''}:${intakeOpen}`}
+        // The drawn panel, not the address: a panel opened by URL appears only once its applicant has loaded.
+        modalKey={`${selectedApplicant?.id ?? ''}:${detailRequest.sequence}:${confirmation?.applicant.id ?? ''}:${intakeOpen}`}
       />
     </main>
   )

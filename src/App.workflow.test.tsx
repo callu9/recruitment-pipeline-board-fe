@@ -671,6 +671,14 @@ test('keeps the toaster in the live detail after switching to a related applicat
   expect(screen.getByRole('dialog', { name: '이하은' })).toContainElement(host as HTMLElement)
   expect(host?.isConnected).toBe(true)
 })
+test('a detail opened straight from its address holds the toaster too', async () => {
+  window.history.replaceState(null, '', '?applicant=applicant-001')
+  await start()
+  // The panel is drawn only once the applicants load, later than the address names it.
+  expect(screen.getByRole('dialog', { name: '김민지' })).toContainElement(
+    screen.getByRole('region', { name: /^작업 알림/ }),
+  )
+})
 test('focuses the current pending evaluation when a historical pending form precedes it', async () => {
   const base = loadApplicants()[0]
   saveApplicants([

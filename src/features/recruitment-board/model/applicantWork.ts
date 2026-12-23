@@ -162,9 +162,14 @@ export function getApplicantWork(
   return null
 }
 
-/** The next action as the applicants tab shows it (card, list, detail); an ended stage gets none. */
-export function getApplicantWorkLine(applicant: Applicant, today = getLocalDateString()) {
-  const work = isTerminalStage(applicant.stage) ? null : getApplicantWork(applicant, today)
+/** The next action line of the detail and the archive list. An ended stage gets none unless `includeEnded`: only the detail keeps a closed applicant's open work. */
+export function getApplicantWorkLine(
+  applicant: Applicant,
+  today = getLocalDateString(),
+  includeEnded = false,
+) {
+  const work =
+    !includeEnded && isTerminalStage(applicant.stage) ? null : getApplicantWork(applicant, today)
   if (!work) return null
   const late = isOverdue(applicant, today)
   const interview =

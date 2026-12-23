@@ -169,7 +169,7 @@ test('an ended applicant with nothing pending has no next action', () => {
   )
 })
 
-test('the applicants tab shows no next action for an ended stage, even with work in the queue', () => {
+test('the next action line leaves out an ended stage with work in the queue, unless the detail asks for it', () => {
   const ended = {
     ...quiet,
     stage: 'REJECTED' as const,
@@ -177,6 +177,11 @@ test('the applicants tab shows no next action for an ended stage, even with work
   }
   expect(getApplicantWork(ended, '2026-10-07')?.label).toBe('후속 업무 처리')
   expect(getApplicantWorkLine(ended, '2026-10-07')).toBeNull()
+  expect(getApplicantWorkLine(ended, '2026-10-07', true)).toMatchObject({
+    work: { label: '후속 업무 처리', target: '후속 업무 관리', reason: '결과 통보' },
+    late: true,
+    due: '2026.10.06',
+  })
 })
 
 test('the next action line shows the due date and marks a late applicant by its oldest date', () => {

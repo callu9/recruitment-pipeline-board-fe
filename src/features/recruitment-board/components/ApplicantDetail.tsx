@@ -94,7 +94,7 @@ export function ApplicantDetail({
   const lastFocus = useRef<HTMLElement | null>(null)
   const titleId = `detail-title-${applicant.id}`
   const position = positions.find((item) => item.id === applicant.positionId)
-  const next = getApplicantWorkLine(applicant, today)
+  const next = getApplicantWorkLine(applicant, today, true)
   const lifecycle = getLifecycleLine(applicant)
   // Only an applicant still in recruiting moves on; the forward stage is preselected.
   const nextStages = isRecruiting(applicant) ? getAllowedNextStages(applicant.stage) : []

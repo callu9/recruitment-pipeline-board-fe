@@ -1359,6 +1359,31 @@ test('the detail shows the same next action as the list row', async () => {
   expect(within(dialog).queryByText('오퍼 발송')).not.toBeInTheDocument()
 })
 
+test('an ended applicant keeps its open follow-up as the next action in the detail, not on the card', async () => {
+  setMockApiTestConfig({ delayMs: 0, failureRate: 0 })
+  window.history.replaceState(null, '', '/?mine=0&closed=1')
+  const ended: Applicant = {
+    ...createSeedApplicants(1)[0]!,
+    stage: 'REJECTED',
+    followUps: [{ id: 'task-1', label: '결과 통보', dueDate: getLocalDateString(), done: false }],
+  }
+  renderApp([ended])
+  const open = await screen.findByRole('button', {
+    name: new RegExp(`지원자 상세 보기: ${ended.name}`),
+  })
+  expect(open.closest('li')).not.toHaveTextContent('후속 업무 처리')
+  fireEvent.click(open)
+  const dialog = screen.getByRole('dialog', { name: new RegExp(ended.name) })
+  const work = within(dialog).getByRole('heading', { name: '다음 할 일' })
+    .nextElementSibling as HTMLElement
+  expect(work).toHaveTextContent('후속 업무 처리')
+  expect(work.nextElementSibling).toHaveTextContent('결과 통보')
+  // The button leads to the form that closes the work, as it did before the redesign.
+  fireEvent.click(within(work).getByRole('button', { name: '후속 업무 처리' }))
+  const form = dialog.querySelector<HTMLElement>('[data-operation-title="후속 업무 관리"]')!
+  await waitFor(() => expect(form).toContainElement(document.activeElement as HTMLElement))
+})
+
 test('opening the detail from a focused row with the keyboard keeps focus in the panel and returns it on Escape', async () => {
   setMockApiTestConfig({ delayMs: 0, failureRate: 0 })
   renderApp(createSeedApplicants(2))

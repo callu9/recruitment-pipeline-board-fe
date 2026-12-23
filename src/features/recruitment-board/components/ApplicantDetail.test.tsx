@@ -91,7 +91,7 @@ test('a rejected applicant has the archive form up front, with no tabs', () => {
   expect(within(detail).queryByRole('tab')).not.toBeInTheDocument()
 })
 
-test('an ended applicant gets no next action, no stage move and no 진행 status', () => {
+test('an ended applicant keeps the next action of its open work, with no stage move and no 진행 status', () => {
   render(
     view(undefined, {
       ...applicant,
@@ -100,7 +100,10 @@ test('an ended applicant gets no next action, no stage move and no 진행 status
     }),
   )
   const detail = screen.getByRole('dialog')
-  expect(within(detail).queryByRole('heading', { name: '다음 할 일' })).not.toBeInTheDocument()
+  const work = within(detail).getByRole('heading', { name: '다음 할 일' })
+    .nextElementSibling as HTMLElement
+  expect(within(work).getByRole('button', { name: '후속 업무 처리' })).toBeInTheDocument()
+  expect(work).toHaveTextContent('2026.10.06')
   expect(within(detail).queryByRole('group', { name: '현재 채용 단계' })).not.toBeInTheDocument()
   expect(within(detail).queryByText('지원 상태', { selector: 'dt' })).not.toBeInTheDocument()
   expect(detail.querySelector('dl')).not.toHaveTextContent('진행')
@@ -110,7 +113,7 @@ test('an ended applicant gets no next action, no stage move and no 진행 status
     within(detail)
       .getAllByRole('heading', { level: 3 })
       .map((heading) => heading.textContent),
-  ).toEqual(['평가', '일정', '지원 정보', '이력'])
+  ).toEqual(['다음 할 일', '평가', '일정', '지원 정보', '이력'])
   const records = within(detail).getByText(/^기록 \d+$/).closest('details')!
   expect(records).toContainElement(within(detail).getByRole('heading', { name: '이력' }))
   expect(within(detail).getByRole('complementary', { name: '지원 정보' })).toContainElement(
