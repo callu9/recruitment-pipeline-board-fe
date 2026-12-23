@@ -887,6 +887,103 @@ test('after 보류 the block says what to check, and 다시 평가 reopens that 
   expect(within(detail).getByRole('button', { name: '평가 수정' })).toBeInTheDocument()
 })
 
+test('review 1: a submitted evaluation of an earlier stage is a row of 기록 that opens read-only, and its 평가 수정 opens that evaluation in the block', async () => {
+  const onSubmitFeedback = vi.fn()
+  const past = screened({
+    active: false,
+    reviewer: '이서준',
+    revisions: [
+      {
+        reviewer: '박민지',
+        result: 'HOLD',
+        nextCheck: '경력 기간 확인',
+        submittedAt: '2026-10-05',
+        reason: '경력 재확인',
+        judgements: [{ requirement: 'React 3년 이상', verdict: 'UNKNOWN', note: '확인 중' }],
+      },
+    ],
+  }).evaluations![0]!
+  const item: Applicant = {
+    ...applicant,
+    stage: 'INTERVIEW',
+    evaluations: [
+      past,
+      {
+        id: 'interview-1',
+        type: 'INTERVIEW',
+        status: 'PENDING',
+        dueDate: '2026-10-08',
+        reviewer: '김하나',
+      },
+    ],
+  }
+  render(view(undefined, item, '2026-10-07', () => {}, { onSubmitFeedback }))
+  const detail = screen.getByRole('dialog')
+  // The block has the evaluation of this stage; the one of the stage before is nowhere but in 기록.
+  expect(within(detail).getByRole('form', { name: '면접 1회차 피드백' })).toBeInTheDocument()
+  const row = within(detail).getByRole('button', { name: /서류검토 · 합격/ })
+  expect(row).toHaveTextContent('10.06서류검토 · 합격이서준')
+  expect(row).toHaveAttribute('aria-expanded', 'false')
+  expect(row.closest('details')).toBe(
+    within(detail)
+      .getByText(/^기록 \d+$/)
+      .closest('details'),
+  )
+  expect(within(detail).queryByRole('button', { name: '평가 수정' })).not.toBeInTheDocument()
+  // It opens in place and keeps the focus.
+  act(() => row.focus())
+  fireEvent.click(row)
+  expect(row).toHaveAttribute('aria-expanded', 'true')
+  expect(row).toHaveFocus()
+  const opened = row.parentElement!
+  const lists = [...opened.querySelectorAll('[class*="rqList"]')].map((list) =>
+    [...list.querySelectorAll('[class*="rqRead"]')].map((line) =>
+      [...line.children].map((cell) => cell.textContent),
+    ),
+  )
+  expect(lists).toEqual([
+    [
+      ['React 3년 이상', '서류 · 미충족', '경력 1년'],
+      ['TypeScript', '서류 · 충족', '이력서 · TypeScript'],
+      ['웹 접근성', '서류 · 미확인'],
+      ['디자인 시스템', '서류 · 충족', '포트폴리오'],
+    ],
+    // What it said before the correction, under the reason of the correction.
+    [['React 3년 이상', '서류 · 미확인', '확인 중']],
+  ])
+  expect(within(opened).getByText('우대 1')).toBeInTheDocument()
+  expect(
+    within(opened).getByText('이전 평가: 보류 · 박민지 · 수정 사유: 경력 재확인'),
+  ).toBeInTheDocument()
+  expect(
+    Array.from(opened.querySelectorAll('dl > div'), (line) =>
+      Array.from(line.children, (cell) => cell.textContent),
+    ),
+  ).toEqual([['확인할 것', '경력 기간 확인']])
+  // 평가 수정 puts that evaluation's form in the block, with its values and the reason field.
+  fireEvent.click(within(opened).getByRole('button', { name: '평가 수정' }))
+  const form = within(detail).getByRole('form', { name: '서류검토 피드백' })
+  await waitFor(() => expect(form).toContainElement(document.activeElement as HTMLElement))
+  expect(within(detail).queryByRole('form', { name: '면접 1회차 피드백' })).not.toBeInTheDocument()
+  expect(within(detail).getAllByRole('heading', { level: 3 })[0]!.parentElement).toContainElement(
+    form,
+  )
+  expect(within(form).getByLabelText('React 3년 이상 근거')).toHaveValue('경력 1년')
+  expect(within(detail).getByRole('radio', { name: '합격' })).toBeChecked()
+  expect(within(opened).queryByRole('button', { name: '평가 수정' })).not.toBeInTheDocument()
+  fireEvent.change(within(form).getByLabelText('수정 사유'), { target: { value: '근거 보완' } })
+  fireEvent.click(within(detail).getByRole('radio', { name: '불합격' }))
+  fireEvent.submit(form)
+  expect(onSubmitFeedback).toHaveBeenCalledExactlyOnceWith(
+    past.id,
+    expect.objectContaining({ result: 'FAIL', correctionReason: '근거 보완', reviewer: '김하나' }),
+  )
+  // Closing the row again leaves the list as it was.
+  fireEvent.click(row)
+  expect(row).toHaveAttribute('aria-expanded', 'false')
+  expect(opened.querySelector('[class*="rqList"]')).toBeNull()
+})
+
 test('once the evaluation is written the foot is the move row, set to the stage its result points to', () => {
   const onMove = vi.fn()
   const show = (item: Applicant) => view(undefined, item, '2026-10-07', () => {}, { onMove })

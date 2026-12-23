@@ -4,6 +4,7 @@ import {
   type Applicant,
   type ApplicantEvaluation,
   type ApplicantStage,
+  type EvaluationResult,
   type EvaluationType,
   type SubmitApplicantFeedbackRequest,
 } from './applicant.types'
@@ -140,6 +141,21 @@ export function getCurrentStageEvaluation(applicant: Applicant) {
     : undefined
 }
 
+/** The history line of an evaluation's save: what it concluded and what was left to check. */
+export const evaluationSaveLabel = (
+  type: EvaluationType,
+  corrected: boolean,
+  result: EvaluationResult,
+  nextCheck?: string,
+) =>
+  [
+    `${EVALUATION_TYPE_LABELS[type]} 피드백 ${corrected ? '수정' : '작성'}`,
+    EVALUATION_RESULT_LABELS[result],
+    nextCheck,
+  ]
+    .filter(Boolean)
+    .join(' · ')
+
 export function submitApplicantEvaluation(
   applicant: Applicant,
   evaluationId: string,
@@ -188,14 +204,12 @@ export function submitApplicantEvaluation(
       {
         id: `timeline-${applicant.id}-${(applicant.timeline ?? []).length + 1}`,
         at: submittedAt,
-        // The record keeps what the evaluation concluded, and what was left to check.
-        label: [
-          `${EVALUATION_TYPE_LABELS[previous.type]} 피드백 ${previous.status === 'SUBMITTED' ? '수정' : '작성'}`,
-          EVALUATION_RESULT_LABELS[values.result],
+        label: evaluationSaveLabel(
+          previous.type,
+          previous.status === 'SUBMITTED',
+          values.result,
           nextCheck,
-        ]
-          .filter(Boolean)
-          .join(' · '),
+        ),
         actor: values.actor ?? values.reviewer,
         reason: values.correctionReason,
       },

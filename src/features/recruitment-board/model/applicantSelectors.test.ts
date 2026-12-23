@@ -539,6 +539,76 @@ test('record rows: history, memos and contacts in one list, newest first, the la
   expect(getRecordRows(person('empty', { timeline: undefined, notes: undefined }))).toEqual([])
 })
 
+test('review 1, record rows: every submitted evaluation is one row that carries it, in place of the history line of its last save', () => {
+  const evaluation = {
+    reviewer: '김하나' as const,
+    dueDate: '2026-10-01',
+    status: 'SUBMITTED' as const,
+  }
+  const applicant = person('evaluated', {
+    stage: 'INTERVIEW',
+    timeline: [
+      { id: 't1', at: '2026-10-01', label: '지원 · 직접 지원', actor: '김하나' },
+      { id: 't2', at: '2026-10-03', label: '서류검토 → 면접', actor: '김하나' },
+      { id: 't3', at: '2026-10-05', label: '면접 피드백 작성 · 보류 · 과제 확인', actor: '이서준' },
+      {
+        id: 't4',
+        at: '2026-10-06',
+        label: '면접 피드백 수정 · 합격',
+        actor: '박민지',
+        reason: '과제 통과',
+      },
+      { id: 't5', at: '2026-10-06', label: '면접 피드백 작성 · 합격', actor: '최유진' },
+    ],
+    evaluations: [
+      // Seeded: no history line was written for it. It was passed on the day of the move, so it sits under the move.
+      { ...evaluation, id: 'screen', type: 'SCREEN', submittedAt: '2026-10-03', result: 'PASS' },
+      // Written, then corrected: the line of the correction is this row; the line of the first save stays a line.
+      {
+        ...evaluation,
+        id: 'first',
+        type: 'INTERVIEW',
+        reviewer: '박민지',
+        submittedAt: '2026-10-06',
+        result: 'PASS',
+        revisions: [
+          { reviewer: '이서준', result: 'HOLD', nextCheck: '과제 확인', reason: '과제 통과' },
+        ],
+      },
+      // A second round written the same day with the same result: each evaluation takes one line.
+      {
+        ...evaluation,
+        id: 'second',
+        type: 'INTERVIEW',
+        round: 2,
+        reviewer: '최유진',
+        submittedAt: '2026-10-06',
+        result: 'PASS',
+      },
+      { ...evaluation, id: 'pending', type: 'INTERVIEW', round: 3, status: 'PENDING' },
+    ],
+  })
+  const rows = getRecordRows(applicant)
+  expect(
+    rows.map(({ id, text, author, evaluation }) => [id, text, author, evaluation?.id]),
+  ).toEqual([
+    ['second', '면접 2회차 · 합격', '최유진', 'second'],
+    ['first', '면접 1회차 · 합격', '박민지', 'first'],
+    ['t3', '면접 피드백 작성 · 보류 · 과제 확인', '이서준', undefined],
+    ['t2', '서류검토 → 면접', '김하나', undefined],
+    ['screen', '서류검토 · 합격', '김하나', 'screen'],
+    ['t1', '지원 · 직접 지원', '김하나', undefined],
+  ])
+  expect(rows.map(({ at }) => at)).toEqual([
+    '2026-10-06',
+    '2026-10-06',
+    '2026-10-05',
+    '2026-10-03',
+    '2026-10-03',
+    '2026-10-01',
+  ])
+})
+
 test('latest judgements: the newest submitted verdict on each requirement, whichever stage gave it', () => {
   const evaluation = { reviewer: '김하나' as const, dueDate: '2026-12-01' }
   const applicant: Applicant = {

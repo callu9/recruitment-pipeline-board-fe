@@ -1,7 +1,9 @@
 import {
+  EVALUATION_RESULT_LABELS,
   OFFER_STATUS_LABELS,
   SCHEDULE_STATUS_LABELS,
   type Applicant,
+  type ApplicantEvaluation,
   type ApplicantRole,
   type ApplicantStage,
   type EvaluationType,
@@ -9,7 +11,14 @@ import {
   type RequirementJudgement,
 } from './applicant.types'
 import { getApplicantWork, getPrimaryOperationTitles } from './applicantWork'
-import { getCurrentStageEvaluation, getLocalDateString, isTerminalStage, STAGES } from './stages'
+import {
+  evaluationSaveLabel,
+  getCurrentStageEvaluation,
+  getLocalDateString,
+  isTerminalStage,
+  STAGES,
+} from './stages'
+import { stageLabelForEvaluation } from './viewLabels'
 import {
   formatWorkspaceDate,
   getCurrentPendingEvaluation,
@@ -268,23 +277,65 @@ export interface RecordRow {
   at: string
   text: string
   author?: string
+  /** A submitted evaluation: its row opens to what it judged and what it said before each correction. */
+  evaluation?: ApplicantEvaluation
 }
 
 // A stored date is a day or a timestamp; a day counts from its local midnight.
 const recordTime = (value: string) =>
   /^\d{4}-\d{2}-\d{2}$/.test(value) ? new Date(`${value}T00:00:00`).getTime() : Date.parse(value)
 
-/** The one list of 기록: the history, the memos and the contacts, newest first. Of the same moment, the one written later comes first. */
+/**
+ * The one list of 기록: the history, the evaluations, the memos and the contacts, newest first. Of the same moment, the one written later comes first.
+ * A submitted evaluation is one row, whichever stage and round it belongs to: the history line of its last save becomes that row, and one without a line (seeded) sits under the history of its day.
+ */
 export function getRecordRows(applicant: Applicant): RecordRow[] {
+  const timeline = applicant.timeline ?? []
+  const lineOf = new Map<ApplicantEvaluation, (typeof timeline)[number]>()
+  const evaluations = (applicant.evaluations ?? []).filter(({ status }) => status === 'SUBMITTED')
+  for (const evaluation of evaluations) {
+    const label =
+      evaluation.result &&
+      evaluationSaveLabel(
+        evaluation.type,
+        Boolean(evaluation.revisions?.length),
+        evaluation.result,
+        evaluation.nextCheck,
+      )
+    const taken = new Set(lineOf.values())
+    const line = timeline.findLast(
+      (event) => event.label === label && event.at === evaluation.submittedAt && !taken.has(event),
+    )
+    if (line) lineOf.set(evaluation, line)
+  }
+  const evaluationRow = (evaluation: ApplicantEvaluation): RecordRow => ({
+    id: evaluation.id,
+    at: evaluation.submittedAt ?? evaluation.dueDate,
+    text: [
+      stageLabelForEvaluation(evaluation.type, evaluation.round),
+      evaluation.result && EVALUATION_RESULT_LABELS[evaluation.result],
+    ]
+      .filter(Boolean)
+      .join(' · '),
+    author: evaluation.reviewer,
+    evaluation,
+  })
+  const evaluationAt = new Map([...lineOf].map(([evaluation, line]) => [line, evaluation]))
   return [
-    ...(applicant.timeline ?? []).map((event) => ({
-      id: event.id,
-      at: event.at,
-      text: [event.label, event.rejectionReason, event.rejectionMemo, event.reason]
-        .filter(Boolean)
-        .join(' · '),
-      author: event.actor,
-    })),
+    ...evaluations.filter((evaluation) => !lineOf.has(evaluation)).map(evaluationRow),
+    ...timeline.map((event) => {
+      const evaluation = evaluationAt.get(event)
+      return evaluation
+        ? evaluationRow(evaluation)
+        : {
+            id: event.id,
+            at: event.at,
+            text: [event.label, event.rejectionReason, event.rejectionMemo, event.reason]
+              .filter(Boolean)
+              .join(' · '),
+            author: event.actor,
+          }
+    }),
     ...(applicant.notes ?? []).map((note) => ({
       id: note.id,
       at: note.createdAt,

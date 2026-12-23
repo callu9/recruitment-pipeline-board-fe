@@ -1168,16 +1168,58 @@
   grid-template-columns: 40px minmax(0, 1fr) auto;
   gap: var(--space-3);
 }
-.recordList span:first-child,
-.recordList span:last-child {
+/* The three cells of a row, whether the row is plain or a button; what an evaluation row unfolds keeps its own colours. */
+.recordList :is(li, li > button) > span:first-child,
+.recordList :is(li, li > button) > span:last-child {
   color: var(--color-text-label);
 }
-.recordList span:first-child {
+.recordList :is(li, li > button) > span:first-child {
   font-variant-numeric: tabular-nums;
 }
-.recordList span:nth-child(2) {
+.recordList :is(li, li > button) > span:nth-child(2) {
   word-break: keep-all;
   overflow-wrap: anywhere;
+}
+/* A submitted evaluation is a row that unfolds: the same three cells as a button, then what it judged under its text. */
+.detailPanel .recordList li > button,
+.detailPanel .recordList li > button:hover {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: inherit;
+  gap: inherit;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  font-size: inherit;
+  line-height: inherit;
+  font-weight: inherit;
+  background: none;
+  text-align: left;
+}
+.detailPanel .recordList li > button:hover span:nth-child(2) {
+  text-decoration: underline;
+  text-underline-offset: var(--space-1);
+}
+.recordList button svg {
+  display: inline-block;
+  width: var(--space-4);
+  height: var(--space-4);
+  margin-left: var(--space-1);
+  color: var(--color-text-muted);
+  vertical-align: text-bottom;
+  transition: transform var(--duration-float);
+}
+.recordList button[aria-expanded='true'] svg {
+  transform: rotate(180deg);
+}
+.recordList li > div {
+  display: grid;
+  grid-column: 2 / -1;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-2);
+  padding-bottom: var(--space-2);
+  animation: fade var(--duration-float) var(--ease);
 }
 .memoRow {
   display: flex;

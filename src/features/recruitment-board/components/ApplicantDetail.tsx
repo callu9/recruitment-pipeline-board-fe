@@ -43,6 +43,7 @@ import type {
 } from '../model/applicant.types'
 import { getAllowedNextStages, getCurrentStageEvaluation } from '../model/stages'
 import { getCurrentPendingEvaluation, isRecruiting } from '../model/workspaceSelectors'
+import { EvaluationRecord } from './EvaluationRecord'
 import { FeedbackForm } from './FeedbackForm'
 import { RequirementList } from './RequirementList'
 import { fullDateLabel, stageLabel } from '../model/viewLabels'
@@ -148,13 +149,16 @@ export function ApplicantDetail({
   const latest = getLatestJudgements(applicant)
   // Without the applicant's position the requirements are unknown, not none.
   const requirementsUnavailable = Boolean(applicant.positionId) && !position
-  // The evaluation being written: the earliest pending one of this stage, or this stage's submitted one once its correction is asked for. A saved correction changes its version, which ends it.
+  // The evaluation being written: a submitted one of any stage once its correction is asked for, or else the earliest pending one of this stage. A saved correction changes its version, which ends it.
   const stageEvaluation = getCurrentStageEvaluation(applicant)
   const submitted = stageEvaluation?.status === 'SUBMITTED' ? stageEvaluation : undefined
   const [revising, setRevising] = useState('')
   const editing =
-    getCurrentPendingEvaluation(applicant) ??
-    (submitted && revising === version(submitted) ? submitted : undefined)
+    applicant.evaluations?.find(
+      (item) => item.status === 'SUBMITTED' && version(item) === revising,
+    ) ?? getCurrentPendingEvaluation(applicant)
+  // The evaluation row of 기록 that is unfolded.
+  const [openRecord, setOpenRecord] = useState('')
   // 단계 이동 of the ⋯ menu hands the foot to the move row, until this evaluation is edited again or saved.
   const [movingFor, setMovingFor] = useState('')
   const foot =
@@ -168,7 +172,10 @@ export function ApplicantDetail({
         ? 'REJECTED'
         : nextStages[0]
   // The written evaluation's own buttons leave while its form is open.
-  const actions = editing ? block.actions.filter((item) => !REVISE.includes(item)) : block.actions
+  const actions =
+    editing && editing === submitted
+      ? block.actions.filter((item) => !REVISE.includes(item))
+      : block.actions
   onCloseRef.current = onClose
   const focusWorkRef = useRef(focusWork)
   /** Opens the work's place in the panel and moves the focus there: the evaluation, the move row or a form by its title. */
@@ -288,11 +295,15 @@ export function ApplicantDetail({
       requestAnimationFrame(() => focusWorkRef.current('progress'))
     } else focusWork(title)
   }
-  function act(action: string) {
-    if (!REVISE.includes(action)) return focusWork(action)
-    setRevising(version(submitted))
+  /** Opens a submitted evaluation's form in the block, for its correction. */
+  function revise(evaluation?: ApplicantEvaluation) {
+    setRevising(version(evaluation))
     setMovingFor('')
     requestAnimationFrame(() => focusWorkRef.current('evaluation'))
+  }
+  function act(action: string) {
+    if (REVISE.includes(action)) revise(submitted)
+    else focusWork(action)
   }
   // Same save as 담당 업무 편집 → 새 메모: the owner and the work stay as they are.
   async function addMemo(event: FormEvent<HTMLFormElement>) {
@@ -674,13 +685,51 @@ export function ApplicantDetail({
               </summary>
               <div>
                 <ol className={styles.recordList}>
-                  {records.map((row) => (
-                    <li key={`${row.id}:${row.at}`}>
-                      <span>{shortDate(row.at)}</span>
-                      <span>{row.text}</span>
-                      <span>{row.author}</span>
-                    </li>
-                  ))}
+                  {records.map(({ id, at, text, author, evaluation }) => {
+                    const cells = (
+                      <>
+                        <span>{shortDate(at)}</span>
+                        <span>
+                          {text}
+                          {evaluation && <ChevronDownIcon aria-hidden="true" />}
+                        </span>
+                        <span>{author}</span>
+                      </>
+                    )
+                    return (
+                      <li key={`${id}:${at}`}>
+                        {evaluation ? (
+                          // A submitted evaluation unfolds in place: Enter and Space toggle it and the focus stays on the row.
+                          <button
+                            type="button"
+                            aria-expanded={openRecord === id}
+                            onClick={() => setOpenRecord(openRecord === id ? '' : id)}
+                          >
+                            {cells}
+                          </button>
+                        ) : (
+                          cells
+                        )}
+                        {evaluation && openRecord === id && (
+                          <div>
+                            <EvaluationRecord evaluation={evaluation} nice={requirements.nice} />
+                            {editing !== evaluation && (
+                              <div className={styles.blockActions}>
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  disabled={isPending || feedbackPending}
+                                  onClick={() => revise(evaluation)}
+                                >
+                                  평가 수정
+                                </Button>
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </li>
+                    )
+                  })}
                 </ol>
                 <form className={styles.memoRow} aria-busy={isPending} onSubmit={addMemo}>
                   <Input
