@@ -22,10 +22,12 @@ import {
   isTerminalStage,
 } from './stages'
 
-// One version for the stored mock data and the operation-form drafts: a reseed gives an existing applicant ID to another person, so both must stop reading what was saved before it.
+// One version for the stored mock data and the form drafts: a reseed gives an existing applicant ID, and the evaluation ID a stage move derives from it, to another person, so all of them must stop reading what was saved before it.
 export const STORAGE_VERSION = 'v2'
 export const operationDraftKey = (id: string, title = '') =>
   `recruitment-operation-draft:${STORAGE_VERSION}:${id}:${title}`
+export const feedbackDraftKey = (evaluationId: string) =>
+  `recruitment-feedback-draft:${STORAGE_VERSION}:${evaluationId}`
 
 export type ApplicantOperation =
   | { kind: 'schedule'; schedule: InterviewSchedule }

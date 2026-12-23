@@ -9,6 +9,7 @@ import {
   type ApplicantOwner,
   type SubmitApplicantFeedbackRequest,
 } from '../model/applicant.types'
+import { feedbackDraftKey } from '../model/operations'
 import { stageLabelForEvaluation } from '../model/viewLabels'
 
 export function FeedbackForm({
@@ -28,7 +29,7 @@ export function FeedbackForm({
   error?: string
   onSubmit: (values: SubmitApplicantFeedbackRequest) => void
 }) {
-  const draftKey = `recruitment-feedback-draft:${evaluation.id}`
+  const draftKey = feedbackDraftKey(evaluation.id)
   const [draft] = useState(() => {
     try {
       return JSON.parse(sessionStorage.getItem(draftKey) ?? 'null') as {

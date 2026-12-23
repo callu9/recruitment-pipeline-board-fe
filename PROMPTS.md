@@ -5811,6 +5811,15 @@ UIXU, 실험 설명, 억지 한글화나 slop이 많은 문장들 등 개선점�
   - 고치지 않고 알려 둘 것: 평가 초안 키(`recruitment-feedback-draft:{평가 ID}`, `FeedbackForm.tsx:31`)에는 버전이 없다. 시드의 평가 ID는 형식이 바뀌어(`evaluation-NNN` → `evaluation-NNN-{종류}`) 겹치지 않지만, 단계 이동 때 만들어지는 평가 ID(`evaluation-applicant-NNN-{종류}`)는 예전 시드와 새 시드에서 같을 수 있다. 코드로만 읽었고 재현하지 않았다(`미검증`). 이슈는 운영 폼 초안 키만 지목해 범위 밖으로 두었다.
   - 실행(Node v24.18.0, 이 worktree, 커밋 전 작업 트리): `npm run lint` exit 0. `npm run build` exit 0, 500kB 청크 경고만. `npx vitest run`에 바꾼 테스트 파일 세 개(`ApplicantOperations.test.tsx`, `RecruitmentManagement.test.tsx`, `mockDb.test.ts`)만 주면 39개 통과.
   - `npm run test`는 exit 1, 23파일 388개 중 13개 실패(88.85s)였다. `Test timed out in 5000ms` 8건과 `findByRole`이 요소를 기다리다 끝난 5건이며, 실행 직후 1분 load average가 258.15였다(같은 기기의 다른 세션이 iOS 시뮬레이터 테스트를 돌리고 있었다). `npx vitest run --maxWorkers=2`도 exit 1, 5개 실패(133.42s, 모두 `Test timed out`, 앞 실행과 겹치지 않는 테스트, load average 283–311). 시간 제한만 늘린 `npx vitest run --maxWorkers=2 --testTimeout=30000`은 exit 0, 23파일 388개 통과(79.63s, load average 321.15)였다. 부하가 없는 상태의 `npm run test` 통과는 이 커밋에서 확인하지 못했다(`미검증`).
+- 독립 리뷰 2회차 (Codex, head a14f20e). 아래 지적과 재현은 리뷰어 Codex의 것이며 내가 다시 실행한 것이 아니다.
+  - 리뷰어 지적(높음): 평가 초안 키 `recruitment-feedback-draft:{평가 ID}`(`FeedbackForm.tsx:31`)에 저장 버전이 없다. 단계 이동 때 만들어지는 평가 ID는 `evaluation-{지원자 ID}-{종류}`(`stages.ts:251`)라 시드를 바꾸기 전과 후가 같다. 예전 `applicant-006`에게 쓰던 초안(`evaluation-applicant-006-interview`)이 지금 그 ID를 쓰는 조상우의 평가 폼에 복원됐다. 1회차 처리에서 내가 "고치지 않고 알려 둘 것"으로 남긴 항목이다.
+- 위 지적의 처리(후속 커밋 2, 아래는 내가 한 것):
+  - 평가 초안 키를 만드는 `feedbackDraftKey`를 `operationDraftKey` 옆(`model/operations.ts`)에 두고 같은 `STORAGE_VERSION`을 쓰게 했다. 키는 `recruitment-feedback-draft:v2:{평가 ID}`가 되어 버전 없는 예전 키를 읽지 않는다. 이 키를 읽고 쓰는 `FeedbackForm.tsx`(32행에서 키를 만든다), 평가 저장 뒤에 지우는 `App.tsx:168`, 지원 건 삭제 때 지우는 `useApplicantOperation.ts:45`가 모두 이 함수를 쓴다. `grep -rn "recruitment-feedback-draft" src`에 남은 것은 이 함수와 새 테스트뿐이다.
+  - 테스트 `PR #40 R2: an evaluation draft saved before the reseed is not restored, and one saved since still is`(`App.workflow.test.tsx`)를 추가했다. 예전 형식 키에 점수 11을 넣고 평가 폼을 열면 점수와 코멘트가 비어 있다. 지금 형식 키에 점수 77을 넣고 다시 열면 77과 코멘트가 채워지고, 저장하면 그 키가 지워진다. 키를 예전 형식으로 되돌리면 `Expected the element to have value: null / Received: 11`로 실패하고, 되돌린 것을 복구하면 통과하는 것을 확인했다.
+  - `README.md:26`의 줄 번호 참조는 import가 늘어 `FeedbackForm.tsx:32`로 맞췄다. 같은 문단의 초안 삭제 명령은 접두사(`recruitment-feedback-draft:`)로 거르므로 새 키에도 그대로 맞는다.
+  - 실행(Node v24.18.0, 이 worktree, 이 커밋의 코드만 있는 작업 트리): `npm run lint` exit 0. `npm run test` exit 0, 24파일 421개 통과(38.01초, 직전 1분 load average 5.11). `npm run build` exit 0, 500kB 청크 경고만.
+  - 브라우저(헤드리스 Chrome, CDP, 개발 서버 5311, 1280px. 같은 PR의 다음 커밋 변경도 함께 있는 작업 트리에서 실행): `sessionStorage`에 예전 키 `recruitment-feedback-draft:evaluation-applicant-006-interview`(점수 11)를 넣고 조상우(`applicant-006`)를 카드에서 면접으로 옮기자 평가 `evaluation-applicant-006-interview`가 만들어졌다. 패널의 `면접 1회차 피드백` 폼은 점수와 코멘트가 비어 있었다. `recruitment-feedback-draft:v2:evaluation-applicant-006-interview`에 점수 77을 넣고 다시 열자 77과 코멘트가 채워졌다. 폼에 글을 쓰면 v2 키만 바뀌고 예전 키의 값은 그대로였다.
+  - 알려 둘 것: 버전 없는 예전 키는 지우지 않는다. 읽지 않을 뿐이며 탭을 닫으면 `sessionStorage`와 함께 사라진다.
 
 ### 연결 커밋
 
@@ -5835,6 +5844,18 @@ UIXU, 실험 설명, 억지 한글화나 slop이 많은 문장들 등 개선점�
   - 저장 키와 초안 키가 같은 버전 상수를 쓰게 하고, 예전 초안을 읽지 않는지 테스트로 고정
   - README, TECH_SPEC, LOCAL_BROWSER_TESTING의 v1 저장 키를 v2로 수정
   - 독립 리뷰 1회차의 지적 두 건과 처리를 기록
+  ```
+
+- 해시: 최종 동기화 대기
+- 예정 메시지(후속 2):
+
+  ```text
+  fix(seed-realism): 평가 초안 키에 저장 버전을 넣어 예전 초안이 다른 지원자에게 복원되지 않게 수정
+
+  - 단계 이동 때 만들어지는 평가 ID가 시드를 바꾸기 전과 같아 예전 초안이 새 지원자의 평가 폼에 복원되던 문제를 고침
+  - 평가 초안 키를 운영 폼 초안 키와 같은 버전 상수로 만드는 함수 하나에 모으고 읽기·쓰기·삭제가 모두 그 함수를 쓰게 함
+  - 예전 키의 초안은 복원되지 않고 지금 키의 초안은 복원되는지 테스트로 고정
+  - 독립 리뷰 2회차의 지적 한 건과 처리를 기록
   ```
 
 - 해시: 최종 동기화 대기

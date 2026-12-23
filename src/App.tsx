@@ -6,6 +6,7 @@ import { RecruitmentInsights } from './features/recruitment-board/components/Rec
 import { RecruitmentManagement } from './features/recruitment-board/components/RecruitmentManagement'
 import { useApplicantOperation } from './features/recruitment-board/api/useApplicantOperation'
 import {
+  feedbackDraftKey,
   getTransitionIssues,
   withCurrentAssignmentChecks,
   type ApplicantOperation,
@@ -164,7 +165,7 @@ function App() {
       }),
     onSuccess: (applicant, { evaluationId }) => {
       try {
-        sessionStorage.removeItem(`recruitment-feedback-draft:${evaluationId}`)
+        sessionStorage.removeItem(feedbackDraftKey(evaluationId))
       } catch {
         /* The confirmed save remains successful if draft cleanup is unavailable. */
       }

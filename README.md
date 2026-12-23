@@ -23,7 +23,7 @@ npm run build
 
 ### 데모 데이터를 처음 상태로 되돌리기
 
-지원자와 포지션은 브라우저 `localStorage`에 저장된다. 개발자 도구 콘솔에서 아래 키를 지우고 새로고침하면 시드 데이터가 다시 만들어진다(`src/mocks/mockDb.ts`). 이 방법은 지원자·포지션 데이터만 되돌린다. 입력 중이던 평가·운영 폼 초안은 그 탭의 `sessionStorage`에 남아 있어 같은 시드 ID의 폼에 다시 채워진다(`FeedbackForm.tsx:31`, `ApplicantOperations.tsx:84`). 초안까지 지우려면 탭을 닫거나 아래 마지막 명령으로 이 앱의 초안 키(`recruitment-feedback-draft:`, `recruitment-operation-draft:`로 시작)만 지운다. 코드로 확인했고 브라우저에서 실행하지는 않았다(`미검증`).
+지원자와 포지션은 브라우저 `localStorage`에 저장된다. 개발자 도구 콘솔에서 아래 키를 지우고 새로고침하면 시드 데이터가 다시 만들어진다(`src/mocks/mockDb.ts`). 이 방법은 지원자·포지션 데이터만 되돌린다. 입력 중이던 평가·운영 폼 초안은 그 탭의 `sessionStorage`에 남아 있어 같은 시드 ID의 폼에 다시 채워진다(`FeedbackForm.tsx:32`, `ApplicantOperations.tsx:84`). 초안까지 지우려면 탭을 닫거나 아래 마지막 명령으로 이 앱의 초안 키(`recruitment-feedback-draft:`, `recruitment-operation-draft:`로 시작)만 지운다. 코드로 확인했고 브라우저에서 실행하지는 않았다(`미검증`).
 
 ```js
 localStorage.removeItem('recruitment-pipeline-board:applicants:v2')

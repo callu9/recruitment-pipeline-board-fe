@@ -1,7 +1,11 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import type { Applicant, ApplicantOwner } from '../model/applicant.types'
-import { operationDraftKey, type ApplicantOperation } from '../model/operations'
+import {
+  feedbackDraftKey,
+  operationDraftKey,
+  type ApplicantOperation,
+} from '../model/operations'
 import { replaceApplicant } from '../model/applicantCache'
 import { applicantsQueryKey } from './useApplicantsQuery'
 import { getApplicantPending } from './applicantPending'
@@ -38,7 +42,7 @@ export function useApplicantOperation() {
       if (updated.deletedAt) {
         try {
           for (const evaluation of updated.evaluations ?? [])
-            sessionStorage.removeItem(`recruitment-feedback-draft:${evaluation.id}`)
+            sessionStorage.removeItem(feedbackDraftKey(evaluation.id))
           for (const key of Object.keys(sessionStorage))
             if (key.startsWith(operationDraftKey(id))) sessionStorage.removeItem(key)
         } catch {

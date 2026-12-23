@@ -104,6 +104,28 @@ test('restores unsubmitted feedback when closing and reopening detail', async ()
   expect(within(reopened).getByLabelText('코멘트')).toHaveValue('초안 유지')
   expect(loadApplicants()[0].evaluations?.[0].status).toBe('PENDING')
 })
+test('PR #40 R2: an evaluation draft saved before the reseed is not restored, and one saved since still is', async () => {
+  const evaluationId = loadApplicants()[0].evaluations![0].id
+  // The key as it was written before the storage version became part of it. A stage move names the evaluation after the applicant ID, so a reseed hands the same key to another person.
+  const before = `recruitment-feedback-draft:${evaluationId}`
+  sessionStorage.setItem(before, JSON.stringify({ score: '11', comment: 'v1 미저장 평가 초안' }))
+  await start()
+  openDetail()
+  const form = screen.getByRole('form', { name: '서류검토 피드백' })
+  expect(within(form).getByLabelText('점수')).toHaveValue(null)
+  expect(within(form).getByLabelText('코멘트')).toHaveValue('')
+  fireEvent.click(screen.getByRole('button', { name: '상세 패널 닫기' }))
+  const since = `recruitment-feedback-draft:v2:${evaluationId}`
+  sessionStorage.setItem(since, JSON.stringify({ score: '77', comment: '지금 쓰던 초안' }))
+  openDetail()
+  const reopened = screen.getByRole('form', { name: '서류검토 피드백' })
+  expect(within(reopened).getByLabelText('점수')).toHaveValue(77)
+  expect(within(reopened).getByLabelText('코멘트')).toHaveValue('지금 쓰던 초안')
+  // A confirmed save removes the draft it was written from, under the same key.
+  fireEvent.click(within(reopened).getByRole('button', { name: '피드백 저장' }))
+  await waitFor(() => expect(sessionStorage.getItem(since)).toBeNull())
+  expect(loadApplicants()[0].evaluations?.[0]).toMatchObject({ status: 'SUBMITTED', score: 77 })
+})
 test('keeps detail open when draft storage fails and discard is declined', async () => {
   await start()
   openDetail()
