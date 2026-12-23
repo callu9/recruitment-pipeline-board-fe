@@ -1021,6 +1021,232 @@ test('once the evaluation is written the foot is the move row, set to the stage 
   expect(within(detail).queryByRole('button', { name: '평가 수정' })).not.toBeInTheDocument()
 })
 
+// What the block and the foot show: every title with its pill, the lines of the next action, its buttons, and what the last row of the panel is.
+const shownIn = (detail: HTMLElement) => {
+  const block = within(detail).getAllByRole('heading', { level: 3 })[0]!.parentElement!
+  const foot = detail.lastElementChild as HTMLElement
+  return {
+    title: within(block)
+      .getAllByRole('heading', { level: 3 })
+      .map((heading) => Array.from(heading.childNodes, (node) => node.textContent)),
+    rows: Array.from(block.querySelectorAll('dl > div'), (row) => row.textContent),
+    tasks: Array.from(block.querySelectorAll('ul > li'), (task) => task.textContent),
+    buttons: within(block)
+      .queryAllByRole('button')
+      .map((button) => button.textContent),
+    forms: within(detail)
+      .queryAllByRole('form', { name: /피드백$/ })
+      .map((form) => form.getAttribute('aria-label')),
+    foot: [foot.getAttribute('aria-label'), ...Array.from(foot.children, (item) => item.tagName)],
+    footButtons: within(foot)
+      .getAllByRole('button')
+      .map((button) => button.textContent),
+  }
+}
+
+test('review 2: a correction is titled by its evaluation in place of the next action, and 취소 in the foot ends it: the block, the move row, the draft and the focus are as before', async () => {
+  const onSubmitFeedback = vi.fn()
+  const item: Applicant = {
+    ...screened({ result: 'HOLD', nextCheck: '과제 결과 확인' }),
+    followUps: [{ id: 'task-1', label: '결과 통보', dueDate: '2026-10-09', done: false }],
+  }
+  render(view(undefined, item, '2026-10-07', () => {}, { onSubmitFeedback }))
+  const detail = screen.getByRole('dialog')
+  const again = () => within(detail).getByRole('button', { name: '다시 평가' })
+  const before = shownIn(detail)
+  // The next action: its title and due pill, what was left to check, the open task, its buttons, the move row.
+  expect(before.title).toEqual([['후속 업무 처리', '2일 지연']])
+  expect(before.rows).toEqual(['확인할 것과제 결과 확인'])
+  expect(before.tasks).toEqual(['결과 통보 · 2026.10.09'])
+  expect(before.buttons).toContain('다시 평가')
+  expect(before.buttons.length).toBeGreaterThan(1)
+  expect(before.foot[0]).toBe('현재 채용 단계')
+  expect(before.footButtons).toEqual(['이동'])
+
+  fireEvent.click(again())
+  // The title names the evaluation the form is of, and nothing of the next action stands beside it.
+  const form = within(detail).getByRole('form', { name: '서류검토 피드백' })
+  expect(shownIn(detail)).toEqual({
+    title: [['서류검토 평가 수정']],
+    rows: [],
+    tasks: [],
+    buttons: [],
+    forms: ['서류검토 피드백'],
+    // 취소 is the first control of the foot, before what 보류 asks for.
+    foot: [null, 'BUTTON', 'INPUT', 'DIV', 'BUTTON'],
+    footButtons: ['취소', '평가 저장'],
+  })
+  const cancel = within(detail).getByRole('button', { name: '취소' })
+  expect(cancel).toHaveAttribute('type', 'button')
+  await waitFor(() => expect(form).toContainElement(document.activeElement as HTMLElement))
+  fireEvent.click(within(detail).getByRole('radio', { name: '합격' }))
+  fireEvent.change(within(form).getByLabelText('수정 사유'), { target: { value: '과제 통과' } })
+  fireEvent.change(within(form).getByLabelText('TypeScript 근거'), {
+    target: { value: '과제 · TypeScript' },
+  })
+  fireEvent.click(cancel)
+  // Nothing is saved, the screen is the one before, and the keyboard is on the button that opened the form.
+  expect(onSubmitFeedback).not.toHaveBeenCalled()
+  expect(shownIn(detail)).toEqual(before)
+  await waitFor(() => expect(again()).toHaveFocus())
+  // What was typed is the draft of the next try.
+  fireEvent.click(again())
+  const reopened = within(detail).getByRole('form', { name: '서류검토 피드백' })
+  expect(within(reopened).getByLabelText('수정 사유')).toHaveValue('과제 통과')
+  expect(within(reopened).getByLabelText('TypeScript 근거')).toHaveValue('과제 · TypeScript')
+  expect(within(detail).getByRole('radio', { name: '합격' })).toBeChecked()
+  expect(shownIn(detail).foot).toEqual([null, 'BUTTON', 'DIV', 'BUTTON'])
+})
+
+test('review 2: 평가 수정 of the block names the round of its interview in the title, the same evaluation the form is named for, and 취소 gives the focus back to it', async () => {
+  const item: Applicant = {
+    ...applicant,
+    stage: 'INTERVIEW',
+    evaluations: [
+      {
+        id: 'interview-evaluation',
+        type: 'INTERVIEW',
+        round: 1,
+        reviewer: '이서준',
+        dueDate: '2026-10-09',
+        status: 'SUBMITTED',
+        submittedAt: '2026-10-07',
+        result: 'PASS',
+      },
+    ],
+  }
+  render(view(undefined, item))
+  const detail = screen.getByRole('dialog')
+  const revise = () => within(detail).getByRole('button', { name: '평가 수정' })
+  const before = shownIn(detail)
+  fireEvent.click(revise())
+  expect(shownIn(detail)).toMatchObject({
+    title: [['면접 1회차 평가 수정']],
+    rows: [],
+    buttons: [],
+    forms: ['면접 1회차 피드백'],
+    footButtons: ['취소', '평가 저장'],
+  })
+  fireEvent.click(within(detail).getByRole('button', { name: '취소' }))
+  expect(shownIn(detail)).toEqual(before)
+  await waitFor(() => expect(revise()).toHaveFocus())
+})
+
+test('review 2: a first evaluation of the stage has no 취소 and its own title; 취소 of a correction opened from 기록 brings it back as it stood, with the focus on that row', async () => {
+  const past = screened({ active: false, reviewer: '이서준' }).evaluations![0]!
+  const item: Applicant = {
+    ...applicant,
+    stage: 'INTERVIEW',
+    schedule: {
+      round: 1,
+      date: '2026-10-08',
+      startTime: '14:00',
+      endTime: '15:00',
+      format: 'ONSITE',
+      location: '본사 3층 회의실 A',
+      interviewer: '이서준',
+      status: 'CONFIRMED',
+    },
+    evaluations: [
+      past,
+      {
+        id: 'interview-1',
+        type: 'INTERVIEW',
+        round: 1,
+        status: 'PENDING',
+        dueDate: '2026-10-08',
+        reviewer: '김하나',
+      },
+    ],
+  }
+  render(view(undefined, item))
+  const detail = screen.getByRole('dialog')
+  const row = within(detail).getByRole('button', { name: /서류검토 · 합격/ })
+  const revise = () => within(row.parentElement!).getByRole('button', { name: '평가 수정' })
+  const cancel = () => fireEvent.click(within(detail).getByRole('button', { name: '취소' }))
+  // The evaluation of this stage, never written: the title is the next action's and the foot has no 취소.
+  const before = shownIn(detail)
+  expect(before.title).toEqual([['평가 작성', '2일 지연']])
+  expect(before.rows).toHaveLength(3)
+  expect(before.forms).toEqual(['면접 1회차 피드백'])
+  expect(before.foot).toEqual([null, 'DIV', 'BUTTON'])
+  expect(before.footButtons).toEqual(['평가 저장'])
+
+  fireEvent.click(row)
+  fireEvent.click(revise())
+  expect(shownIn(detail)).toEqual({
+    title: [['서류검토 평가 수정']],
+    rows: [],
+    tasks: [],
+    buttons: [],
+    forms: ['서류검토 피드백'],
+    foot: [null, 'BUTTON', 'DIV', 'BUTTON'],
+    footButtons: ['취소', '평가 저장'],
+  })
+  fireEvent.change(within(detail).getByLabelText('수정 사유'), { target: { value: '근거 보완' } })
+  // The row is still unfolded: its 평가 수정 is back and takes the focus, in 기록 opened for it.
+  cancel()
+  expect(shownIn(detail)).toEqual(before)
+  await waitFor(() => expect(revise()).toHaveFocus())
+  expect(row.closest('details')).toHaveAttribute('open')
+  // The row was folded meanwhile: the focus goes to the row itself.
+  fireEvent.click(revise())
+  expect(within(detail).getByLabelText('수정 사유')).toHaveValue('근거 보완')
+  fireEvent.click(row)
+  expect(row).toHaveAttribute('aria-expanded', 'false')
+  cancel()
+  expect(shownIn(detail)).toEqual(before)
+  await waitFor(() => expect(row).toHaveFocus())
+})
+
+test('review 2: the move row that 단계 이동 put in the foot is back after 취소, and 단계 이동 picked during a correction leaves the correction for it', async () => {
+  const past = screened({ active: false, reviewer: '이서준' }).evaluations![0]!
+  const item: Applicant = {
+    ...applicant,
+    stage: 'INTERVIEW',
+    evaluations: [
+      past,
+      {
+        id: 'interview-1',
+        type: 'INTERVIEW',
+        round: 1,
+        status: 'PENDING',
+        dueDate: '2026-10-08',
+        reviewer: '김하나',
+      },
+    ],
+  }
+  render(view(undefined, item))
+  const detail = screen.getByRole('dialog')
+  const row = within(detail).getByRole('button', { name: /서류검토 · 합격/ })
+  const revise = () => within(row.parentElement!).getByRole('button', { name: '평가 수정' })
+  const moveOn = () => {
+    fireEvent.click(within(detail).getByLabelText('다른 작업'))
+    fireEvent.click(within(detail).getByRole('button', { name: '단계 이동' }))
+  }
+  // The rows of this stage's evaluation stay while the foot is the move row.
+  moveOn()
+  const moving = shownIn(detail)
+  expect(moving.forms).toEqual(['면접 1회차 피드백'])
+  expect(moving.foot[0]).toBe('현재 채용 단계')
+  fireEvent.click(row)
+  fireEvent.click(revise())
+  expect(shownIn(detail).footButtons).toEqual(['취소', '평가 저장'])
+  // A value typed in the correction does not take the move row from the screen it came from.
+  fireEvent.change(within(detail).getByLabelText('수정 사유'), { target: { value: '근거 보완' } })
+  fireEvent.click(within(detail).getByRole('button', { name: '취소' }))
+  expect(shownIn(detail)).toEqual(moving)
+  await waitFor(() => expect(revise()).toHaveFocus())
+  // 단계 이동 during a correction: the correction is left as by 취소, so no correction is ever without its 취소.
+  fireEvent.click(revise())
+  expect(shownIn(detail).title).toEqual([['서류검토 평가 수정']])
+  moveOn()
+  expect(shownIn(detail)).toEqual(moving)
+  await waitFor(() => expect(within(detail).getByLabelText('이동할 단계')).toHaveFocus())
+  fireEvent.click(revise())
+  expect(within(detail).getByLabelText('수정 사유')).toHaveValue('근거 보완')
+})
+
 test('a move that fails brings the move row back with the focus on it, not left on the close button', () => {
   const show = (item: Applicant, isPending = false) =>
     view(undefined, item, '2026-10-07', () => {}, { isPending })

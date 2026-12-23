@@ -46,7 +46,7 @@ import { getCurrentPendingEvaluation, isRecruiting } from '../model/workspaceSel
 import { EvaluationRecord } from './EvaluationRecord'
 import { FeedbackForm } from './FeedbackForm'
 import { RequirementList } from './RequirementList'
-import { fullDateLabel, stageLabel } from '../model/viewLabels'
+import { fullDateLabel, stageLabel, stageLabelForEvaluation } from '../model/viewLabels'
 
 // The steps of the hiring line; an applicant who was rejected gets one line instead.
 const STEPS = [
@@ -152,14 +152,23 @@ export function ApplicantDetail({
   // The evaluation being written: a submitted one of any stage once its correction is asked for, or else the earliest pending one of this stage. A saved correction changes its version, which ends it.
   const stageEvaluation = getCurrentStageEvaluation(applicant)
   const submitted = stageEvaluation?.status === 'SUBMITTED' ? stageEvaluation : undefined
+  const pending = getCurrentPendingEvaluation(applicant)
   const [revising, setRevising] = useState('')
   const editing =
     applicant.evaluations?.find(
       (item) => item.status === 'SUBMITTED' && version(item) === revising,
-    ) ?? getCurrentPendingEvaluation(applicant)
+    ) ?? pending
+  // A correction has the block to itself: a title that names its evaluation, and nothing of the next action until it is saved or left.
+  const correcting = editing !== pending ? editing : undefined
+  const { status, rows, tasks, actions } = correcting
+    ? { status: undefined, rows: [], tasks: [], actions: [] }
+    : block
+  // Where the correction was opened from, for 취소 to give the focus back: the row of 기록, or null for the block's own button.
+  const revisedFrom = useRef<HTMLElement | null>(null)
+  const reviseButton = useRef<HTMLButtonElement>(null)
   // The evaluation row of 기록 that is unfolded.
   const [openRecord, setOpenRecord] = useState('')
-  // 단계 이동 of the ⋯ menu hands the foot to the move row, until this evaluation is edited again or saved.
+  // 단계 이동 of the ⋯ menu hands the foot to the move row, until the evaluation of this stage is edited again or saved. A correction takes the foot over it and gives it back.
   const [movingFor, setMovingFor] = useState('')
   const foot =
     editing && movingFor !== version(editing) ? 'evaluate' : nextStages.length ? 'move' : 'none'
@@ -171,11 +180,6 @@ export function ApplicantDetail({
       : submitted?.result === 'FAIL' && nextStages.includes('REJECTED')
         ? 'REJECTED'
         : nextStages[0]
-  // The written evaluation's own buttons leave while its form is open.
-  const actions =
-    editing && editing === submitted
-      ? block.actions.filter((item) => !REVISE.includes(item))
-      : block.actions
   onCloseRef.current = onClose
   const focusWorkRef = useRef(focusWork)
   /** Opens the work's place in the panel and moves the focus there: the evaluation, the move row or a form by its title. */
@@ -290,16 +294,33 @@ export function ApplicantDetail({
     setMenuOpen(false)
     if (title === '단계 정정') onCorrection(menuToggle.current ?? undefined)
     else if (title === '단계 이동') {
-      setMovingFor(version(editing))
+      // The move row belongs to the screen under a correction: one in progress is left as 취소 leaves it.
+      setRevising('')
+      setMovingFor(version(pending))
       // The move row is there after this render.
       requestAnimationFrame(() => focusWorkRef.current('progress'))
     } else focusWork(title)
   }
-  /** Opens a submitted evaluation's form in the block, for its correction. */
-  function revise(evaluation?: ApplicantEvaluation) {
+  /** Opens a submitted evaluation's form in the block, for its correction. `row` is the row of 기록 it was asked from. */
+  function revise(evaluation?: ApplicantEvaluation, row: HTMLElement | null = null) {
+    revisedFrom.current = row
     setRevising(version(evaluation))
-    setMovingFor('')
     requestAnimationFrame(() => focusWorkRef.current('evaluation'))
+  }
+  /** Leaves a correction unsaved: the screen is the one before it, what was typed stays as the draft, and the focus goes back to the button that opened it. */
+  function cancelRevision() {
+    setRevising('')
+    // That button is back after this render.
+    requestAnimationFrame(() => {
+      const row = revisedFrom.current
+      // A row folded meanwhile has only its own button.
+      const opener = row
+        ? (row.querySelector<HTMLElement>(':scope > div button') ?? row.querySelector('button'))
+        : reviseButton.current
+      const records = opener?.closest('details')
+      if (records) records.open = true
+      opener?.focus()
+    })
   }
   function act(action: string) {
     if (REVISE.includes(action)) revise(submitted)
@@ -584,28 +605,33 @@ export function ApplicantDetail({
                   className={styles.stageBlock}
                   hidden={
                     !(
-                      block.status ||
-                      block.rows.length ||
-                      block.tasks.length ||
+                      status ||
+                      rows.length ||
+                      tasks.length ||
                       actions.length ||
                       editing ||
                       (openForm && openForm !== CONTACT)
                     )
                   }
                 >
-                  {block.status && (
+                  {correcting && (
                     <h3 className={styles.blockTitle}>
-                      {block.status.label}
-                      {block.status.when && (
-                        <span className={styles.status} data-tone={block.status.tone}>
-                          {block.status.when}
+                      {`${stageLabelForEvaluation(correcting.type, correcting.round)} 평가 수정`}
+                    </h3>
+                  )}
+                  {status && (
+                    <h3 className={styles.blockTitle}>
+                      {status.label}
+                      {status.when && (
+                        <span className={styles.status} data-tone={status.tone}>
+                          {status.when}
                         </span>
                       )}
                     </h3>
                   )}
-                  {block.rows.length > 0 && (
+                  {rows.length > 0 && (
                     <dl className={styles.detailList}>
-                      {block.rows.map(({ label, value, link }) => (
+                      {rows.map(({ label, value, link }) => (
                         <div key={label}>
                           <dt>{label}</dt>
                           <dd>
@@ -623,9 +649,9 @@ export function ApplicantDetail({
                       ))}
                     </dl>
                   )}
-                  {block.tasks.length > 0 && (
+                  {tasks.length > 0 && (
                     <ul className={styles.blockTasks}>
-                      {block.tasks.map((task, index) => (
+                      {tasks.map((task, index) => (
                         <li key={index}>{task}</li>
                       ))}
                     </ul>
@@ -637,7 +663,11 @@ export function ApplicantDetail({
                       requirements={requirements}
                       latest={latest}
                       footSlot={foot === 'evaluate' ? footSlot : null}
-                      onEdit={() => setMovingFor('')}
+                      onEdit={() => {
+                        // A correction has the foot already; the move row of the screen under it stays.
+                        if (!correcting) setMovingFor('')
+                      }}
+                      onCancel={correcting && cancelRevision}
                       unavailable={requirementsUnavailable}
                       onRetry={onRetryPositions}
                       isPending={feedbackPending}
@@ -657,6 +687,7 @@ export function ApplicantDetail({
                       {actions.map((action) => (
                         <Button
                           key={action}
+                          ref={REVISE.includes(action) ? reviseButton : undefined}
                           type="button"
                           variant="outline"
                           disabled={isPending || feedbackPending}
@@ -719,7 +750,9 @@ export function ApplicantDetail({
                                   type="button"
                                   variant="outline"
                                   disabled={isPending || feedbackPending}
-                                  onClick={() => revise(evaluation)}
+                                  onClick={(event) =>
+                                    revise(evaluation, event.currentTarget.closest('li'))
+                                  }
                                 >
                                   평가 수정
                                 </Button>

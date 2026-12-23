@@ -1255,6 +1255,10 @@
 .detailFoot > [data-slot='input'] {
   flex: 1;
 }
+/* 취소 of a correction keeps the left edge, whether or not 보류 puts its input beside it. */
+.detailFoot > button:first-child {
+  margin-inline-end: auto;
+}
 /* A toast shown in the panel sits above the foot, not on it: a saved evaluation hands the foot to the move row, which has to stay in reach. :has() because the foot and the toasts trade places in the panel as the foot is replaced. */
 .detailPanel:has(> .detailFoot) [data-sonner-toaster][data-y-position='bottom'] {
   bottom: calc(var(--height-md) + var(--space-3) * 3 + 1px);
@@ -1511,6 +1515,8 @@
   place-items: center;
   height: var(--height-md);
   padding: 0 var(--space-4);
+  /* A choice is one line: where the foot is too narrow for all of it, the save goes to the next line. */
+  white-space: nowrap;
   border: 1px solid var(--color-border-strong);
   border-radius: var(--radius-md);
   font-weight: var(--font-weight-medium);
@@ -2029,6 +2035,10 @@ textarea:focus-visible {
   .detailFoot > [data-slot='input'] {
     flex-basis: 100%;
     order: -1;
+  }
+  /* The results take the room here and look like 취소, so it stands a step apart from them. */
+  .detailFoot > button:first-child {
+    margin-inline-end: var(--space-2);
   }
   /* The foot is two lines while a 보류 result asks what to check. */
   .detailPanel:has(> .detailFoot > [data-slot='input'])

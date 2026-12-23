@@ -47,6 +47,7 @@ export function FeedbackForm({
   latest,
   footSlot,
   onEdit,
+  onCancel,
   unavailable = false,
   onRetry,
   isPending,
@@ -57,6 +58,8 @@ export function FeedbackForm({
   footSlot: Element | null
   /** A change of any value: the foot comes back to the evaluation. */
   onEdit: () => void
+  /** A correction can be left unsaved: 취소 comes first in the foot. A first evaluation has none. */
+  onCancel?: () => void
   evaluation: ApplicantEvaluation
   requirements: { must: string[]; nice: string[] }
   /** The newest verdict on each requirement: it fills the row and names the step it came from. */
@@ -210,6 +213,11 @@ export function FeedbackForm({
         // Outside the form in the page, so each control names it as its form.
         createPortal(
           <>
+            {onCancel && (
+              <Button type="button" variant="outline" disabled={isPending} onClick={onCancel}>
+                취소
+              </Button>
+            )}
             {result === 'HOLD' && (
               <Input
                 form={formId}
