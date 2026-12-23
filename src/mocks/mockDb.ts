@@ -2,6 +2,7 @@ import {
   applyApplicantOperation,
   createApplication,
   findEmailConflict,
+  getRequirements,
   STORAGE_VERSION,
   validatePosition,
   type ApplicantOperation,
@@ -263,7 +264,11 @@ export function savePosition(input: Position) {
   validatePosition(input)
   if (!APPLICANT_ROLES.includes(input.role)) throw new Error('직무를 확인해 주세요.')
   const positions = loadPositions()
-  const position = { ...input, id: input.id || crypto.randomUUID() }
+  const position = {
+    ...input,
+    id: input.id || crypto.randomUUID(),
+    requirements: getRequirements(input),
+  }
   localStorage.setItem(
     POSITIONS_STORAGE_KEY,
     JSON.stringify(

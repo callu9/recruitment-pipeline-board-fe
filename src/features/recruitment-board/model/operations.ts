@@ -1,12 +1,15 @@
 import {
   APPLICANT_OWNERS,
+  EVALUATION_RESULTS,
   SCHEDULE_STATUS_LABELS,
   LIFECYCLE_LABELS,
   OFFER_STATUS_LABELS,
+  VERDICTS,
   type Applicant,
   type ApplicantOwner,
   type ApplicantStage,
   type ApplicantIntake,
+  type EvaluationResult,
   type InterviewSchedule,
   type Position,
   type ApplicantTimelineEvent,
@@ -701,33 +704,35 @@ export function withCurrentAssignmentChecks(
       }
     : applicant
 }
-export function getEvaluationCriteria(position?: Position) {
-  return [
-    ...new Set(
-      (position?.evaluationCriteria ?? '')
-        .split('\n')
-        .map((line) => line.trim())
-        .filter(Boolean),
-    ),
-  ]
+/** A position's requirements as an evaluation reads them: trimmed, without blank or repeated names. A name in both lists counts as a must. */
+export function getRequirements(position?: Pick<Position, 'requirements'>) {
+  const taken = new Set<string>()
+  const clean = (list: unknown) =>
+    (Array.isArray(list) ? list : [])
+      .map((item) => (typeof item === 'string' ? item.trim() : ''))
+      .filter((item) => item && !taken.has(item) && taken.add(item))
+  return { must: clean(position?.requirements?.must), nice: clean(position?.requirements?.nice) }
 }
-export function getCriteriaScoreIssue(criteria: string[], scores: unknown): string | null {
-  if (scores === undefined)
-    return criteria.length ? '포지션 평가 기준별 점수를 입력해 주세요.' : null
-  if (
-    !Array.isArray(scores) ||
-    scores.length !== criteria.length ||
-    new Set(scores.map((item) => item?.criterion)).size !== criteria.length ||
-    !scores.every(
+/** Whether an evaluation can be saved: one of the three results, every requirement judged exactly once, and what is left to check when the result is HOLD. */
+export function isValidEvaluation(
+  requirements: string[],
+  value: { judgements?: unknown; result?: unknown; nextCheck?: unknown },
+) {
+  const { judgements, result, nextCheck } = value
+  return (
+    EVALUATION_RESULTS.includes(result as EvaluationResult) &&
+    Array.isArray(judgements) &&
+    judgements.length === requirements.length &&
+    new Set(judgements.map((item) => item?.requirement)).size === requirements.length &&
+    judgements.every(
       (item) =>
-        criteria.includes(item?.criterion) &&
-        Number.isInteger(item?.score) &&
-        item.score >= 1 &&
-        item.score <= 5,
-    )
+        requirements.includes(item?.requirement) &&
+        VERDICTS.includes(item?.verdict) &&
+        (item.note === undefined || typeof item.note === 'string'),
+    ) &&
+    (nextCheck === undefined || typeof nextCheck === 'string') &&
+    (result !== 'HOLD' || Boolean((nextCheck as string | undefined)?.trim()))
   )
-    return '포지션 평가 기준마다 1–5점을 한 번씩 입력해 주세요.'
-  return null
 }
 
 export function getTransitionIssues(
@@ -756,6 +761,8 @@ export function getTransitionIssues(
     warnings.push('필요한 면접 회차의 평가가 완료되지 않았습니다.')
   if (
     target !== 'REJECTED' &&
+    // 처우협의 has no evaluation to finish.
+    STAGE_EVALUATION_TYPES[applicant.stage] &&
     (getCurrentStageEvaluation(applicant)?.status !== 'SUBMITTED' ||
       applicant.evaluations?.some(
         (evaluation) =>
@@ -917,7 +924,14 @@ export function validatePosition(position: Position) {
       position.requiredInterviewRounds > 20)
   )
     throw new Error('면접 회차는 1–20으로 입력해 주세요.')
-  for (const value of [position.description, position.evaluationCriteria, position.assignment])
+  for (const value of [position.description, position.assignment])
     if (value !== undefined && typeof value !== 'string')
       throw new Error('포지션 설명을 확인해 주세요.')
+  const isList = (value: unknown) =>
+    Array.isArray(value) && value.every((item) => typeof item === 'string')
+  if (
+    position.requirements !== undefined &&
+    !(isList(position.requirements?.must) && isList(position.requirements?.nice))
+  )
+    throw new Error('포지션 설명을 확인해 주세요.')
 }

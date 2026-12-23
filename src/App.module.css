@@ -1233,30 +1233,221 @@
 .detailSection p {
   color: var(--color-text-muted);
 }
-.evaluationList {
+/* Requirements: one row each, read (the newest verdict and its ground) or written (three choices and a ground). */
+.rq {
   display: grid;
-  gap: var(--space-3);
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--height-row);
+  border-top: 1px solid var(--color-border);
 }
-.evaluation {
-  display: grid;
-  grid-template-columns: 1fr auto;
-  gap: var(--space-1) var(--space-2);
+.rqRead {
+  grid-template-columns: minmax(0, 1fr) 104px minmax(0, 1fr);
 }
-.evaluation > span:first-child {
-  font-weight: var(--font-weight-semibold);
+.rqEdit {
+  grid-template-columns: minmax(0, 1fr) repeat(3, var(--height-row)) 128px;
 }
-.evaluation small {
-  grid-column: 1 / -1;
-  color: var(--color-text-muted);
+.rqHead {
+  min-height: var(--height-xs);
+  border-top: 0;
+  color: var(--color-text-label);
+  text-align: center;
+}
+.rqHead span:last-child {
+  text-align: left;
+}
+.rqHead,
+.rqKind,
+.rq small,
+.rqVerdict,
+.rqWhy,
+.rqNice > summary,
+.detailPanel .rq [data-slot='input'] {
   font-size: var(--font-size-xs);
   line-height: var(--line-height-xs);
 }
-.evaluation p,
-.evaluation > button {
-  grid-column: 1 / -1;
+.rq small {
+  margin-left: var(--space-2);
+  color: var(--color-text-label);
 }
-.evaluation > button {
-  justify-self: start;
+.rqKind {
+  padding: var(--space-3) 0 var(--space-1);
+  color: var(--color-text-label);
+  font-weight: var(--font-weight-medium);
+}
+.rqVerdict {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--color-text-muted);
+  white-space: nowrap;
+}
+.rqVerdict svg,
+.rqOption svg,
+.rqNice > summary svg {
+  flex: none;
+  width: var(--space-4);
+  height: var(--space-4);
+}
+.rqVerdict svg {
+  color: var(--color-text-label);
+}
+.rqVerdict[data-verdict='MET'] svg {
+  color: var(--color-ok);
+}
+.rqVerdict[data-verdict='UNMET'] {
+  color: var(--color-text);
+  font-weight: var(--font-weight-medium);
+}
+.rqVerdict[data-verdict='UNMET'] svg {
+  color: var(--color-late-text);
+}
+.rqWhy {
+  overflow: hidden;
+  color: var(--color-text-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* A choice is a 28px box over an invisible radio, so the keyboard and the name stay the radio's. */
+.rqOption,
+.resultChoice label {
+  position: relative;
+}
+.rqOption {
+  display: grid;
+  place-items: center;
+}
+.rqOption input,
+.resultChoice input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.rqOption span {
+  display: grid;
+  place-items: center;
+  width: var(--height-sm);
+  height: var(--height-sm);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  color: var(--color-text-label);
+  transition:
+    background-color var(--duration-float),
+    border-color var(--duration-float),
+    color var(--duration-float),
+    transform var(--duration-float);
+}
+.rqOption input:hover + span {
+  border-color: var(--color-text-label);
+  color: var(--color-text-muted);
+}
+.rqOption input:checked + span {
+  border-color: var(--color-text-muted);
+  color: var(--color-surface);
+  background: var(--color-text-muted);
+}
+.rqOption input[value='MET']:checked + span {
+  border-color: var(--color-ok);
+  background: var(--color-ok);
+}
+.rqOption input[value='UNMET']:checked + span {
+  border-color: var(--color-late-text);
+  background: var(--color-late-text);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .rqOption input:active + span {
+    transform: scale(0.9);
+  }
+}
+.rqOption input:focus-visible + span,
+.resultChoice input:focus-visible + span {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+}
+.detailPanel .rq [data-slot='input'] {
+  height: var(--height-sm);
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-md);
+}
+.rqNice {
+  border-top: 1px solid var(--color-border);
+}
+.rqNice > summary {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-3) 0;
+  color: var(--color-text-label);
+  font-weight: var(--font-weight-medium);
+  list-style: none;
+  cursor: pointer;
+}
+.rqNice > summary::-webkit-details-marker {
+  display: none;
+}
+.rqNice > summary svg {
+  transition: transform var(--duration-float) var(--ease);
+}
+.rqNice[open] > summary svg {
+  transform: rotate(180deg);
+}
+/* What arrives fades in: the block after a save, the form when it is asked for, the 우대 rows and what 보류 asks. */
+.rqList,
+.evaluationForm,
+.rqNice[open] > .rq,
+.evaluationFoot > [data-slot='input'] {
+  animation: fade var(--duration-float) var(--ease);
+}
+.evaluationForm > label {
+  display: grid;
+  gap: var(--space-1);
+  margin-top: var(--space-3);
+  color: var(--color-text-muted);
+  font-weight: var(--font-weight-medium);
+}
+.evaluationForm p[role='alert'] {
+  margin-top: var(--space-2);
+  color: var(--color-danger);
+  font-weight: var(--font-weight-semibold);
+}
+/* The result and the save: three choices that look like buttons, the picked one in the accent. */
+.evaluationFoot {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+}
+.evaluationFoot > [data-slot='input'] {
+  flex: 1;
+}
+.resultChoice {
+  display: flex;
+  gap: var(--space-1);
+}
+.resultChoice span {
+  display: grid;
+  place-items: center;
+  height: var(--height-md);
+  padding: 0 var(--space-4);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-md);
+  font-weight: var(--font-weight-medium);
+  transition:
+    background-color var(--duration-float),
+    border-color var(--duration-float),
+    color var(--duration-float);
+}
+.resultChoice input:hover + span {
+  background: var(--color-lane);
+}
+.resultChoice input:checked + span {
+  border-color: var(--color-brand);
+  color: var(--color-brand-text);
+  background: var(--color-brand-bg);
 }
 .feedbackForm {
   display: grid;
@@ -1290,8 +1481,7 @@
 .feedbackForm button {
   justify-self: end;
 }
-.feedbackForm p,
-.evaluationComment {
+.feedbackForm p {
   grid-column: 1 / -1;
 }
 .feedbackForm p[role='alert'] {
@@ -1760,5 +1950,41 @@ textarea:focus-visible {
   .detailFoot [data-slot='native-select-wrapper'] {
     flex: 1;
     width: auto;
+  }
+  /* A written requirement keeps its three choices on the first line; the ground takes the next. */
+  .rqEdit {
+    grid-template-columns: minmax(0, 1fr) repeat(3, var(--height-row));
+    padding-top: var(--space-1);
+  }
+  .detailPanel .rqEdit [data-slot='input'] {
+    grid-column: 1 / -1;
+    margin-bottom: var(--space-2);
+    /* The shared input's mobile size: a smaller one makes iOS zoom in on focus. */
+    font-size: var(--font-size-md);
+    line-height: var(--line-height-md);
+  }
+  .rqHead span:last-child {
+    display: none;
+  }
+  .rqRead {
+    grid-template-columns: minmax(0, 1fr) 104px;
+    padding: var(--space-2) 0;
+  }
+  .rqRead .rqWhy {
+    grid-column: 1 / -1;
+  }
+  .evaluationFoot {
+    flex-wrap: wrap;
+  }
+  .evaluationFoot > [data-slot='input'] {
+    flex-basis: 100%;
+    order: -1;
+  }
+  .resultChoice,
+  .resultChoice label {
+    flex: 1;
+  }
+  .resultChoice span {
+    padding: 0;
   }
 }

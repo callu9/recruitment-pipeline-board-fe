@@ -7,6 +7,7 @@ import {
   type ApplicantTimelineEvent,
   type EvaluationType,
   type Position,
+  type RequirementJudgement,
 } from '../features/recruitment-board/model/applicant.types'
 import {
   getLocalDateString,
@@ -41,8 +42,74 @@ function addDays(today: string, offset: number) {
   return `${value.getFullYear()}-${pad(value.getMonth() + 1)}-${pad(value.getDate())}`
 }
 
+// 요건 이름과, 시드 평가가 이력서에서 그 요건을 확인하는 기준: 숫자는 경력 연수, 글자는 그중 하나가 있으면 되는 기술 이름.
+type SeedRequirement = [name: string, years: number, ...skills: string[]]
+const SEED_REQUIREMENTS: Record<
+  ApplicantRole,
+  { must: SeedRequirement[]; nice: SeedRequirement[] }
+> = {
+  '프론트엔드 개발자': {
+    must: [
+      ['React 3년 이상', 3, 'React'],
+      ['TypeScript', 0, 'TypeScript'],
+      ['웹 접근성', 0, '웹 접근성'],
+    ],
+    nice: [
+      ['디자인 시스템', 0, '디자인 시스템'],
+      ['성능 최적화', 0, '성능 최적화'],
+    ],
+  },
+  '백엔드 개발자': {
+    must: [
+      ['서버 개발 4년 이상', 4],
+      ['RDB 설계', 0, 'PostgreSQL', 'MySQL'],
+      ['클라우드 운영', 0, 'AWS', 'Kubernetes', 'Terraform'],
+    ],
+    nice: [['Kotlin 또는 Go', 0, 'Kotlin', 'Go']],
+  },
+  '프로덕트 디자이너': {
+    must: [
+      ['제품 디자인 3년 이상', 3],
+      ['Figma', 0, 'Figma'],
+      ['프로토타이핑', 0, '프로토타이핑'],
+    ],
+    nice: [
+      ['디자인 시스템', 0, '디자인 시스템'],
+      ['사용자 리서치', 0, '사용자 리서치'],
+    ],
+  },
+  '프로덕트 매니저': {
+    must: [
+      ['PM 5년 이상', 5],
+      ['지표 설계', 0, '지표 설계'],
+      ['로드맵 수립', 0, '로드맵 수립'],
+    ],
+    nice: [['실험 운영', 0, '실험 운영']],
+  },
+  '데이터 분석가': {
+    must: [
+      ['SQL', 0, 'SQL'],
+      ['실험 설계', 0, '실험 설계'],
+      ['대시보드 구축', 0, '대시보드 구축', 'Tableau'],
+    ],
+    nice: [['Python', 0, 'Python']],
+  },
+  'QA 엔지니어': {
+    must: [
+      ['테스트 설계', 0, '테스트 설계'],
+      ['테스트 자동화', 0, '테스트 자동화', 'Playwright'],
+      ['CI 운영', 0, 'CI'],
+    ],
+    nice: [['API 테스트', 0, 'API 테스트']],
+  },
+}
+const seedRequirements = (role: ApplicantRole) => ({
+  must: SEED_REQUIREMENTS[role].must.map(([name]) => name),
+  nice: SEED_REQUIREMENTS[role].nice.map(([name]) => name),
+})
+
 export function createSeedPositions(today = getLocalDateString()): Position[] {
-  return [
+  const positions: Position[] = [
     {
       id: 'position-frontend',
       title: '프론트엔드 개발자',
@@ -98,6 +165,10 @@ export function createSeedPositions(today = getLocalDateString()): Position[] {
       status: 'CLOSED',
     },
   ]
+  return positions.map((position) => ({
+    ...position,
+    requirements: seedRequirements(position.role),
+  }))
 }
 
 export const SEED_POSITIONS = createSeedPositions()
@@ -191,23 +262,39 @@ const SEED_SOURCES = [
   '직접 지원',
 ]
 
-// 단계를 통과했거나 현재 단계에서 평가를 마친 문장과, 그 단계에서 불합격한 문장.
-const SEED_EVALUATION_COMMENTS: Record<EvaluationType, { pass: [string, string]; fail: string }> = {
-  SCREEN: {
-    pass: [
-      '경력과 프로젝트 경험이 직무 요건에 맞습니다.',
-      '포트폴리오에서 문제 해결 과정이 잘 드러납니다.',
-    ],
-    fail: '직무 관련 경력이 요건에 미치지 못합니다.',
-  },
-  INTERVIEW: {
-    pass: ['협업 경험과 의사소통이 좋았습니다.', '기술 질문에 근거를 들어 답했습니다.'],
-    fail: '기술 질문 답변이 기대 수준에 미치지 못했습니다.',
-  },
-  FINAL: {
-    pass: ['최종 검토에서 채용 의견이 모였습니다.', '제안할 처우 조건을 정리했습니다.'],
-    fail: '희망 연봉과 제안 조건의 차이를 좁히지 못했습니다.',
-  },
+/**
+ * 시드 평가의 요건별 판정. 서류 평가는 이력서에 적힌 것만 본다: 경력 연수가 모자라면 미충족, 기술이 이력서에 없으면 미확인.
+ * 면접 평가는 서류 판정을 이어받아 미확인으로 남은 필수 요건을 확인한다. 불합격 평가에는 미충족인 필수 요건이 하나는 있다.
+ */
+function seedJudgements(
+  role: ApplicantRole,
+  years: number,
+  skills: string[],
+  type: EvaluationType,
+  failed: boolean,
+): RequirementJudgement[] {
+  const { must, nice } = SEED_REQUIREMENTS[role]
+  const judge = ([requirement, needed, ...names]: SeedRequirement): RequirementJudgement => {
+    const skill = names.find((name) => skills.includes(name))
+    if (names.length && !skill) return { requirement, verdict: 'UNKNOWN' }
+    if (years < needed) return { requirement, verdict: 'UNMET', note: `경력 ${years}년` }
+    return { requirement, verdict: 'MET', note: needed ? `경력 ${years}년` : `이력서 · ${skill}` }
+  }
+  const judged = must.map(judge)
+  if (type === 'INTERVIEW')
+    for (const item of judged)
+      if (item.verdict === 'UNKNOWN') Object.assign(item, { verdict: 'MET', note: '면접 확인' })
+  if (failed && !judged.some(({ verdict }) => verdict === 'UNMET')) {
+    // 이력서로 걸러지지 않은 불합격: 확인하지 못한 필수 요건(없으면 마지막 필수 요건)이 사유다.
+    const cause =
+      must.findLast(([, , ...names]) => names.length && !names.some((n) => skills.includes(n))) ??
+      must.at(-1)!
+    Object.assign(judged[must.indexOf(cause)], {
+      verdict: 'UNMET',
+      note: type === 'INTERVIEW' ? '실무 경험 확인 안 됨' : '이력서에 관련 경험 없음',
+    })
+  }
+  return [...judged, ...nice.map(judge)]
 }
 
 const STAGE_PATH: ApplicantStage[] = ['DOCUMENT_REVIEW', 'INTERVIEW', 'OFFER', 'HIRED']
@@ -239,13 +326,21 @@ export function createSeedApplicants(
     const daysAgo = 7 + ((index * 7) % 50)
     const appliedDay = addDays(today, -daysAgo)
     const id = `applicant-${String(number).padStart(3, '0')}`
-    const experienceYears = (index % 10) + 1
+    const rejectedFrom = index % 3
+    // 서류를 통과한 지원자는 그 직무의 경력 요건을 채운다(합격 평가에 미충족인 경력 요건이 없도록).
+    const passedScreen =
+      stage !== 'DOCUMENT_REVIEW' && !(stage === 'REJECTED' && rejectedFrom === 0)
+    const neededYears = Math.max(...SEED_REQUIREMENTS[role].must.map(([, years]) => years))
+    const experienceYears = Math.max(
+      (index % 10) + 1,
+      passedScreen && neededYears ? neededYears + (index % 3) : 0,
+    )
     // 같은 직무 안에서 몇 번째 지원자인지에 따라 직장과 기술을 고른다.
     const profile = SEED_PROFILES[role]
     const turn = Math.floor(index / APPLICANT_ROLES.length)
     const listed = SEED_SOURCES[index % SEED_SOURCES.length]
     const source = listed === '헤드헌터' && experienceYears < 5 ? '채용 플랫폼' : listed
-    const rejectedFrom = index % 3
+    const skills = profile.skills[(turn + index) % profile.skills.length]
     const path =
       stage === 'REJECTED'
         ? [...STAGE_PATH.slice(0, rejectedFrom + 1), stage]
@@ -317,8 +412,17 @@ export function createSeedApplicants(
       if (!type) return []
       // 지나온 단계의 평가는 다음 단계로 넘어간 날에, 현재 단계에서 끝낸 평가는 어제 제출됐다.
       const leftAt = enteredAt[step + 1]
-      const failed = path[step + 1] === 'REJECTED'
       const submittedAt = leftAt ?? (evaluated ? addDays(today, -1) : undefined)
+      const judgements = seedJudgements(
+        role,
+        experienceYears,
+        skills,
+        type,
+        path[step + 1] === 'REJECTED',
+      )
+      // 지나온 단계는 다음 단계로 갔으면 합격, 거기서 떨어졌으면 불합격이다. 현재 단계에서 끝낸 평가는 필수 요건이 모두 미충족이 아니어야 합격이다.
+      const mustCount = SEED_REQUIREMENTS[role].must.length
+      const unmet = judgements.slice(0, mustCount).some(({ verdict }) => verdict === 'UNMET')
       return [
         {
           id: `evaluation-${number}-${type.toLowerCase()}`,
@@ -327,13 +431,7 @@ export function createSeedApplicants(
           dueDate: submittedAt ?? due,
           reviewer: type === 'INTERVIEW' ? interviewer : owner,
           ...(submittedAt
-            ? {
-                score: failed ? 52 + (index % 14) : 78 + ((index + step * 5) % 18),
-                comment: failed
-                  ? SEED_EVALUATION_COMMENTS[type].fail
-                  : SEED_EVALUATION_COMMENTS[type].pass[index % 2],
-                submittedAt,
-              }
+            ? { judgements, result: unmet ? ('FAIL' as const) : ('PASS' as const), submittedAt }
             : {}),
           ...(leftAt ? { active: false } : {}),
         },
@@ -349,7 +447,7 @@ export function createSeedApplicants(
       email: `applicant${number}@example.com`,
       phone: `010-${String(1000 + (index % 9000)).padStart(4, '0')}-${String(1000 + ((index * 7) % 9000)).padStart(4, '0')}`,
       experienceYears,
-      skills: profile.skills[(turn + index) % profile.skills.length],
+      skills,
       currentCompany: profile.companies[turn % profile.companies.length],
       desiredSalary: profile.salary + (experienceYears - 1) * 600,
       availableFrom: addDays(today, 14 + ((index * 5) % 6) * 7),

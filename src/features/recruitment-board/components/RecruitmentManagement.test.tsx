@@ -201,14 +201,25 @@ test('Form sync: editing an existing position saves the selected record', async 
     target: { value: SEED_POSITIONS[0]!.id },
   })
   expect(within(form).getByLabelText('포지션명')).toHaveValue(SEED_POSITIONS[0]!.title)
-  fireEvent.change(within(form).getByLabelText(/평가 기준/), { target: { value: '문제 해결' } })
+  // The requirements of the picked position are listed one per line.
+  expect(within(form).getByLabelText('필수 요건')).toHaveValue(
+    SEED_POSITIONS[0]!.requirements!.must.join('\n'),
+  )
+  expect(within(form).getByLabelText('우대 요건')).toHaveValue(
+    SEED_POSITIONS[0]!.requirements!.nice.join('\n'),
+  )
+  fireEvent.change(within(form).getByLabelText('필수 요건'), {
+    target: { value: ' 문제 해결\n\n협업\n문제 해결 ' },
+  })
+  fireEvent.change(within(form).getByLabelText('우대 요건'), { target: { value: '협업\n멘토링' } })
   fireEvent.submit(form)
   await waitFor(() => expect(within(form).getByRole('status')).toHaveTextContent('저장했습니다'))
+  // Blank lines and repeats are dropped, and a name in both lists stays a must.
   expect(
     (client.getQueryData(positionsQueryKey) as typeof SEED_POSITIONS).find(
       ({ id }) => id === SEED_POSITIONS[0]!.id,
-    )?.evaluationCriteria,
-  ).toBe('문제 해결')
+    )?.requirements,
+  ).toEqual({ must: ['문제 해결', '협업'], nice: ['멘토링'] })
 })
 test('Form sync R2: input typed while the edit target is still loading survives the list arriving', async () => {
   const key = 'recruitment-operation-draft:v3:position:포지션 개설·수정'

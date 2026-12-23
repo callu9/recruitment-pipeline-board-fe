@@ -36,7 +36,6 @@ const POSITION_FIELDS = [
   'deadline',
   'status',
   'description',
-  'evaluationCriteria',
   'assignment',
   'requiredInterviewRounds',
 ] as const
@@ -77,10 +76,14 @@ export function RecruitmentManagement({
           )
         : defaults
       return (
-        position &&
-        Object.fromEntries(
-          POSITION_FIELDS.map((name) => [name, String(position[name] ?? defaults[name] ?? '')]),
-        )
+        position && {
+          ...Object.fromEntries(
+            POSITION_FIELDS.map((name) => [name, String(position[name] ?? defaults[name] ?? '')]),
+          ),
+          // One requirement per line.
+          must: (position.requirements?.must ?? []).join('\n'),
+          nice: (position.requirements?.nice ?? []).join('\n'),
+        }
       )
     },
     savedId: () => lastSavedPosition.id,
@@ -140,7 +143,10 @@ export function RecruitmentManagement({
             deadline: text(data, 'deadline'),
             status: text(data, 'status') as Position['status'],
             description: text(data, 'description'),
-            evaluationCriteria: text(data, 'evaluationCriteria'),
+            requirements: {
+              must: text(data, 'must').split('\n'),
+              nice: text(data, 'nice').split('\n'),
+            },
             assignment: text(data, 'assignment'),
             requiredInterviewRounds: Number(text(data, 'requiredInterviewRounds')),
           })}
@@ -193,8 +199,12 @@ export function RecruitmentManagement({
             <textarea name="description" />
           </label>
           <label>
-            평가 기준 (줄마다 하나, 평가 시 기준별 1–5점)
-            <textarea name="evaluationCriteria" />
+            필수 요건
+            <textarea name="must" />
+          </label>
+          <label>
+            우대 요건
+            <textarea name="nice" />
           </label>
           <label>
             과제 (입력 시 면접 진행 전 제출 확인)

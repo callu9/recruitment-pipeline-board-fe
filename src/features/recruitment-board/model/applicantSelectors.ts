@@ -1,4 +1,11 @@
-import type { Applicant, ApplicantRole, ApplicantStage, Position } from './applicant.types'
+import type {
+  Applicant,
+  ApplicantRole,
+  ApplicantStage,
+  EvaluationType,
+  Position,
+  RequirementJudgement,
+} from './applicant.types'
 import { getApplicantWork } from './applicantWork'
 import { getLocalDateString, isTerminalStage, STAGES } from './stages'
 import {
@@ -149,6 +156,22 @@ export function getPositionStrip(positions: Position[], applicants: Applicant[],
     positions.filter(({ id, status }) => status === 'OPEN' || id === selectedId),
     applicants,
   )
+}
+
+export interface LatestJudgement extends RequirementJudgement {
+  /** The evaluation the verdict was given in. */
+  type: EvaluationType
+}
+
+/** The newest submitted verdict on each requirement, whichever stage gave it. */
+export function getLatestJudgements(applicant: Applicant) {
+  const latest: Record<string, LatestJudgement> = {}
+  const submitted = (applicant.evaluations ?? [])
+    .filter(({ status }) => status === 'SUBMITTED')
+    .sort((a, b) => recordTime(a.submittedAt ?? '') - recordTime(b.submittedAt ?? ''))
+  for (const { type, judgements } of submitted)
+    for (const judgement of judgements ?? []) latest[judgement.requirement] = { ...judgement, type }
+  return latest
 }
 
 export interface RecordRow {

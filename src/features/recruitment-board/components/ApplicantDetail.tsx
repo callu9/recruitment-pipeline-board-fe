@@ -15,8 +15,13 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { ApplicantOperations } from './ApplicantOperations'
-import { personKey, getEvaluationCriteria, type ApplicantOperation } from '../model/operations'
-import { getRecordRows, getRejection, shortDate } from '../model/applicantSelectors'
+import { personKey, getRequirements, type ApplicantOperation } from '../model/operations'
+import {
+  getLatestJudgements,
+  getRecordRows,
+  getRejection,
+  shortDate,
+} from '../model/applicantSelectors'
 import {
   useEffect,
   useLayoutEffect,
@@ -34,7 +39,7 @@ import {
   type Position,
   type SubmitApplicantFeedbackRequest,
 } from '../model/applicant.types'
-import { getAllowedNextStages } from '../model/stages'
+import { getAllowedNextStages, getCurrentStageEvaluation } from '../model/stages'
 import {
   formatWorkspaceDate,
   getCurrentPendingEvaluation,
@@ -42,7 +47,8 @@ import {
   isRecruiting,
 } from '../model/workspaceSelectors'
 import { FeedbackForm } from './FeedbackForm'
-import { dateLabel, fullDateLabel, stageLabel, stageLabelForEvaluation } from '../model/viewLabels'
+import { RequirementList } from './RequirementList'
+import { fullDateLabel, stageLabel } from '../model/viewLabels'
 
 // The steps of the hiring line; an applicant who was rejected gets one line instead.
 const STEPS = [
@@ -133,10 +139,17 @@ export function ApplicantDetail({
   const records = getRecordRows(applicant)
   const related = applications.filter((item) => personKey(item) === personKey(applicant))
   const targetStage = chosenStage && nextStages.includes(chosenStage) ? chosenStage : nextStages[0]
-  // The evaluation shortcut opens the earliest active pending evaluation, whatever the overall next action is.
-  const currentEvaluationId = getCurrentPendingEvaluation(applicant)?.id
-  // Without the applicant's position the criteria are unknown, not empty.
-  const criteriaUnavailable = Boolean(applicant.positionId) && !position
+  const requirements = getRequirements(position)
+  const latest = getLatestJudgements(applicant)
+  // Without the applicant's position the requirements are unknown, not none.
+  const requirementsUnavailable = Boolean(applicant.positionId) && !position
+  // The evaluation being written: the earliest pending one of this stage, or this stage's submitted one once its correction is asked for. A saved correction changes submittedAt, which ends it.
+  const stageEvaluation = getCurrentStageEvaluation(applicant)
+  const submitted = stageEvaluation?.status === 'SUBMITTED' ? stageEvaluation : undefined
+  const [revising, setRevising] = useState('')
+  const editing =
+    getCurrentPendingEvaluation(applicant) ??
+    (submitted && revising === `${submitted.id}:${submitted.submittedAt}` ? submitted : undefined)
   onCloseRef.current = onClose
   const focusWorkRef = useRef(focusWork)
   /** Opens the work's place in the panel and moves the focus there: the evaluation, the move row or a form by its title. */
@@ -145,9 +158,7 @@ export function ApplicantDetail({
     if (!dialog) return
     const section =
       target === 'evaluation'
-        ? dialog.querySelector<HTMLElement>(
-            '[data-work-target="evaluation"] [data-current-work="true"]',
-          )
+        ? dialog.querySelector<HTMLElement>('[data-work-target="evaluation"]')
         : target === 'progress'
           ? dialog.querySelector<HTMLElement>('[aria-label="현재 채용 단계"]')
           : dialog.querySelector<HTMLElement>(`[data-operation-title="${target}"]`)
@@ -345,60 +356,41 @@ export function ApplicantDetail({
       )}
     </div>
   )
-  const evaluation = (
+  const evaluation = editing ? (
     <>
       <h3>평가</h3>
-      <div data-work-target="evaluation" className={styles.evaluationList}>
-        {(applicant.evaluations ?? []).map((evaluation) => (
-          <div
-            data-current-work={evaluation.id === currentEvaluationId || undefined}
-            className={styles.evaluation}
-            key={evaluation.id}
-          >
-            <span>{stageLabelForEvaluation(evaluation.type, evaluation.round)}</span>
-            <span className={evaluation.status === 'PENDING' ? styles.muted : undefined}>
-              {evaluation.status === 'PENDING' ? '작성 필요' : `${evaluation.score ?? '—'}점`}
-            </span>
-            <small>
-              {evaluation.reviewer} ·{' '}
-              {evaluation.submittedAt
-                ? `작성 ${fullDateLabel(evaluation.submittedAt)}`
-                : `마감 ${dateLabel(evaluation.dueDate)}`}
-            </small>
-            {evaluation.comment && <p className={styles.evaluationComment}>{evaluation.comment}</p>}
-            {evaluation.criteriaScores?.length ? (
-              <p>
-                기준별 점수:{' '}
-                {evaluation.criteriaScores
-                  .map(({ criterion, score }) => `${criterion} ${score}/5`)
-                  .join(' · ')}
-              </p>
-            ) : null}
-            {evaluation.active === false && <small>이전 단계 기록</small>}
-            <FeedbackForm
-              key={`${evaluation.id}:${evaluation.submittedAt ?? ''}:${evaluation.score ?? ''}`}
-              evaluation={evaluation}
-              criteria={getEvaluationCriteria(position)}
-              criteriaUnavailable={criteriaUnavailable}
-              onRetryCriteria={onRetryPositions}
-              isPending={feedbackPending}
-              error={
-                feedbackError?.evaluationId === evaluation.id ? feedbackError.message : undefined
-              }
-              onSubmit={(values) => onSubmitFeedback(evaluation.id, values)}
-            />
-            {evaluation.revisions?.map((revision, index) => (
-              <p key={index}>
-                이전 평가: {revision.score}점
-                {revision.criteriaScores?.length
-                  ? ` (${revision.criteriaScores.map(({ criterion, score }) => `${criterion} ${score}/5`).join(' · ')})`
-                  : ''}{' '}
-                · {revision.reviewer} · {revision.comment} · 수정 사유: {revision.reason}
-              </p>
-            ))}
-          </div>
-        ))}
-      </div>
+      <FeedbackForm
+        key={`${editing.id}:${editing.submittedAt ?? ''}`}
+        evaluation={editing}
+        requirements={requirements}
+        latest={latest}
+        unavailable={requirementsUnavailable}
+        onRetry={onRetryPositions}
+        isPending={feedbackPending}
+        error={feedbackError?.evaluationId === editing.id ? feedbackError.message : undefined}
+        // The one who evaluates is the one working now.
+        onSubmit={(values) => onSubmitFeedback(editing.id, { ...values, reviewer: actor })}
+      />
+    </>
+  ) : (
+    <>
+      {requirements.must.length + requirements.nice.length > 0 && (
+        <>
+          <h3>요건</h3>
+          <RequirementList requirements={requirements} latest={latest} />
+        </>
+      )}
+      {submitted && (
+        <Button
+          type="button"
+          variant="outline"
+          className="justify-self-start"
+          disabled={feedbackPending}
+          onClick={() => setRevising(`${submitted.id}:${submitted.submittedAt}`)}
+        >
+          평가 수정
+        </Button>
+      )}
     </>
   )
   const schedule = (

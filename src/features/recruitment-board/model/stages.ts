@@ -1,5 +1,6 @@
 import {
   APPLICANT_OWNERS,
+  EVALUATION_RESULT_LABELS,
   type Applicant,
   type ApplicantEvaluation,
   type ApplicantStage,
@@ -25,10 +26,10 @@ export const ALLOWED_NEXT_STAGES: Readonly<Record<ApplicantStage, readonly Appli
 
 export const TERMINAL_STAGES: readonly ApplicantStage[] = ['HIRED', 'REJECTED']
 
+// 처우협의 has no evaluation: its work is the offer.
 export const STAGE_EVALUATION_TYPES: Partial<Record<ApplicantStage, EvaluationType>> = {
   DOCUMENT_REVIEW: 'SCREEN',
   INTERVIEW: 'INTERVIEW',
-  OFFER: 'FINAL',
 }
 
 export function isTerminalStage(stage: ApplicantStage) {
@@ -145,7 +146,9 @@ export function submitApplicantEvaluation(
   values: SubmitApplicantFeedbackRequest,
   submittedAt: string,
 ): Applicant {
-  if (!applicant.evaluations?.some(({ id }) => id === evaluationId)) return applicant
+  const previous = applicant.evaluations?.find(({ id }) => id === evaluationId)
+  if (!applicant.evaluations || !previous) return applicant
+  const nextCheck = values.result === 'HOLD' ? values.nextCheck?.trim() : undefined
 
   return {
     ...applicant,
@@ -159,22 +162,23 @@ export function submitApplicantEvaluation(
                     ...(evaluation.revisions ?? []),
                     {
                       reviewer: evaluation.reviewer,
-                      score: evaluation.score,
-                      comment: evaluation.comment,
+                      judgements: evaluation.judgements,
+                      result: evaluation.result,
+                      nextCheck: evaluation.nextCheck,
                       submittedAt: evaluation.submittedAt,
                       reason: values.correctionReason,
-                      criteriaScores: evaluation.criteriaScores,
                     },
                   ]
                 : evaluation.revisions,
             status: 'SUBMITTED',
             reviewer: values.reviewer,
-            score: values.score,
-            comment: values.comment.trim(),
-            criteriaScores: values.criteriaScores?.map(({ criterion, score }) => ({
-              criterion,
-              score,
+            judgements: values.judgements.map(({ requirement, verdict, note }) => ({
+              requirement,
+              verdict,
+              ...(note?.trim() ? { note: note.trim() } : {}),
             })),
+            result: values.result,
+            nextCheck,
             submittedAt,
           }
         : evaluation,
@@ -184,16 +188,19 @@ export function submitApplicantEvaluation(
       {
         id: `timeline-${applicant.id}-${(applicant.timeline ?? []).length + 1}`,
         at: submittedAt,
-        label: `${evaluationLabel(applicant.evaluations.find(({ id }) => id === evaluationId)!.type)} 피드백 ${applicant.evaluations.find(({ id }) => id === evaluationId)?.status === 'SUBMITTED' ? '수정' : '작성'}`,
+        // The record keeps what the evaluation concluded, and what was left to check.
+        label: [
+          `${EVALUATION_TYPE_LABELS[previous.type]} 피드백 ${previous.status === 'SUBMITTED' ? '수정' : '작성'}`,
+          EVALUATION_RESULT_LABELS[values.result],
+          nextCheck,
+        ]
+          .filter(Boolean)
+          .join(' · '),
         actor: values.actor ?? values.reviewer,
         reason: values.correctionReason,
       },
     ],
   }
-}
-
-function evaluationLabel(type: EvaluationType) {
-  return { SCREEN: '서류검토', INTERVIEW: '면접', FINAL: '처우협의' }[type]
 }
 
 export interface StageTransitionOptions {
@@ -328,9 +335,5 @@ export function canTransitionTo(currentStage: ApplicantStage, targetStage: Appli
   return getAllowedNextStages(currentStage).includes(targetStage)
 }
 
-export const EVALUATION_TYPE_LABELS = {
-  SCREEN: '서류검토',
-  INTERVIEW: '면접',
-  FINAL: '처우협의',
-} as const
+export const EVALUATION_TYPE_LABELS = { SCREEN: '서류검토', INTERVIEW: '면접' } as const
 export const EVALUATION_STATUS_LABELS = { PENDING: '작성 필요', SUBMITTED: '작성 완료' } as const

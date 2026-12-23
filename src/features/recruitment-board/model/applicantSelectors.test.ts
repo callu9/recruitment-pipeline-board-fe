@@ -6,6 +6,7 @@ import {
   filterPipelineApplicants,
   getApplicantRoles,
   getApplicantStatus,
+  getLatestJudgements,
   getListApplicants,
   getPositionStrip,
   getRecordRows,
@@ -343,4 +344,66 @@ test('record rows: history, memos and contacts in one list, newest first, the la
     ['t1', '지원 · 직접 지원', '김하나'],
   ])
   expect(getRecordRows(person('empty', { timeline: undefined, notes: undefined }))).toEqual([])
+})
+
+test('latest judgements: the newest submitted verdict on each requirement, whichever stage gave it', () => {
+  const evaluation = { reviewer: '김하나' as const, dueDate: '2026-12-01' }
+  const applicant: Applicant = {
+    ...applicants[0]!,
+    evaluations: [
+      {
+        ...evaluation,
+        id: 'screen',
+        type: 'SCREEN',
+        status: 'SUBMITTED',
+        submittedAt: '2026-12-10',
+        result: 'PASS',
+        judgements: [
+          { requirement: 'React 3년 이상', verdict: 'MET', note: '경력 3년' },
+          { requirement: 'TypeScript', verdict: 'UNKNOWN' },
+          { requirement: '웹 접근성', verdict: 'UNKNOWN' },
+        ],
+      },
+      {
+        ...evaluation,
+        id: 'interview',
+        type: 'INTERVIEW',
+        status: 'SUBMITTED',
+        submittedAt: '2026-12-15T09:00:00.000Z',
+        result: 'HOLD',
+        nextCheck: '과제 결과 확인',
+        judgements: [{ requirement: 'TypeScript', verdict: 'UNMET', note: '타입 설계 답변 부족' }],
+      },
+      {
+        ...evaluation,
+        id: 'screen-again',
+        type: 'SCREEN',
+        status: 'SUBMITTED',
+        submittedAt: '2026-12-12',
+        result: 'PASS',
+        judgements: [
+          { requirement: 'TypeScript', verdict: 'MET', note: '이력서 · TypeScript' },
+          { requirement: '웹 접근성', verdict: 'MET', note: '포트폴리오' },
+        ],
+      },
+      {
+        ...evaluation,
+        id: 'pending',
+        type: 'INTERVIEW',
+        status: 'PENDING',
+        judgements: [{ requirement: 'React 3년 이상', verdict: 'UNMET' }],
+      },
+    ],
+  }
+  expect(getLatestJudgements(applicant)).toEqual({
+    'React 3년 이상': { requirement: 'React 3년 이상', verdict: 'MET', note: '경력 3년', type: 'SCREEN' },
+    TypeScript: {
+      requirement: 'TypeScript',
+      verdict: 'UNMET',
+      note: '타입 설계 답변 부족',
+      type: 'INTERVIEW',
+    },
+    '웹 접근성': { requirement: '웹 접근성', verdict: 'MET', note: '포트폴리오', type: 'SCREEN' },
+  })
+  expect(getLatestJudgements(applicants[0]!)).toEqual({})
 })

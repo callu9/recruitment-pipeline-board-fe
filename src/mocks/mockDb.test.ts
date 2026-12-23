@@ -177,13 +177,17 @@ describe('updateApplicantEvaluation', () => {
       evaluation!.id,
       {
         reviewer: '이서준',
-        score: 91,
-        comment: '기술 선택의 근거가 명확합니다.',
+        judgements: [{ requirement: 'TypeScript', verdict: 'MET', note: '이력서 · TypeScript' }],
+        result: 'PASS',
       },
       '2026-09-08',
     )
 
-    expect(updated.evaluations?.[0]).toMatchObject({ status: 'SUBMITTED', score: 91 })
+    expect(updated.evaluations?.[0]).toMatchObject({
+      status: 'SUBMITTED',
+      result: 'PASS',
+      judgements: [{ requirement: 'TypeScript', verdict: 'MET', note: '이력서 · TypeScript' }],
+    })
     expect(loadApplicants()[1]).toEqual(applicants[1])
   })
 })

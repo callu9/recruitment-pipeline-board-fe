@@ -43,6 +43,12 @@ export function stageWithDirection(stage: ApplicantStage) {
   return `${label}${jong === 0 || jong === 8 ? '로' : '으로'}`
 }
 
+/** The step an evaluation belongs to, as the hiring line names it. */
+export const EVALUATION_STEP_LABELS: Record<EvaluationType, string> = {
+  SCREEN: '서류',
+  INTERVIEW: '면접',
+}
+
 // Interview rounds share a type, so the round tells them apart in the list and the form name.
 export function stageLabelForEvaluation(type: EvaluationType, round?: number) {
   return type === 'INTERVIEW'

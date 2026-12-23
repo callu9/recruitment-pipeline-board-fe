@@ -107,7 +107,7 @@ export function getApplicantWork(
       label: '평가 작성',
       target: 'evaluation',
       dueDate: evaluation.dueDate,
-      reason: '현재 전형의 평가자·점수·근거 코멘트를 작성해 주세요.',
+      reason: '현재 전형의 평가를 작성해 주세요.',
     }
   if (isPendingOfferResponse(applicant))
     return {

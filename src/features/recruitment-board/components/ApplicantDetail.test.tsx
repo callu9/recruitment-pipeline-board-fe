@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import type { ComponentProps } from 'react'
-import { expect, test, vi } from 'vitest'
+import { beforeEach, expect, test, vi } from 'vitest'
 import { ApplicantDetail } from './ApplicantDetail'
 import type { Applicant } from '../model/applicant.types'
 import { getApplicantWork } from '../model/applicantWork'
@@ -16,6 +16,9 @@ if (!HTMLDialogElement.prototype.close)
     this.open = false
     this.dispatchEvent(new Event('close'))
   }
+
+// An evaluation form keeps its draft in the session; one test's draft must not fill the next test's form.
+beforeEach(() => sessionStorage.clear())
 
 const base = {
   ...createSeedApplicants(1, '2026-10-07')[0]!,
@@ -208,7 +211,7 @@ test('an ended applicant keeps the next action of its open work, with no stage m
     within(detail)
       .getAllByRole('heading', { level: 3 })
       .map((heading) => heading.textContent),
-  ).toEqual(['다음 할 일', '평가', '일정'])
+  ).toEqual(['다음 할 일', '요건', '일정'])
   const records = within(detail)
     .getByText(/^기록 \d+$/)
     .closest('details')!
@@ -490,4 +493,230 @@ test('opens as a modal and closes on Escape, the close button and a backdrop cli
   } finally {
     showModal.mockRestore()
   }
+})
+
+const FE_REQUIREMENTS = SEED_POSITIONS[0]!.requirements!
+const screened = (patch: Partial<NonNullable<Applicant['evaluations']>[number]> = {}): Applicant => ({
+  ...applicant,
+  evaluations: [
+    {
+      ...applicant.evaluations![0]!,
+      status: 'SUBMITTED',
+      submittedAt: '2026-10-06',
+      result: 'PASS',
+      judgements: [
+        { requirement: 'React 3년 이상', verdict: 'UNMET', note: '경력 1년' },
+        { requirement: 'TypeScript', verdict: 'MET', note: '이력서 · TypeScript' },
+        { requirement: '웹 접근성', verdict: 'UNKNOWN' },
+        { requirement: '디자인 시스템', verdict: 'MET', note: '포트폴리오' },
+      ],
+      ...patch,
+    },
+  ],
+})
+
+test('요건 lists the requirements of the position with the newest verdict and its ground on each', () => {
+  render(view(undefined, screened()))
+  const detail = screen.getByRole('dialog')
+  const block = within(detail).getByRole('heading', { name: '요건' }).parentElement!
+  const rows = [...block.querySelectorAll('[class*="rqRead"]')].map((row) =>
+    [...row.children].map((cell) => cell.getAttribute('aria-label') ?? cell.textContent),
+  )
+  expect(rows).toEqual([
+    ['React 3년 이상', '서류 · 미충족', '경력 1년'],
+    ['TypeScript', '서류 · 충족', '이력서 · TypeScript'],
+    ['웹 접근성', '서류 · 미확인'],
+    ['디자인 시스템', '서류 · 충족', '포트폴리오'],
+    ['성능 최적화', '미평가'],
+  ])
+  expect(within(block).getByText('필수')).toBeInTheDocument()
+  // 우대 is folded under its count and open while reading.
+  const nice = within(block).getByText('우대 2').closest('details')!
+  expect(nice).toHaveAttribute('open')
+  expect(nice.querySelectorAll('[class*="rqRead"]')).toHaveLength(2)
+  expect(detail).not.toHaveTextContent(/\d점/)
+  expect(within(detail).queryByRole('form', { name: /피드백$/ })).not.toBeInTheDocument()
+})
+
+test('요건 is shown at every stage, before any evaluation too', () => {
+  for (const stage of ['DOCUMENT_REVIEW', 'INTERVIEW', 'OFFER', 'HIRED', 'REJECTED'] as const) {
+    const { unmount } = render(view(undefined, { ...applicant, stage, evaluations: [] }))
+    const detail = screen.getByRole('dialog')
+    const block = within(detail).getByRole('heading', { name: '요건' }).parentElement!
+    expect(within(block).getAllByRole('img', { name: '미평가' })).toHaveLength(
+      FE_REQUIREMENTS.must.length + FE_REQUIREMENTS.nice.length,
+    )
+    unmount()
+  }
+})
+
+test('the evaluation form takes a verdict and a ground per requirement and a result, with no score and no reviewer to pick', () => {
+  const onSubmitFeedback = vi.fn()
+  render(view(undefined, applicant, '2026-10-07', () => {}, { onSubmitFeedback }))
+  const detail = screen.getByRole('dialog')
+  const form = within(detail).getByRole('form', { name: '서류검토 피드백' })
+  // The form stands where the requirement block would be.
+  expect(within(detail).queryByRole('heading', { name: '요건' })).not.toBeInTheDocument()
+  expect(form.querySelector('[class*="rqHead"]')).toHaveTextContent('충족미충족미확인근거')
+  expect(
+    within(form)
+      .getAllByRole('radiogroup')
+      .map((group) => group.getAttribute('aria-label')),
+  ).toEqual([...FE_REQUIREMENTS.must, ...FE_REQUIREMENTS.nice, '평가 결과'])
+  for (const group of within(form).getAllByRole('radiogroup').slice(0, -1))
+    expect(
+      within(group)
+        .getAllByRole('radio')
+        .map((radio) => radio.getAttribute('aria-label')),
+    ).toEqual(['충족', '미충족', '미확인'])
+  expect(
+    within(within(form).getByRole('radiogroup', { name: '평가 결과' }))
+      .getAllByRole('radio')
+      .map((radio) => radio.parentElement!.textContent),
+  ).toEqual(['합격', '보류', '불합격'])
+  expect(within(form).getByText('우대 2').closest('details')).not.toHaveAttribute('open')
+  expect(within(form).queryByRole('spinbutton')).not.toBeInTheDocument()
+  expect(within(form).queryByRole('combobox')).not.toBeInTheDocument()
+  expect(within(form).queryByLabelText(/평가자|점수|코멘트/)).not.toBeInTheDocument()
+
+  // No result: nothing is saved.
+  fireEvent.submit(form)
+  expect(onSubmitFeedback).not.toHaveBeenCalled()
+  // 보류 asks what to check next and is not saved without it.
+  expect(within(form).queryByLabelText('다음에 확인할 것')).not.toBeInTheDocument()
+  fireEvent.click(within(form).getByRole('radio', { name: '보류' }))
+  const nextCheck = within(form).getByLabelText('다음에 확인할 것')
+  expect(nextCheck).toBeRequired()
+  fireEvent.submit(form)
+  fireEvent.change(nextCheck, { target: { value: '   ' } })
+  fireEvent.submit(form)
+  expect(onSubmitFeedback).not.toHaveBeenCalled()
+
+  fireEvent.click(
+    within(within(form).getByRole('radiogroup', { name: 'TypeScript' })).getByRole('radio', {
+      name: '충족',
+    }),
+  )
+  fireEvent.change(within(form).getByLabelText('TypeScript 근거'), {
+    target: { value: ' 이력서 · TypeScript ' },
+  })
+  fireEvent.click(
+    within(within(form).getByRole('radiogroup', { name: 'React 3년 이상' })).getByRole('radio', {
+      name: '미충족',
+    }),
+  )
+  fireEvent.change(nextCheck, { target: { value: ' 과제 결과 확인 ' } })
+  fireEvent.submit(form)
+  // Every requirement is sent once, an unchosen one as 미확인, and the reviewer is the one working now.
+  expect(onSubmitFeedback).toHaveBeenCalledExactlyOnceWith(applicant.evaluations![0]!.id, {
+    reviewer: '김하나',
+    judgements: [
+      { requirement: 'React 3년 이상', verdict: 'UNMET', note: undefined },
+      { requirement: 'TypeScript', verdict: 'MET', note: '이력서 · TypeScript' },
+      { requirement: '웹 접근성', verdict: 'UNKNOWN', note: undefined },
+      { requirement: '디자인 시스템', verdict: 'UNKNOWN', note: undefined },
+      { requirement: '성능 최적화', verdict: 'UNKNOWN', note: undefined },
+    ],
+    result: 'HOLD',
+    nextCheck: '과제 결과 확인',
+    correctionReason: undefined,
+  })
+  // Another result drops what was left to check.
+  fireEvent.click(within(form).getByRole('radio', { name: '합격' }))
+  expect(within(form).queryByLabelText('다음에 확인할 것')).not.toBeInTheDocument()
+  fireEvent.submit(form)
+  expect(onSubmitFeedback).toHaveBeenLastCalledWith(
+    applicant.evaluations![0]!.id,
+    expect.objectContaining({ result: 'PASS', nextCheck: undefined }),
+  )
+})
+
+test('the evaluation form of the next stage starts from the verdicts and grounds saved before, naming their stage', () => {
+  const onSubmitFeedback = vi.fn()
+  const interviewing: Applicant = {
+    ...screened(),
+    stage: 'INTERVIEW',
+    evaluations: [
+      { ...screened().evaluations![0]!, active: false },
+      {
+        id: 'interview-evaluation',
+        type: 'INTERVIEW',
+        status: 'PENDING',
+        reviewer: '이서준',
+        dueDate: '2026-10-07',
+      },
+    ],
+  }
+  render(view(undefined, interviewing, '2026-10-07', () => {}, { onSubmitFeedback }))
+  const form = within(screen.getByRole('dialog')).getByRole('form', { name: '면접 1회차 피드백' })
+  const checked = (name: string) =>
+    within(within(form).getByRole('radiogroup', { name }))
+      .getAllByRole('radio')
+      .find((radio) => (radio as HTMLInputElement).checked)
+      ?.getAttribute('aria-label')
+  expect(FE_REQUIREMENTS.must.concat(FE_REQUIREMENTS.nice).map(checked)).toEqual([
+    '미충족',
+    '충족',
+    '미확인',
+    '충족',
+    undefined,
+  ])
+  expect(within(form).getByLabelText('React 3년 이상 근거')).toHaveValue('경력 1년')
+  expect(within(form).getByLabelText('디자인 시스템 근거')).toHaveValue('포트폴리오')
+  expect(within(form).getByLabelText('성능 최적화 근거')).toHaveValue('')
+  // A requirement judged before carries the name of that stage; one never judged does not.
+  expect(within(form).getByRole('radiogroup', { name: 'TypeScript' })).toHaveTextContent(
+    'TypeScript서류',
+  )
+  expect(within(form).getByRole('radiogroup', { name: '성능 최적화' })).not.toHaveTextContent('서류')
+  // A first evaluation of the stage needs no correction reason.
+  expect(within(form).queryByLabelText('수정 사유')).not.toBeInTheDocument()
+
+  fireEvent.click(
+    within(within(form).getByRole('radiogroup', { name: '웹 접근성' })).getByRole('radio', {
+      name: '충족',
+    }),
+  )
+  fireEvent.change(within(form).getByLabelText('웹 접근성 근거'), { target: { value: '면접 확인' } })
+  fireEvent.click(within(form).getByRole('radio', { name: '불합격' }))
+  fireEvent.submit(form)
+  expect(onSubmitFeedback).toHaveBeenCalledExactlyOnceWith('interview-evaluation', {
+    reviewer: '김하나',
+    judgements: [
+      { requirement: 'React 3년 이상', verdict: 'UNMET', note: '경력 1년' },
+      { requirement: 'TypeScript', verdict: 'MET', note: '이력서 · TypeScript' },
+      { requirement: '웹 접근성', verdict: 'MET', note: '면접 확인' },
+      { requirement: '디자인 시스템', verdict: 'MET', note: '포트폴리오' },
+      { requirement: '성능 최적화', verdict: 'UNKNOWN', note: undefined },
+    ],
+    result: 'FAIL',
+    nextCheck: undefined,
+    correctionReason: undefined,
+  })
+})
+
+test('평가 수정 reopens the submitted evaluation of this stage with its own values and asks for the reason', () => {
+  const onSubmitFeedback = vi.fn()
+  const item = screened({ result: 'HOLD', nextCheck: '과제 결과 확인' })
+  render(view(undefined, item, '2026-10-07', () => {}, { onSubmitFeedback }))
+  const detail = screen.getByRole('dialog')
+  fireEvent.click(within(detail).getByRole('button', { name: '평가 수정' }))
+  const form = within(detail).getByRole('form', { name: '서류검토 피드백' })
+  expect(within(form).getByRole('radio', { name: '보류' })).toBeChecked()
+  expect(within(form).getByLabelText('다음에 확인할 것')).toHaveValue('과제 결과 확인')
+  expect(within(form).getByLabelText('React 3년 이상 근거')).toHaveValue('경력 1년')
+  const reason = within(form).getByLabelText('수정 사유')
+  expect(reason).toBeRequired()
+  fireEvent.click(within(form).getByRole('radio', { name: '합격' }))
+  fireEvent.change(reason, { target: { value: ' 과제 통과 ' } })
+  fireEvent.submit(form)
+  expect(onSubmitFeedback).toHaveBeenCalledExactlyOnceWith(
+    item.evaluations![0]!.id,
+    expect.objectContaining({
+      reviewer: '김하나',
+      result: 'PASS',
+      nextCheck: undefined,
+      correctionReason: '과제 통과',
+    }),
+  )
 })

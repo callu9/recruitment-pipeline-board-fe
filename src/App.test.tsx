@@ -12,7 +12,10 @@ import { http, HttpResponse } from 'msw'
 import App from './App'
 import { applicantsQueryKey } from './features/recruitment-board/api/useApplicantsQuery'
 import { sortByUrgency } from './features/recruitment-board/model/applicantSelectors'
-import { getLocalDateString } from './features/recruitment-board/model/stages'
+import {
+  getLocalDateString,
+  STAGE_EVALUATION_TYPES,
+} from './features/recruitment-board/model/stages'
 import { isRecruiting } from './features/recruitment-board/model/workspaceSelectors'
 import { positionsQueryKey } from './features/recruitment-board/api/usePositionsQuery'
 import { resetMockApiTestConfig, setMockApiTestConfig } from './mocks/mockConfig'
@@ -31,29 +34,23 @@ if (!HTMLDialogElement.prototype.close)
   }
 
 // Equal dates keep ID-based interaction fixtures stable; sorting tests override dates explicitly.
-// Each fixture keeps one finished evaluation for its stage and no interview left over from an earlier stage.
+// Each fixture keeps one finished evaluation for its stage, none where the stage has no evaluation, and no interview left over from an earlier stage.
 const createSeedApplicants = (count: number): Applicant[] =>
   seedApplicants(count).map((item) => ({
     ...item,
     appliedAt: '2026-09-01',
-    evaluations: [
-      {
-        ...item.evaluations![0],
-        active: true,
-        type: (
+    evaluations: STAGE_EVALUATION_TYPES[item.stage]
+      ? [
           {
-            DOCUMENT_REVIEW: 'SCREEN',
-            INTERVIEW: 'INTERVIEW',
-            OFFER: 'FINAL',
-            HIRED: 'FINAL',
-            REJECTED: 'FINAL',
-          } as const
-        )[item.stage],
-        status: 'SUBMITTED' as const,
-        score: 80,
-        comment: '검증된 평가',
-      },
-    ],
+            ...item.evaluations![0],
+            active: true,
+            type: STAGE_EVALUATION_TYPES[item.stage]!,
+            status: 'SUBMITTED' as const,
+            judgements: [],
+            result: 'PASS' as const,
+          },
+        ]
+      : [],
     schedule:
       item.stage === 'INTERVIEW' && item.schedule
         ? { ...item.schedule, status: 'COMPLETED' as const }
@@ -461,7 +458,7 @@ test('requires confirmation only for terminal stage moves', async () => {
   const applicant = {
     ...createSeedApplicants(1)[0],
     stage: 'OFFER' as const,
-    evaluations: [{ ...createSeedApplicants(1)[0].evaluations![0], type: 'FINAL' as const }],
+    evaluations: [],
   }
   server.use(
     http.patch('*/api/applicants/:applicantId/stage', () =>
@@ -485,7 +482,7 @@ test('keeps terminal confirmation open in StrictMode and restores originating fo
   const applicant = {
     ...createSeedApplicants(1)[0],
     stage: 'OFFER' as const,
-    evaluations: [{ ...createSeedApplicants(1)[0].evaluations![0], type: 'FINAL' as const }],
+    evaluations: [],
   }
   let patchCount = 0
   server.use(
@@ -608,17 +605,22 @@ test('submits the current-stage feedback from the detail panel', async () => {
   openDetail('김민지')
 
   const form = screen.getByRole('form', { name: '서류검토 피드백' })
-  fireEvent.change(within(form).getByLabelText('평가자'), { target: { value: '이서준' } })
-  fireEvent.change(within(form).getByLabelText('점수'), { target: { value: '88' } })
-  fireEvent.change(within(form).getByLabelText('코멘트'), {
-    target: { value: '문제 해결 근거가 명확합니다.' },
+  fireEvent.click(
+    within(within(form).getByRole('radiogroup', { name: 'TypeScript' })).getByRole('radio', {
+      name: '충족',
+    }),
+  )
+  fireEvent.change(within(form).getByLabelText('TypeScript 근거'), {
+    target: { value: '타입 설계 경험 확인' },
   })
-  fireEvent.click(within(form).getByRole('button', { name: '피드백 저장' }))
+  fireEvent.click(within(form).getByRole('radio', { name: '합격' }))
+  fireEvent.click(within(form).getByRole('button', { name: '평가 저장' }))
 
   expect(await successToast()).toHaveTextContent('피드백을 저장했습니다')
+  // The form gives way to the requirement block, which reads the saved verdict and its ground.
   const dialog = screen.getByRole('dialog', { name: /김민지/ })
-  expect(within(dialog).getByText('문제 해결 근거가 명확합니다.')).toBeInTheDocument()
-  expect(within(dialog).getByText(/이서준 · 작성/)).toBeInTheDocument()
+  expect(within(dialog).getByText('서류 · 충족')).toBeInTheDocument()
+  expect(within(dialog).getByText('타입 설계 경험 확인')).toBeInTheDocument()
   expect(screen.queryByRole('form', { name: '서류검토 피드백' })).not.toBeInTheDocument()
 })
 
@@ -636,13 +638,19 @@ test('keeps feedback input after a failed save', async () => {
   openDetail('김민지')
 
   const form = screen.getByRole('form', { name: '서류검토 피드백' })
-  fireEvent.change(within(form).getByLabelText('점수'), { target: { value: '88' } })
-  fireEvent.change(within(form).getByLabelText('코멘트'), { target: { value: '입력 유지 확인' } })
-  fireEvent.click(within(form).getByRole('button', { name: '피드백 저장' }))
+  fireEvent.change(within(form).getByLabelText('TypeScript 근거'), {
+    target: { value: '입력 유지 확인' },
+  })
+  fireEvent.click(within(form).getByRole('radio', { name: '보류' }))
+  fireEvent.change(within(form).getByLabelText('다음에 확인할 것'), {
+    target: { value: '과제 결과 확인' },
+  })
+  fireEvent.click(within(form).getByRole('button', { name: '평가 저장' }))
 
   expect(await within(form).findByRole('alert')).toHaveTextContent('피드백을 저장하지 못했습니다')
-  expect(within(form).getByLabelText('점수')).toHaveValue(88)
-  expect(within(form).getByLabelText('코멘트')).toHaveValue('입력 유지 확인')
+  expect(within(form).getByLabelText('TypeScript 근거')).toHaveValue('입력 유지 확인')
+  expect(within(form).getByRole('radio', { name: '보류' })).toBeChecked()
+  expect(within(form).getByLabelText('다음에 확인할 것')).toHaveValue('과제 결과 확인')
 })
 
 test('blocks duplicate feedback submissions for the same applicant', async () => {
@@ -663,8 +671,8 @@ test('blocks duplicate feedback submissions for the same applicant', async () =>
           {
             ...evaluation,
             status: 'SUBMITTED',
-            score: 88,
-            comment: '중복 제출 방지',
+            judgements: [],
+            result: 'PASS',
             submittedAt: '2026-09-08',
           },
         ],
@@ -676,9 +684,8 @@ test('blocks duplicate feedback submissions for the same applicant', async () =>
   openDetail('김민지')
 
   const form = screen.getByRole('form', { name: '서류검토 피드백' })
-  fireEvent.change(within(form).getByLabelText('점수'), { target: { value: '88' } })
-  fireEvent.change(within(form).getByLabelText('코멘트'), { target: { value: '중복 제출 방지' } })
-  fireEvent.click(within(form).getByRole('button', { name: '피드백 저장' }))
+  fireEvent.click(within(form).getByRole('radio', { name: '합격' }))
+  fireEvent.click(within(form).getByRole('button', { name: '평가 저장' }))
   expect(form).toHaveAttribute('aria-busy', 'true')
   expect(within(form).getByRole('button', { name: '저장 중' })).toBeDisabled()
   fireEvent.submit(form)

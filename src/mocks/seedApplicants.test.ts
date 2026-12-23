@@ -61,7 +61,7 @@ describe('createSeedApplicants', () => {
         for (const evaluation of evaluations) {
           if (evaluation.type === STAGE_EVALUATION_TYPES[stage]) continue
           expect(evaluation).toMatchObject({ status: 'SUBMITTED', active: false })
-          expect(evaluation.comment).toBeTruthy()
+          expect(evaluation.result).toBeTruthy()
         }
         if (isTerminalStage(stage)) {
           // A closed applicant has nothing left to do and no sentence that reads as still in progress.
@@ -72,7 +72,7 @@ describe('createSeedApplicants', () => {
             [
               applicant.note,
               ...(applicant.notes ?? []).map(({ text }) => text),
-              ...evaluations.map(({ comment }) => comment),
+              ...evaluations.flatMap(({ judgements = [] }) => judgements.map(({ note }) => note)),
             ].join(' '),
           ).not.toMatch(/다음|예정|필요/)
         }
@@ -84,6 +84,58 @@ describe('createSeedApplicants', () => {
         if (evaluations.find(({ type }) => type === 'INTERVIEW')?.status === 'SUBMITTED')
           expect(schedule?.status).toBe('COMPLETED')
       }
+    },
+  )
+
+  test.each([30, 1000])(
+    'judges every requirement of the position in each submitted evaluation of %i applicants',
+    (size) => {
+      const today = '2026-12-22'
+      const positions = createSeedPositions(today)
+      for (const { requirements } of positions) {
+        expect(requirements?.must).toHaveLength(3)
+        expect([1, 2]).toContain(requirements?.nice.length)
+      }
+      const results = new Set<string>()
+      for (const applicant of createSeedApplicants(size, today)) {
+        const { must, nice } = positions.find(({ id }) => id === applicant.positionId)!.requirements!
+        const rejectedFrom =
+          applicant.stage === 'REJECTED' ? applicant.timeline!.at(-1)!.fromStage : undefined
+        for (const evaluation of applicant.evaluations ?? []) {
+          expect(evaluation).not.toHaveProperty('score')
+          expect(evaluation).not.toHaveProperty('comment')
+          if (evaluation.status !== 'SUBMITTED') {
+            expect(evaluation.judgements).toBeUndefined()
+            expect(evaluation.result).toBeUndefined()
+            continue
+          }
+          const { judgements = [], result } = evaluation
+          expect(judgements.map(({ requirement }) => requirement)).toEqual([...must, ...nice])
+          // A stage the applicant moved on from was passed; the one they were rejected from failed on a must.
+          if (evaluation.active === false)
+            expect(result).toBe(
+              STAGE_EVALUATION_TYPES[rejectedFrom ?? applicant.stage] === evaluation.type
+                ? 'FAIL'
+                : 'PASS',
+            )
+          expect(result).toBe(
+            judgements.slice(0, must.length).some(({ verdict }) => verdict === 'UNMET')
+              ? 'FAIL'
+              : 'PASS',
+          )
+          results.add(result!)
+          for (const { verdict, note } of judgements) {
+            // The evidence agrees with the résumé: a named skill is one the applicant lists, the years are theirs.
+            const skill = note?.match(/^이력서 · (.+)$/)?.[1]
+            if (skill) expect(applicant.skills).toContain(skill)
+            if (skill) expect(verdict).toBe('MET')
+            const years = note?.match(/^경력 (\d+)년$/)?.[1]
+            if (years) expect(Number(years)).toBe(applicant.experienceYears)
+            if (verdict === 'UNKNOWN') expect(note).toBeUndefined()
+          }
+        }
+      }
+      expect([...results].sort()).toEqual(['FAIL', 'PASS'])
     },
   )
 
