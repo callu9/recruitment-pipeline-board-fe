@@ -997,6 +997,83 @@ test('review 1, record rows: what was saved in the app is read on the history li
   ])
 })
 
+test('review 2, record rows: the line of a save keeps its own words while the block shows that interview or offer, and says the rest once the block no longer does', () => {
+  const save = (applicant: Applicant, operation: ApplicantOperation, at: string) =>
+    applyApplicantOperation(applicant, operation, '김하나', at, SEED_POSITIONS)
+  const block = (applicant: Applicant) =>
+    getStageBlock(applicant, false, TODAY).rows.map(({ label, value }) => `${label} ${value}`)
+  const interview = {
+    date: '2026-10-08',
+    startTime: '14:00',
+    endTime: '15:00',
+    format: 'ONSITE' as const,
+    location: '본사 3층',
+    interviewer: '박민지',
+    status: 'CONFIRMED' as const,
+  }
+  let applicant = person('shown', { stage: 'INTERVIEW', timeline: [] })
+  applicant = save(applicant, { kind: 'schedule', schedule: interview }, '2026-10-06')
+  // The block has how and with whom, so the line is what the save wrote.
+  expect(block(applicant)).toEqual([
+    '일시 2026.10.08 14:00–15:00 · 확정',
+    '방식 대면 · 본사 3층',
+    '면접관 박민지',
+  ])
+  expect(record(applicant)).toEqual([
+    ['2026-10-06', '면접 1회차 일정 확정 · 2026-10-08 14:00–15:00', '김하나'],
+  ])
+  // Changed: the block shows the new one, and only the line of the one it replaced says the rest.
+  applicant = save(
+    applicant,
+    {
+      kind: 'schedule',
+      schedule: { ...interview, date: '2026-10-09', format: 'VIDEO', interviewer: '이서준' },
+    },
+    '2026-10-07',
+  )
+  expect(block(applicant)).toContain('면접관 이서준')
+  expect(record(applicant)).toEqual([
+    ['2026-10-07', '면접 1회차 일정 확정 · 2026-10-09 14:00–15:00', '김하나'],
+    ['2026-10-06', '면접 1회차 일정 확정 · 2026-10-08 14:00–15:00 · 대면 면접 · 박민지', '김하나'],
+  ])
+  // Moved on: the block shows the offer, so the line of the last interview says the rest too.
+  applicant = applyStageTransition(applicant, 'OFFER', '2026-10-09', { actor: '김하나' })
+  const terms = { proposedAt: '2026-10-09', responseDueDate: '2026-10-16' }
+  applicant = save(
+    applicant,
+    { kind: 'offer', ...terms, conditions: '연봉 6,000만 원', status: 'SENT', reason: '' },
+    '2026-10-09',
+  )
+  expect(block(applicant)).toEqual(['제안 연봉 6,000만 원', '회신 기한 2026.10.16', '응답 제안 완료'])
+  const offered = record(applicant)
+  expect(offered.slice(0, 3)).toEqual([
+    // The block has the reply deadline: the line is what the save wrote.
+    ['2026-10-09', '오퍼 제안 완료 · 연봉 6,000만 원 · ', '김하나'],
+    ['2026-10-09', '면접 → 처우협의', '김하나'],
+    ['2026-10-07', '면접 1회차 일정 확정 · 2026-10-09 14:00–15:00 · 화상 면접 · 이서준', '김하나'],
+  ])
+  // Replaced: the same for the offer.
+  applicant = save(
+    applicant,
+    { kind: 'offer', ...terms, conditions: '연봉 6,200만 원', status: 'ACCEPTED', reason: '합의' },
+    '2026-10-12',
+  )
+  expect(block(applicant)).toContain('제안 연봉 6,200만 원')
+  expect(record(applicant).slice(0, 2)).toEqual([
+    ['2026-10-12', '오퍼 지원자 수락 · 연봉 6,200만 원 · 합의', '김하나'],
+    ['2026-10-09', '오퍼 제안 완료 · 연봉 6,000만 원 · 응답 기한 2026-10-16', '김하나'],
+  ])
+  // 최종합격: the block shows the start date, and the line of the last offer says its deadline.
+  applicant = applyStageTransition(applicant, 'HIRED', '2026-10-12', { actor: '김하나' })
+  expect(record(applicant)[1]).toEqual([
+    '2026-10-12',
+    '오퍼 지원자 수락 · 연봉 6,200만 원 · 응답 기한 2026-10-16 · 합의',
+    '김하나',
+  ])
+  // No line was added or lost on the way.
+  expect(record(applicant)).toHaveLength(offered.length + 2)
+})
+
 test('latest judgements: the newest submitted verdict on each requirement, whichever stage gave it', () => {
   const evaluation = { reviewer: '김하나' as const, dueDate: '2026-12-01' }
   const applicant: Applicant = {

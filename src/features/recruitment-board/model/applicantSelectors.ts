@@ -305,7 +305,7 @@ const versions = <T>(record: T | null | undefined, history: T[] = []) =>
 /**
  * The one list of 기록: the history, the evaluations, the memos and the contacts, newest first. Of the same moment, the one written later comes first.
  * A submitted evaluation is one row, whichever stage and round it belongs to and however often it was corrected: the history line of its last save becomes that row, the lines of its earlier saves are left out (the row unfolds to what they said), and one without a line (seeded) sits under the history of its day.
- * An interview, an offer and a start plan as each save left them, and a follow-up that is over, are one row each unless the block shows it: the history line of that save, made to say what the line leaves out, or a row of its own when no line was written (seeded, or ended by a move).
+ * An interview, an offer and a start plan as each save left them, and a follow-up that is over, are one row each unless the block shows it: the history line of that save, made to say what the line leaves out, or a row of its own when no line was written (seeded, or ended by a move). The line of the interview or the offer the block shows is left as written until the block shows it no more.
  */
 export function getRecordRows(applicant: Applicant): RecordRow[] {
   const timeline = applicant.timeline ?? []
@@ -404,11 +404,14 @@ export function getRecordRows(applicant: Applicant): RecordRow[] {
       `${item !== offer ? '이전 오퍼' : ended ? '종료된 오퍼 이력' : '오퍼'}: ${item.conditions}`,
       status,
     )
+    // The offer the block shows keeps the line as it was written: the block has its deadline.
+    const inBlock = item === shown.offer
     if (
-      take(`오퍼 ${status} · ${item.conditions} · ${item.reason}`, {
-        text: ended ? listed : said(`오퍼 ${status}`, item.conditions),
-      }) ||
-      item === shown.offer
+      take(
+        `오퍼 ${status} · ${item.conditions} · ${item.reason}`,
+        inBlock ? {} : { text: ended ? listed : said(`오퍼 ${status}`, item.conditions) },
+      ) ||
+      inBlock
     )
       continue
     add(item.proposedAt, listed)
@@ -419,7 +422,9 @@ export function getRecordRows(applicant: Applicant): RecordRow[] {
     const time = `${item.startTime}–${item.endTime}`
     const how = [item.format === 'VIDEO' ? '화상 면접' : '대면 면접', item.interviewer]
     const saved = `면접 ${round} 일정 ${status} · ${item.date} ${time}`
-    if (take(saved, { text: [saved, ...how].join(' · ') }) || item === shown.schedule) continue
+    // So does the interview it shows: the block has how and with whom.
+    const inBlock = item === shown.schedule
+    if (take(saved, inBlock ? {} : { text: [saved, ...how].join(' · ') }) || inBlock) continue
     add(
       item.date,
       [
