@@ -59,7 +59,10 @@ export function OperationForm<T>({
   clearAfterSave = [],
   selection,
   stored,
+  onOpen,
 }: {
+  /** The form was unfolded, by its own title or from outside. */
+  onOpen?: () => void
   id: string
   title: string
   pending: boolean
@@ -268,7 +271,13 @@ export function OperationForm<T>({
     }
   }
   return (
-    <details data-operation-title={title} className={styles.detailSection}>
+    <details
+      data-operation-title={title}
+      className={styles.detailSection}
+      onToggle={(event) => {
+        if (event.currentTarget.open) onOpen?.()
+      }}
+    >
       <summary className={styles.operationSummary}>
         {title}
         <ChevronDownIcon aria-hidden="true" />
@@ -357,10 +366,13 @@ export function ApplicantOperations({
   save,
   positions,
   open,
+  onOpen,
   children,
 }: {
   /** The one form shown: picked from the block, the ⋯ menu or a shortcut. The others stay mounted but hidden, so a draft or a save in flight survives. */
   open?: string | null
+  /** A form unfolded by its own title: the contact form in 기록 becomes the one open form this way. */
+  onOpen?: (title: string) => void
   /** The detail panel places the forms and the contact form itself; without it they render in one run. */
   children?: (forms: ReactNode, contactForm: ReactNode) => ReactNode
   positions: Position[]
@@ -392,6 +404,7 @@ export function ApplicantOperations({
           save={(operation) => save(operation, actor)}
           selection={selection}
           stored={stored}
+          onOpen={() => onOpen?.(title)}
         >
           {children}
         </OperationForm>

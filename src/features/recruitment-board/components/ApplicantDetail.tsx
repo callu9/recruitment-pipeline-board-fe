@@ -62,6 +62,8 @@ const version = (evaluation?: ApplicantEvaluation) =>
   evaluation
     ? `${evaluation.id}:${evaluation.submittedAt ?? ''}:${evaluation.revisions?.length ?? 0}`
     : ''
+// The one operation form that lives in 기록, not under the block.
+const CONTACT = '연락 기록'
 // The ⋯ menu, the same at every stage. 단계 정정 opens the correction dialog; the rest open their form.
 const MENU = [
   '지원 정보 편집',
@@ -180,8 +182,7 @@ export function ApplicantDetail({
           ? dialog.querySelector<HTMLElement>('[aria-label="현재 채용 단계"]')
           : dialog.querySelector<HTMLElement>(`[data-operation-title="${target}"]`)
     // A form opened here stays open when its save changes what the next action is.
-    if (section?.matches('[data-operation-title]') && target !== '연락 기록' && !opened)
-      setOpenForm(target)
+    if (section?.matches('[data-operation-title]') && !opened) setOpenForm(target)
     // A form the stage does not show up front is hidden until it is the open one.
     if (section?.closest('[hidden]') && !opened) {
       // React removes `hidden` after this call returns; focus the form once it has.
@@ -232,6 +233,13 @@ export function ApplicantDetail({
       : dialog.querySelector<HTMLElement>(CLOSE)
     )?.focus({ preventScroll: true })
   }, [isPending, feedbackPending])
+  // One operation form at a time: the contact form in 기록 folds when another is opened. It stays mounted, so its draft stays.
+  useEffect(() => {
+    const contact = dialogRef.current?.querySelector<HTMLDetailsElement>(
+      `[data-operation-title="${CONTACT}"]`,
+    )
+    if (contact && openForm !== CONTACT) contact.open = false
+  }, [openForm])
   function canLeave() {
     return (
       !dialogRef.current?.querySelector('[data-draft-error="true"]') ||
@@ -249,6 +257,12 @@ export function ApplicantDetail({
         dialog.close(),
       )
     else dialog.close()
+  }
+  // Escape closes the open menu first, wherever the focus is; the panel only when no menu is open.
+  function dismiss() {
+    if (!menuOpen) return close()
+    setMenuOpen(false)
+    menuToggle.current?.focus()
   }
   // The menu closes on a press outside it; focus returns to its button unless the press put it on another control.
   useEffect(() => {
@@ -398,12 +412,12 @@ export function ApplicantDetail({
       tabIndex={-1}
       onCancel={(event) => {
         event.preventDefault()
-        close()
+        dismiss()
       }}
       onKeyDown={(event) => {
         if (event.key === 'Escape' && !event.defaultPrevented) {
           event.preventDefault()
-          close()
+          dismiss()
         }
         if (event.key !== 'Tab') return
         // A modal dialog lets Tab leave for the browser's own controls; keep it going round the panel.
@@ -417,6 +431,13 @@ export function ApplicantDetail({
       }}
       onFocus={(event) => {
         lastFocus.current = event.target
+        // The menu closes once the focus is on a control outside it. The panel itself takes the focus on a press on plain content, which the press handler closes.
+        if (
+          menuOpen &&
+          event.target !== event.currentTarget &&
+          !menuBox.current?.contains(event.target)
+        )
+          setMenuOpen(false)
       }}
       onMouseDown={(event) => {
         pressedBackdrop.current = onBackdrop(event)
@@ -433,6 +454,7 @@ export function ApplicantDetail({
         pending={isPending}
         save={onOperation}
         open={openForm}
+        onOpen={setOpenForm}
       >
         {(forms, contactForm) => (
           <>
@@ -477,17 +499,7 @@ export function ApplicantDetail({
                     </a>
                   </Button>
                 )}
-                <div
-                  ref={menuBox}
-                  className={styles.filter}
-                  onKeyDown={(event) => {
-                    if (event.key !== 'Escape' || !menuOpen) return
-                    // Escape closes the menu, not the panel.
-                    event.preventDefault()
-                    setMenuOpen(false)
-                    menuToggle.current?.focus()
-                  }}
-                >
+                <div ref={menuBox} className={styles.filter}>
                   <Button
                     ref={menuToggle}
                     type="button"
@@ -566,7 +578,7 @@ export function ApplicantDetail({
                       block.tasks.length ||
                       actions.length ||
                       editing ||
-                      openForm
+                      (openForm && openForm !== CONTACT)
                     )
                   }
                 >

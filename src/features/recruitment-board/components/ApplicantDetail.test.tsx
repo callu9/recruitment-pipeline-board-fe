@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import type { ComponentProps } from 'react'
 import { beforeEach, expect, test, vi } from 'vitest'
 import { ApplicantDetail } from './ApplicantDetail'
@@ -166,6 +166,73 @@ test('the ⋯ menu closes on Escape and on a press outside it, returns focus to 
   expect(menuItems(detail)).toBeNull()
   await waitFor(() => expect(toggle).toHaveFocus())
   expect(onClose).not.toHaveBeenCalled()
+})
+
+test('review 1: Escape with the ⋯ menu open closes only the menu wherever the focus is, and focus leaving the menu closes it', async () => {
+  const onClose = vi.fn()
+  render(view(undefined, applicant, '2026-10-07', onClose))
+  const detail = screen.getByRole('dialog')
+  const toggle = within(detail).getByRole('button', { name: '다른 작업' })
+  // Escape from outside the menu box: the menu closes, its button takes the focus, the panel stays.
+  fireEvent.click(toggle)
+  act(() => detail.focus())
+  expect(toggle).toHaveAttribute('aria-expanded', 'true')
+  fireEvent.keyDown(detail, { key: 'Escape' })
+  expect(toggle).toHaveAttribute('aria-expanded', 'false')
+  expect(menuItems(detail)).toBeNull()
+  expect(toggle).toHaveFocus()
+  expect(onClose).not.toHaveBeenCalled()
+  // Tab from the last item lands on the close button: the menu is closed by then, so the next Escape is the panel's.
+  fireEvent.click(toggle)
+  act(() => within(detail).getByRole('button', { name: '지원 건 삭제' }).focus())
+  expect(toggle).toHaveAttribute('aria-expanded', 'true')
+  act(() => within(detail).getByRole('button', { name: '상세 패널 닫기' }).focus())
+  expect(toggle).toHaveAttribute('aria-expanded', 'false')
+  expect(menuItems(detail)).toBeNull()
+  expect(onClose).not.toHaveBeenCalled()
+  // A press on another control closes the menu and leaves the focus on what was pressed.
+  fireEvent.click(toggle)
+  const mail = within(detail).getByRole('link', { name: '이메일' })
+  fireEvent.pointerDown(mail)
+  act(() => mail.focus())
+  expect(toggle).toHaveAttribute('aria-expanded', 'false')
+  await act(() => new Promise(requestAnimationFrame))
+  expect(mail).toHaveFocus()
+  fireEvent.keyDown(mail, { key: 'Escape' })
+  expect(onClose).toHaveBeenCalledTimes(1)
+})
+
+test('review 1: 연락 기록 is one of the operation forms: opening it closes the form picked before and the other way round, and the drafts stay', async () => {
+  render(view())
+  const detail = screen.getByRole('dialog')
+  const toggle = within(detail).getByLabelText('다른 작업')
+  const opened = () =>
+    [...detail.querySelectorAll<HTMLDetailsElement>('[data-operation-title]')]
+      .filter((item) => item.open && !item.closest('[hidden]'))
+      .map((item) => item.dataset.operationTitle)
+  fireEvent.click(toggle)
+  fireEvent.click(within(detail).getByRole('button', { name: '지원 정보 편집' }))
+  await waitFor(() => expect(opened()).toEqual(['지원 정보 편집']))
+  const name = within(
+    detail.querySelector<HTMLElement>('form[aria-label="지원 정보 편집"]')!,
+  ).getByLabelText('이름')
+  fireEvent.change(name, { target: { value: '고친 이름' } })
+  // Opened by its own title inside 기록.
+  const contact = detail.querySelector<HTMLDetailsElement>('[data-operation-title="연락 기록"]')!
+  fireEvent.click(contact.querySelector('summary')!)
+  await waitFor(() => expect(opened()).toEqual(['연락 기록']))
+  const channel = within(contact).getByLabelText('연락 채널')
+  fireEvent.change(channel, { target: { value: '전화' } })
+  // The form picked next closes it again; neither lost what was typed.
+  fireEvent.click(toggle)
+  fireEvent.click(within(detail).getByRole('button', { name: '지원 정보 편집' }))
+  await waitFor(() => expect(opened()).toEqual(['지원 정보 편집']))
+  expect(name).toHaveValue('고친 이름')
+  expect(channel).toHaveValue('전화')
+  // With only 연락 기록 open, the left column gets no empty block.
+  fireEvent.click(contact.querySelector('summary')!)
+  await waitFor(() => expect(opened()).toEqual(['연락 기록']))
+  expect(name.closest('[hidden]')).not.toBeNull()
 })
 
 test('단계 정정 in the menu asks for the correction and names the menu button as the place focus returns to', () => {
