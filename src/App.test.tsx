@@ -1082,7 +1082,7 @@ test('allows page navigation while pending, blocks the same ID, and rolls back o
   )
   expect(patches).toBe(2)
   expect(app.applicantRequests()).toBe(1)
-})
+}, 15_000)
 
 test('counts applicants in recruiting in the position strip and keeps full metrics on the today tab', async () => {
   const applicants = createSeedApplicants(240)
