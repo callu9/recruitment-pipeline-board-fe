@@ -850,7 +850,7 @@ test('review 1, record rows: what was saved in the app is read on the history li
     ['2026-10-01', '지원 · 직접 지원', '김하나'],
   ])
 
-  // Ended from there: what the block showed is already on its own line, and the follow-up the end closed is a row.
+  // Ended from there: the lines of the plan and the offer the end closed say so in the words their lists had, and the follow-up it closed is a row.
   const ended = save(
     applicant,
     { kind: 'lifecycle', status: 'WITHDRAWN', reason: '개인 사정' },
@@ -862,13 +862,20 @@ test('review 1, record rows: what was saved in the app is read on the history li
   })
   expect(record(ended)).toEqual([
     ['2026-10-16', expect.stringMatching(/^지원 상태 철회/), '김하나'],
-    ...rows.slice(0, 7),
+    ...rows.slice(0, 3),
+    ['2026-10-14', '종료된 입사 계획 2026.11.09 · 실제 미입사', '김하나'],
+    ...rows.slice(4, 6),
+    [
+      '2026-10-12',
+      '종료된 오퍼 이력: 연봉 6,200만 원 · 지원자 수락 · 응답 기한 2026-10-16 · 사이닝 보너스 합의',
+      '김하나',
+    ],
     // Without a line of its own it sits under the history of its day.
     ['2026-10-12', '입사 인계 · 2026.10.12 · 종료된 업무 이력', undefined],
     ...rows.slice(7),
   ])
 
-  // An offer the applicant declined: by the offer form the line has the reason once; by 지원 상태 관리 no offer line is written, so the declined offer is a row.
+  // An offer the applicant declined reads the same either way: by the offer form on the line of that save, with the reason once; by 지원 상태 관리, which writes no offer line, as a row.
   const sent = save(
     person('declined', { stage: 'OFFER', timeline: [] }),
     { kind: 'offer', ...terms, conditions: '연봉 5,000만 원', status: 'SENT', reason: '' },
@@ -883,7 +890,7 @@ test('review 1, record rows: what was saved in the app is read on the history li
       ),
     ).map(([, text]) => text),
   ).toEqual([
-    '오퍼 지원자 거절 · 연봉 5,000만 원 · 응답 기한 2026-10-16 · 연봉 불일치',
+    '종료된 오퍼 이력: 연봉 5,000만 원 · 지원자 거절 · 응답 기한 2026-10-16 · 연봉 불일치',
     '오퍼 제안 완료 · 연봉 5,000만 원 · 응답 기한 2026-10-16',
   ])
   expect(

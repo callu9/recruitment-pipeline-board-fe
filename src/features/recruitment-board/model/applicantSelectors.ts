@@ -373,38 +373,38 @@ export function getRecordRows(applicant: Applicant): RecordRow[] {
   const { schedule, offer, employment } = applicant
   for (const item of versions(employment, employment?.history)) {
     const day = (value: string, none = '') => (value ? formatWorkspaceDate(value) : none)
+    // The plan the end of the application closed says so on its line too: the line was written while it stood.
+    const ended = item === employment && item.active === false
+    const listed = `${item !== employment ? '이전 입사 계획' : ended ? '종료된 입사 계획' : '입사 예정'} ${day(item.plannedStartDate)} · 실제 ${day(item.actualStartDate, '미입사')}`
     if (
-      take(`입사 예정 ${item.plannedStartDate} · 실제 ${item.actualStartDate || '미입사'}`) ||
+      take(
+        `입사 예정 ${item.plannedStartDate} · 실제 ${item.actualStartDate || '미입사'}`,
+        ended ? { text: listed } : {},
+      ) ||
       item === shown.employment
     )
       continue
-    add(
-      item.plannedStartDate,
-      `${item !== employment ? '이전 입사 계획' : item.active === false ? '종료된 입사 계획' : '입사 예정'} ${day(item.plannedStartDate)} · 실제 ${day(item.actualStartDate, '미입사')}`,
-    )
+    add(item.plannedStartDate, listed)
   }
   for (const item of versions(offer, offer?.history)) {
     const status =
       OFFER_STATUS_LABELS[item.status as keyof typeof OFFER_STATUS_LABELS] ?? item.status
-    const due = `응답 기한 ${item.responseDueDate}`
+    const said = (...first: string[]) =>
+      [...first, `응답 기한 ${item.responseDueDate}`, item.reason].filter(Boolean).join(' · ')
+    // So does the offer it closed.
+    const ended = item === offer && item.active === false
+    const listed = said(
+      `${item !== offer ? '이전 오퍼' : ended ? '종료된 오퍼 이력' : '오퍼'}: ${item.conditions}`,
+      status,
+    )
     if (
       take(`오퍼 ${status} · ${item.conditions} · ${item.reason}`, {
-        text: [`오퍼 ${status}`, item.conditions, due, item.reason].filter(Boolean).join(' · '),
+        text: ended ? listed : said(`오퍼 ${status}`, item.conditions),
       }) ||
       item === shown.offer
     )
       continue
-    add(
-      item.proposedAt,
-      [
-        `${item !== offer ? '이전 오퍼' : item.active === false ? '종료된 오퍼 이력' : '오퍼'}: ${item.conditions}`,
-        status,
-        due,
-        item.reason,
-      ]
-        .filter(Boolean)
-        .join(' · '),
-    )
+    add(item.proposedAt, listed)
   }
   for (const item of versions(schedule, schedule?.history)) {
     const round = `${item.round ?? 1}회차`
