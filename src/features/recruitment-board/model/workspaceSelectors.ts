@@ -113,15 +113,6 @@ export function isArchiveOrTalentPool(applicant: Applicant) {
   return Boolean(applicant.archivedAt || applicant.talentPool)
 }
 
-export function isCurrentInterviewSchedule(applicant: Applicant) {
-  return (
-    isRecruiting(applicant) &&
-    applicant.stage === 'INTERVIEW' &&
-    applicant.schedule?.active !== false &&
-    Boolean(applicant.schedule)
-  )
-}
-
 export function isRecruiting(applicant: Applicant) {
   return (
     !applicant.archivedAt &&
@@ -404,7 +395,8 @@ export function getCalendarEvents(applicants: Applicant[]): CalendarEvent[] {
         label: `평가 · ${evaluation.status === 'PENDING' ? '대기' : '완료'}`,
       })
     }
-    if (applicant.stage === 'OFFER' && applicant.dueDate) {
+    // A sent offer is already on the calendar by its own response date.
+    if (applicant.stage === 'OFFER' && applicant.dueDate && !isPendingOfferResponse(applicant)) {
       events.push({
         id: `${applicant.id}-offer`,
         applicantId: applicant.id,

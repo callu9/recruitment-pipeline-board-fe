@@ -162,14 +162,9 @@ export function getApplicantWork(
   return null
 }
 
-/** The next action line of the detail and the archive list. An ended stage gets none unless `includeEnded`: only the detail keeps a closed applicant's open work. */
-export function getApplicantWorkLine(
-  applicant: Applicant,
-  today = getLocalDateString(),
-  includeEnded = false,
-) {
-  const work =
-    !includeEnded && isTerminalStage(applicant.stage) ? null : getApplicantWork(applicant, today)
+/** The next action line of the archive list. An ended stage gets none. */
+export function getApplicantWorkLine(applicant: Applicant, today = getLocalDateString()) {
+  const work = isTerminalStage(applicant.stage) ? null : getApplicantWork(applicant, today)
   if (!work) return null
   const late = isOverdue(applicant, today)
   const interview =
@@ -209,7 +204,7 @@ export function getLifecycleLine(applicant: Applicant) {
     .join(' · ')
 }
 
-// The forms of the ⋯ menu and 연락 기록 are reachable at every stage, so they are not listed here.
+// The forms of the ⋯ menu and 연락 기록 are reachable at every stage, so they are not listed here. 과제 관리 exists only for a position with an assignment.
 const STAGE_OPERATIONS: Record<ApplicantStage, readonly string[]> = {
   DOCUMENT_REVIEW: ['평가 계획·재평가', '과제 관리'],
   INTERVIEW: ['면접 일정 관리', '평가 계획·재평가'],
@@ -218,24 +213,7 @@ const STAGE_OPERATIONS: Record<ApplicantStage, readonly string[]> = {
   REJECTED: [],
 }
 
-export type OperationSection = 'info' | 'evaluation' | 'schedule' | 'record'
-const OPERATION_SECTIONS: Record<string, OperationSection> = {
-  '포지션 배정 변경': 'info',
-  '지원 정보 편집': 'info',
-  '담당 업무 편집': 'info',
-  '지원 상태 관리': 'info',
-  '보관·복원': 'info',
-  '지원 건 삭제': 'info',
-  '평가 계획·재평가': 'evaluation',
-  '면접 일정 관리': 'schedule',
-}
-
-/** The detail section that holds a form shown up front; the remaining forms belong to 기록. */
-export function getOperationSection(title: string): OperationSection {
-  return OPERATION_SECTIONS[title] ?? 'record'
-}
-
-/** Titles of the operation forms shown up front; the work's own form always counts. */
+/** What the detail's block offers a button for: the stage's forms and the place of the work to do now, whatever the stage. */
 export function getPrimaryOperationTitles(applicant: Applicant, work: ApplicantWork | null) {
   return new Set<string>([...STAGE_OPERATIONS[applicant.stage], ...(work ? [work.target] : [])])
 }

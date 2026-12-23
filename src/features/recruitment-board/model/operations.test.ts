@@ -51,6 +51,22 @@ test('saves schedule revisions and excludes cancelled work', () => {
   expect(updated.schedule?.active).toBe(false)
   expect(updated.timeline?.at(-1)?.actor).toBe('이서준')
 })
+test('saves where an interview takes place, trimmed, and drops an empty one', () => {
+  const save = (location?: unknown) =>
+    applyApplicantOperation(
+      source(),
+      { kind: 'schedule', schedule: { ...source().schedule!, location: location as string } },
+      '김하나',
+      '2026-10-07',
+    ).schedule
+  expect(save(' https://example.com/meet/1 ')?.location).toBe('https://example.com/meet/1')
+  expect(save('본사 3층 회의실 A')?.location).toBe('본사 3층 회의실 A')
+  expect(save('  ')).not.toHaveProperty('location', expect.anything())
+  expect(save()).not.toHaveProperty('location', expect.anything())
+  // The place it had before stays in the history.
+  expect(save('본사 5층 면접실')?.history?.at(-1)?.location).toBe(source().schedule!.location)
+  expect(() => save(3)).toThrow('일정 형식·상태·회차가 올바르지 않습니다.')
+})
 test('rejects malformed dates and backwards time ranges', () => {
   expect(() =>
     applyApplicantOperation(

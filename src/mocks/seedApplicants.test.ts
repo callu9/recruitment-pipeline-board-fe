@@ -8,6 +8,7 @@ import {
   STAGE_EVALUATION_TYPES,
   STAGES,
 } from '../features/recruitment-board/model/stages'
+import { getApplicantWork } from '../features/recruitment-board/model/applicantWork'
 import { getRecruitmentInsights } from '../features/recruitment-board/model/recruitmentInsights'
 import {
   getStageCounts,
@@ -64,10 +65,12 @@ describe('createSeedApplicants', () => {
           expect(evaluation.result).toBeTruthy()
         }
         if (isTerminalStage(stage)) {
-          // A closed applicant has nothing left to do and no sentence that reads as still in progress.
+          // A closed applicant has no stage work left and no sentence that reads as still in progress; a hired one has the day they start.
           expect(applicant.nextAction).toBeUndefined()
           expect(applicant.dueDate).toBeUndefined()
-          expect(getWorkDueDates(applicant)).toEqual([])
+          expect(getWorkDueDates(applicant)).toEqual(
+            stage === 'HIRED' ? [applicant.employment!.plannedStartDate] : [],
+          )
           expect(
             [
               applicant.note,
@@ -182,6 +185,46 @@ describe('createSeedApplicants', () => {
       }
       if (size === 30)
         expect(new Set(applicants.map(({ currentCompany }) => currentCompany)).size).toBe(30)
+    },
+  )
+
+  test.each([30, 1000])(
+    'gives offer-stage applicants an offer and hired ones a start date, in step with the card, for %i applicants',
+    (size) => {
+      const today = '2026-12-22'
+      const statuses = new Set<string>()
+      for (const applicant of createSeedApplicants(size, today)) {
+        const { stage, offer, employment, schedule } = applicant
+        const work = getApplicantWork(applicant, today)
+        if (stage === 'OFFER') {
+          statuses.add(offer!.status)
+          expect(offer!.conditions).toMatch(/^연봉 [\d,]+만 원/)
+          if (offer!.status === 'SENT') {
+            // Sent: the card asks for the answer by the offer's own response date.
+            expect(offer!.proposedAt < today).toBe(true)
+            expect(work).toMatchObject({ label: '오퍼 응답 확인', dueDate: offer!.responseDueDate })
+            expect(applicant.dueDate).toBe(offer!.responseDueDate)
+          } else {
+            // Still a draft: the card's date is the day it is to be proposed.
+            expect(work).toMatchObject({ label: '오퍼 준비', dueDate: offer!.proposedAt })
+            expect(offer!.responseDueDate > offer!.proposedAt).toBe(true)
+          }
+        } else if (stage === 'HIRED') {
+          expect(offer).toMatchObject({ status: 'ACCEPTED' })
+          expect(employment!.plannedStartDate >= applicant.availableFrom!).toBe(true)
+          expect(employment!.actualStartDate).toBe('')
+          expect(work).toMatchObject({ label: '입사 확인', dueDate: employment!.plannedStartDate })
+        } else {
+          expect(offer).toBeUndefined()
+          expect(employment).toBeUndefined()
+        }
+        // An interview has a place: a link for a video one, a room otherwise.
+        if (schedule)
+          expect(schedule.location).toMatch(
+            schedule.format === 'VIDEO' ? /^https:\/\/example\.com\/meet\// : /^본사 /,
+          )
+      }
+      expect([...statuses].sort()).toEqual(['DRAFT', 'SENT'])
     },
   )
 

@@ -302,7 +302,7 @@
   border-radius: var(--radius-md);
 }
 .pipeline [data-slot='button'][data-size='default'],
-.detailFoot [data-slot='button'],
+.detailPanel [data-slot='button'][data-size='default'],
 .loadError [data-slot='button'] {
   gap: var(--space-1);
   padding-inline: var(--space-3);
@@ -1035,9 +1035,45 @@
   border-top: 1px solid var(--color-border);
 }
 .detailMain,
-.detailAside {
+.detailAside,
+.stageBlock {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-2);
+}
+/* Left: the block of the work to do now, then the requirements. */
+.detailMain {
+  gap: var(--space-5);
+}
+/* The block: a title with its due pill, what the stage has on record, the buttons and the one form opened. */
+.stageBlock {
+  gap: var(--space-3);
+}
+.blockTitle,
+.subTitle {
+  margin: 0;
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-sm);
+  font-weight: var(--font-weight-semibold);
+}
+.blockTitle {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--font-size-md);
+  line-height: var(--line-height-md);
+}
+.blockTasks {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.blockActions {
+  display: flex;
+  flex-wrap: wrap;
   gap: var(--space-2);
 }
 /* Who this person is: the résumé links, then the facts a recruiter compares. */
@@ -1068,15 +1104,6 @@
 .sideLinks svg {
   width: var(--space-4);
   height: var(--space-4);
-}
-.detailMain h3 {
-  margin: var(--space-5) 0 var(--space-1);
-  font-size: var(--font-size-md);
-  line-height: var(--line-height-md);
-  font-weight: var(--font-weight-semibold);
-}
-.detailMain > h3:first-child {
-  margin-top: 0;
 }
 /* The ⋯ menu: the floating box of the filter, hung from the right edge with plain rows. */
 .menu {
@@ -1124,6 +1151,9 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   padding-bottom: var(--space-4);
+}
+/* On [open], so it plays when the records open rather than once, unseen, when the panel mounts. */
+.detailRecords[open] > div {
   animation: pop var(--duration-float) var(--ease);
 }
 .recordList {
@@ -1177,6 +1207,14 @@
 .detailFoot [data-slot='native-select-wrapper'] {
   width: 160px;
 }
+/* What a 보류 result asks for takes the room left of the result. */
+.detailFoot > [data-slot='input'] {
+  flex: 1;
+}
+/* A toast shown in the panel sits above the foot, not on it: a saved evaluation hands the foot to the move row, which has to stay in reach. :has() because the foot and the toasts trade places in the panel as the foot is replaced. */
+.detailPanel:has(> .detailFoot) [data-sonner-toaster][data-y-position='bottom'] {
+  bottom: calc(var(--height-md) + var(--space-3) * 3 + 1px);
+}
 /* The intake dialog's header. */
 .detailHeader {
   display: flex;
@@ -1197,16 +1235,6 @@
 .detailPanel p {
   margin: 0;
 }
-.workLine {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2) var(--space-3);
-}
-.workLine .late {
-  color: var(--color-late-text);
-  font-weight: var(--font-weight-semibold);
-}
 .detailList {
   display: grid;
   grid-template-columns: 72px minmax(0, 1fr);
@@ -1224,6 +1252,10 @@
   /* Breaks between words; inside one only when it cannot fit. */
   word-break: keep-all;
   overflow-wrap: anywhere;
+}
+.detailList dd a {
+  color: var(--color-brand-text);
+  text-decoration: underline;
 }
 .detailSection summary {
   cursor: pointer;
@@ -1395,11 +1427,13 @@
 .rqNice[open] > summary svg {
   transform: rotate(180deg);
 }
-/* What arrives fades in: the block after a save, the form when it is asked for, the 우대 rows and what 보류 asks. */
+/* What arrives fades in: the block's lines and the requirements after a save, the form when it is asked for, the 우대 rows, and whatever takes the foot. */
+.stageBlock > dl,
+.blockTasks,
 .rqList,
 .evaluationForm,
 .rqNice[open] > .rq,
-.evaluationFoot > [data-slot='input'] {
+.detailFoot > * {
   animation: fade var(--duration-float) var(--ease);
 }
 .evaluationForm > label {
@@ -1414,16 +1448,7 @@
   color: var(--color-danger);
   font-weight: var(--font-weight-semibold);
 }
-/* The result and the save: three choices that look like buttons, the picked one in the accent. */
-.evaluationFoot {
-  display: flex;
-  justify-content: flex-end;
-  gap: var(--space-2);
-  margin-top: var(--space-3);
-}
-.evaluationFoot > [data-slot='input'] {
-  flex: 1;
-}
+/* The result, in the foot beside the save: three choices that look like buttons, the picked one in the accent. */
 .resultChoice {
   display: flex;
   gap: var(--space-1);
@@ -1945,7 +1970,17 @@ textarea:focus-visible {
     padding: 0 var(--space-4);
   }
   .detailFoot {
+    flex-wrap: wrap;
     padding: var(--space-3) var(--space-4);
+  }
+  .detailFoot > [data-slot='input'] {
+    flex-basis: 100%;
+    order: -1;
+  }
+  /* The foot is two lines while a 보류 result asks what to check. */
+  .detailPanel:has(> .detailFoot > [data-slot='input'])
+    [data-sonner-toaster][data-y-position='bottom'] {
+    bottom: calc(var(--height-md) * 2 + var(--space-3) * 3 + var(--space-2) + 1px);
   }
   .detailFoot [data-slot='native-select-wrapper'] {
     flex: 1;
@@ -1972,13 +2007,6 @@ textarea:focus-visible {
   }
   .rqRead .rqWhy {
     grid-column: 1 / -1;
-  }
-  .evaluationFoot {
-    flex-wrap: wrap;
-  }
-  .evaluationFoot > [data-slot='input'] {
-    flex-basis: 100%;
-    order: -1;
   }
   .resultChoice,
   .resultChoice label {

@@ -1,17 +1,22 @@
-import type {
-  Applicant,
-  ApplicantRole,
-  ApplicantStage,
-  EvaluationType,
-  Position,
-  RequirementJudgement,
-} from './applicant.types'
-import { getApplicantWork } from './applicantWork'
-import { getLocalDateString, isTerminalStage, STAGES } from './stages'
 import {
+  OFFER_STATUS_LABELS,
+  SCHEDULE_STATUS_LABELS,
+  type Applicant,
+  type ApplicantRole,
+  type ApplicantStage,
+  type EvaluationType,
+  type Position,
+  type RequirementJudgement,
+} from './applicant.types'
+import { getApplicantWork, getPrimaryOperationTitles } from './applicantWork'
+import { getCurrentStageEvaluation, getLocalDateString, isTerminalStage, STAGES } from './stages'
+import {
+  formatWorkspaceDate,
+  getCurrentPendingEvaluation,
   getPositionSummaries,
   getWorkDueDates,
   hasActiveSchedule,
+  isPendingFollowUp,
   isRecruiting,
   type WorkspaceFilters,
 } from './workspaceSelectors'
@@ -69,12 +74,14 @@ export interface ApplicantStatus {
   rank: number
 }
 
-/** The status band of a card or list row. Null when nothing is pending; an ended stage has none. */
+/** The status band of a card or list row, and the title of the detail's block. Null when nothing is pending; an ended stage has none unless `includeEnded`: only the detail keeps a closed applicant's open work. */
 export function getApplicantStatus(
   applicant: Applicant,
   today = getLocalDateString(),
+  includeEnded = false,
 ): ApplicantStatus | null {
-  const work = isTerminalStage(applicant.stage) ? null : getApplicantWork(applicant, today)
+  const work =
+    !includeEnded && isTerminalStage(applicant.stage) ? null : getApplicantWork(applicant, today)
   if (!work) return null
   // A late applicant shows the oldest missed date, which need not be this work's own.
   const oldest = getWorkDueDates(applicant)[0]
@@ -156,6 +163,88 @@ export function getPositionStrip(positions: Position[], applicants: Applicant[],
     positions.filter(({ id, status }) => status === 'OPEN' || id === selectedId),
     applicants,
   )
+}
+
+export interface StageBlock {
+  /** The work to do now and when it is due, in the card's words. */
+  status: ApplicantStatus | null
+  /** What the last evaluation left to check, then what the stage has on record: the interview, the offer or the start dates. `link` is a URL shown as 참여 링크 after the value. */
+  rows: Array<{ label: string; value: string; link?: string }>
+  /** The follow-up tasks still open, earliest first. */
+  tasks: string[]
+  /** Buttons in order: the form of the work to do now, 다시 평가 after a 보류, the stage's forms, 평가 수정 for an evaluation already written. */
+  actions: string[]
+}
+
+/** The one block of the detail's left column. With nothing in it there is no block: a rejected applicant with no work left. */
+export function getStageBlock(
+  applicant: Applicant,
+  hasAssignment: boolean,
+  today = getLocalDateString(),
+): StageBlock {
+  const work = getApplicantWork(applicant, today)
+  // The stage's last evaluation counts once it is written and no newer one waits.
+  const last = getCurrentPendingEvaluation(applicant)
+    ? undefined
+    : getCurrentStageEvaluation(applicant)
+  const submitted = last?.status === 'SUBMITTED' ? last : undefined
+  const held = submitted?.result === 'HOLD'
+  const { stage, schedule, offer, employment } = applicant
+  const rows: StageBlock['rows'] = []
+  if (held && submitted.nextCheck) rows.push({ label: '확인할 것', value: submitted.nextCheck })
+  if (stage === 'INTERVIEW' && schedule && schedule.active !== false) {
+    const link = schedule.location?.startsWith('http') ? schedule.location : undefined
+    rows.push(
+      {
+        label: '일시',
+        value: `${formatWorkspaceDate(schedule.date)} ${schedule.startTime}–${schedule.endTime} · ${SCHEDULE_STATUS_LABELS[schedule.status ?? 'PLANNED']}`,
+      },
+      {
+        label: '방식',
+        value: [schedule.format === 'VIDEO' ? '화상' : '대면', link ? '' : schedule.location]
+          .filter(Boolean)
+          .join(' · '),
+        link,
+      },
+      { label: '면접관', value: schedule.interviewer },
+    )
+  }
+  const starting = employment && employment.active !== false ? employment : undefined
+  if (stage === 'OFFER' && offer && offer.active !== false) {
+    rows.push(
+      { label: '제안', value: offer.conditions },
+      { label: '회신 기한', value: formatWorkspaceDate(offer.responseDueDate) },
+      { label: '응답', value: OFFER_STATUS_LABELS[offer.status] },
+    )
+    if (starting?.plannedStartDate)
+      rows.push({ label: '입사', value: formatWorkspaceDate(starting.plannedStartDate) })
+  }
+  if (stage === 'HIRED' && starting) {
+    rows.push({ label: '입사 예정일', value: formatWorkspaceDate(starting.plannedStartDate) })
+    if (starting.actualStartDate)
+      rows.push({ label: '실제 입사일', value: formatWorkspaceDate(starting.actualStartDate) })
+  }
+  // The evaluation and the move row are the block and the foot themselves; a form the position does not have gets no button.
+  const forms = [...getPrimaryOperationTitles(applicant, work)].filter(
+    (title) =>
+      title !== 'evaluation' && title !== 'progress' && (title !== '과제 관리' || hasAssignment),
+  )
+  return {
+    status: getApplicantStatus(applicant, today, true),
+    rows,
+    tasks: (applicant.followUps ?? [])
+      .filter((task) => isPendingFollowUp(applicant, task))
+      .sort((a, b) => a.dueDate.localeCompare(b.dueDate))
+      .map((task) => `${task.label} · ${formatWorkspaceDate(task.dueDate)}`),
+    actions: [
+      ...new Set([
+        ...(work && forms.includes(work.target) ? [work.target] : []),
+        ...(held ? ['다시 평가'] : []),
+        ...forms,
+        ...(submitted && !held ? ['평가 수정'] : []),
+      ]),
+    ],
+  }
 }
 
 export interface LatestJudgement extends RequirementJudgement {

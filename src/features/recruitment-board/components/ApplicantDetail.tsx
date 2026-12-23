@@ -1,8 +1,4 @@
-import {
-  getApplicantWorkLine,
-  getLifecycleLine,
-  type ApplicantWorkTarget,
-} from '../model/applicantWork'
+import { getLifecycleLine, type ApplicantWorkTarget } from '../model/applicantWork'
 import {
   ChevronDownIcon,
   EllipsisIcon,
@@ -15,11 +11,17 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { ApplicantOperations } from './ApplicantOperations'
-import { personKey, getRequirements, type ApplicantOperation } from '../model/operations'
+import {
+  personKey,
+  getAssignmentStatus,
+  getRequirements,
+  type ApplicantOperation,
+} from '../model/operations'
 import {
   getLatestJudgements,
   getRecordRows,
   getRejection,
+  getStageBlock,
   shortDate,
 } from '../model/applicantSelectors'
 import {
@@ -31,21 +33,16 @@ import {
   type MouseEvent,
 } from 'react'
 import styles from '../../../App.module.css'
-import {
-  SCHEDULE_STATUS_LABELS,
-  type Applicant,
-  type ApplicantOwner,
-  type ApplicantStage,
-  type Position,
-  type SubmitApplicantFeedbackRequest,
+import type {
+  Applicant,
+  ApplicantEvaluation,
+  ApplicantOwner,
+  ApplicantStage,
+  Position,
+  SubmitApplicantFeedbackRequest,
 } from '../model/applicant.types'
 import { getAllowedNextStages, getCurrentStageEvaluation } from '../model/stages'
-import {
-  formatWorkspaceDate,
-  getCurrentPendingEvaluation,
-  isCurrentInterviewSchedule,
-  isRecruiting,
-} from '../model/workspaceSelectors'
+import { getCurrentPendingEvaluation, isRecruiting } from '../model/workspaceSelectors'
 import { FeedbackForm } from './FeedbackForm'
 import { RequirementList } from './RequirementList'
 import { fullDateLabel, stageLabel } from '../model/viewLabels'
@@ -58,6 +55,13 @@ const STEPS = [
   ['HIRED', '입사'],
 ] as const
 const CLOSE = '[aria-label="상세 패널 닫기"]'
+// The buttons of the block that reopen the stage's written evaluation; every other one opens the form it names.
+const REVISE = ['다시 평가', '평가 수정']
+// One written state of an evaluation: a save changes it. submittedAt is a day, so a correction saved the same day is told apart by its revisions.
+const version = (evaluation?: ApplicantEvaluation) =>
+  evaluation
+    ? `${evaluation.id}:${evaluation.submittedAt ?? ''}:${evaluation.revisions?.length ?? 0}`
+    : ''
 // The ⋯ menu, the same at every stage. 단계 정정 opens the correction dialog; the rest open their form.
 const MENU = [
   '지원 정보 편집',
@@ -124,11 +128,11 @@ export function ApplicantDetail({
   const lastFocus = useRef<HTMLElement | null>(null)
   const titleId = `detail-title-${applicant.id}`
   const position = positions.find((item) => item.id === applicant.positionId)
-  const next = getApplicantWorkLine(applicant, today, true)
+  const block = getStageBlock(applicant, Boolean(getAssignmentStatus(applicant, positions)), today)
   const lifecycle = getLifecycleLine(applicant)
-  // Only an applicant still in recruiting moves on; the forward stage is preselected.
+  // Only an applicant still in recruiting moves on.
   const nextStages = isRecruiting(applicant) ? getAllowedNextStages(applicant.stage) : []
-  const [chosenStage, setChosenStage] = useState<ApplicantStage | null>(null)
+  const [chosen, setChosen] = useState<{ stage: ApplicantStage; version: string } | null>(null)
   const [openForm, setOpenForm] = useState<string | null>(null)
   const [menuOpen, setMenuOpen] = useState(false)
   const [memoError, setMemoError] = useState('')
@@ -138,18 +142,31 @@ export function ApplicantDetail({
   const rejection = getRejection(applicant)
   const records = getRecordRows(applicant)
   const related = applications.filter((item) => personKey(item) === personKey(applicant))
-  const targetStage = chosenStage && nextStages.includes(chosenStage) ? chosenStage : nextStages[0]
   const requirements = getRequirements(position)
   const latest = getLatestJudgements(applicant)
   // Without the applicant's position the requirements are unknown, not none.
   const requirementsUnavailable = Boolean(applicant.positionId) && !position
-  // The evaluation being written: the earliest pending one of this stage, or this stage's submitted one once its correction is asked for. A saved correction changes submittedAt, which ends it.
+  // The evaluation being written: the earliest pending one of this stage, or this stage's submitted one once its correction is asked for. A saved correction changes its version, which ends it.
   const stageEvaluation = getCurrentStageEvaluation(applicant)
   const submitted = stageEvaluation?.status === 'SUBMITTED' ? stageEvaluation : undefined
   const [revising, setRevising] = useState('')
   const editing =
     getCurrentPendingEvaluation(applicant) ??
-    (submitted && revising === `${submitted.id}:${submitted.submittedAt}` ? submitted : undefined)
+    (submitted && revising === version(submitted) ? submitted : undefined)
+  // 단계 이동 of the ⋯ menu hands the foot to the move row, until this evaluation is edited again or saved.
+  const [movingFor, setMovingFor] = useState('')
+  const foot =
+    editing && movingFor !== version(editing) ? 'evaluate' : nextStages.length ? 'move' : 'none'
+  const [footSlot, setFootSlot] = useState<HTMLDivElement | null>(null)
+  // The stage's evaluation picks the move: 불합격 after that result, the next stage otherwise. A stage chosen by hand lasts until the evaluation changes.
+  const targetStage =
+    chosen?.version === version(stageEvaluation) && nextStages.includes(chosen.stage)
+      ? chosen.stage
+      : submitted?.result === 'FAIL' && nextStages.includes('REJECTED')
+        ? 'REJECTED'
+        : nextStages[0]
+  // The written evaluation's own buttons leave while its form is open.
+  const actions = editing ? block.actions.filter((item) => !REVISE.includes(item)) : block.actions
   onCloseRef.current = onClose
   const focusWorkRef = useRef(focusWork)
   /** Opens the work's place in the panel and moves the focus there: the evaluation, the move row or a form by its title. */
@@ -193,22 +210,28 @@ export function ApplicantDetail({
     if (initialTarget) focusWork(initialTarget)
     return () => dialog.removeEventListener('close', close)
   }, [initialTarget])
+  // The foot changes with the work and takes the focus with it: a saved evaluation hands over to the move row, an ended stage has none.
+  // Focus left on the close button for want of a move row follows the foot once more: a move that failed brings its row back.
+  const parked = useRef(false)
+  useLayoutEffect(() => {
+    const dialog = dialogRef.current
+    const closeButton = dialog?.querySelector<HTMLElement>(CLOSE)
+    const active = document.activeElement
+    if (!dialog || !(active === document.body || (parked.current && active === closeButton))) return
+    const stage = dialog.querySelector<HTMLElement>('[aria-label="이동할 단계"]:not(:disabled)')
+    parked.current = !stage
+    ;(stage ?? closeButton)?.focus({ preventScroll: true })
+  }, [foot])
   // A control disabled for a save drops focus to the body; put it back in the panel when the save ends.
   useLayoutEffect(() => {
     const dialog = dialogRef.current
-    if (isPending || !dialog || document.activeElement !== document.body) return
+    if (isPending || feedbackPending || !dialog || document.activeElement !== document.body) return
     const last = lastFocus.current
     ;(last?.isConnected && !last.matches(':disabled')
       ? last
       : dialog.querySelector<HTMLElement>(CLOSE)
     )?.focus({ preventScroll: true })
-  }, [isPending])
-  // The move row leaves with an ended stage, while its save is still pending, and takes the focus with it.
-  const hasMoveRow = Boolean(targetStage)
-  useLayoutEffect(() => {
-    if (!hasMoveRow && document.activeElement === document.body)
-      dialogRef.current?.querySelector<HTMLElement>(CLOSE)?.focus({ preventScroll: true })
-  }, [hasMoveRow])
+  }, [isPending, feedbackPending])
   function canLeave() {
     return (
       !dialogRef.current?.querySelector('[data-draft-error="true"]') ||
@@ -245,7 +268,17 @@ export function ApplicantDetail({
   function pickMenu(title: string) {
     setMenuOpen(false)
     if (title === '단계 정정') onCorrection(menuToggle.current ?? undefined)
-    else focusWork(title)
+    else if (title === '단계 이동') {
+      setMovingFor(version(editing))
+      // The move row is there after this render.
+      requestAnimationFrame(() => focusWorkRef.current('progress'))
+    } else focusWork(title)
+  }
+  function act(action: string) {
+    if (!REVISE.includes(action)) return focusWork(action)
+    setRevising(version(submitted))
+    setMovingFor('')
+    requestAnimationFrame(() => focusWorkRef.current('evaluation'))
   }
   // Same save as 담당 업무 편집 → 새 메모: the owner and the work stay as they are.
   async function addMemo(event: FormEvent<HTMLFormElement>) {
@@ -356,68 +389,6 @@ export function ApplicantDetail({
       )}
     </div>
   )
-  const evaluation = editing ? (
-    <>
-      <h3>평가</h3>
-      <FeedbackForm
-        key={`${editing.id}:${editing.submittedAt ?? ''}`}
-        evaluation={editing}
-        requirements={requirements}
-        latest={latest}
-        unavailable={requirementsUnavailable}
-        onRetry={onRetryPositions}
-        isPending={feedbackPending}
-        error={feedbackError?.evaluationId === editing.id ? feedbackError.message : undefined}
-        // The one who evaluates is the one working now.
-        onSubmit={(values) => onSubmitFeedback(editing.id, { ...values, reviewer: actor })}
-      />
-    </>
-  ) : (
-    <>
-      {requirements.must.length + requirements.nice.length > 0 && (
-        <>
-          <h3>요건</h3>
-          <RequirementList requirements={requirements} latest={latest} />
-        </>
-      )}
-      {submitted && (
-        <Button
-          type="button"
-          variant="outline"
-          className="justify-self-start"
-          disabled={feedbackPending}
-          onClick={() => setRevising(`${submitted.id}:${submitted.submittedAt}`)}
-        >
-          평가 수정
-        </Button>
-      )}
-    </>
-  )
-  const schedule = (
-    <>
-      <h3>
-        {applicant.schedule && !isCurrentInterviewSchedule(applicant) ? '이전 면접 일정' : '일정'}
-      </h3>
-      {applicant.schedule ? (
-        <p>
-          {fullDateLabel(applicant.schedule.date)} · {applicant.schedule.startTime}–
-          {applicant.schedule.endTime}
-          <br />
-          {applicant.schedule.format === 'VIDEO' ? '화상 면접' : '대면 면접'} ·{' '}
-          {applicant.schedule.interviewer} ·{' '}
-          {SCHEDULE_STATUS_LABELS[applicant.schedule.status ?? 'PLANNED']}
-        </p>
-      ) : (
-        <p className={styles.muted}>등록된 일정이 없습니다.</p>
-      )}
-      {applicant.schedule?.history?.map((item, index) => (
-        <p key={index} className={styles.muted}>
-          일정 이력: {item.round ?? 1}회차 · {formatWorkspaceDate(item.date)} {item.startTime} ·{' '}
-          {SCHEDULE_STATUS_LABELS[item.status ?? 'PLANNED']}
-        </p>
-      ))}
-    </>
-  )
   return (
     <dialog
       ref={dialogRef}
@@ -456,16 +427,14 @@ export function ApplicantDetail({
       }}
     >
       <ApplicantOperations
-        today={today}
         positions={positions}
         applicant={applicant}
         actor={actor}
         pending={isPending}
         save={onOperation}
         open={openForm}
-        sections={{ evaluation, schedule }}
       >
-        {(forms, stored, contactForm) => (
+        {(forms, contactForm) => (
           <>
             <div className={styles.detailTop}>
               <div className={styles.detailTitle}>
@@ -533,7 +502,10 @@ export function ApplicantDetail({
                   </Button>
                   {menuOpen && (
                     <div className={`${styles.floating} ${styles.menu}`}>
-                      {MENU.map((title) => (
+                      {(foot === 'evaluate' && nextStages.length
+                        ? ['단계 이동', ...MENU]
+                        : MENU
+                      ).map((title) => (
                         <Button
                           key={title}
                           type="button"
@@ -584,26 +556,102 @@ export function ApplicantDetail({
             </div>
             <div className={styles.detailBody}>
               <div className={styles.detailMain}>
-                {next && (
-                  <>
-                    <h3>다음 할 일</h3>
-                    <div className={styles.workLine}>
-                      <Button
-                        type="button"
-                        variant="outline"
-                        disabled={isPending}
-                        onClick={() => requestAnimationFrame(() => focusWork(next.work.target))}
-                      >
-                        {next.work.label}
-                      </Button>
-                      {next.due && (
-                        <span className={next.late ? styles.late : styles.muted}>{next.due}</span>
+                {/* The one thing to do now: its title and due date, what the stage has on record, the form or the buttons. A form opened from here or the ⋯ menu comes under it. */}
+                <section
+                  className={styles.stageBlock}
+                  hidden={
+                    !(
+                      block.status ||
+                      block.rows.length ||
+                      block.tasks.length ||
+                      actions.length ||
+                      editing ||
+                      openForm
+                    )
+                  }
+                >
+                  {block.status && (
+                    <h3 className={styles.blockTitle}>
+                      {block.status.label}
+                      {block.status.when && (
+                        <span className={styles.status} data-tone={block.status.tone}>
+                          {block.status.when}
+                        </span>
                       )}
+                    </h3>
+                  )}
+                  {block.rows.length > 0 && (
+                    <dl className={styles.detailList}>
+                      {block.rows.map(({ label, value, link }) => (
+                        <div key={label}>
+                          <dt>{label}</dt>
+                          <dd>
+                            {value}
+                            {link && (
+                              <>
+                                {' · '}
+                                <a href={link} target="_blank" rel="noreferrer">
+                                  참여 링크
+                                </a>
+                              </>
+                            )}
+                          </dd>
+                        </div>
+                      ))}
+                    </dl>
+                  )}
+                  {block.tasks.length > 0 && (
+                    <ul className={styles.blockTasks}>
+                      {block.tasks.map((task, index) => (
+                        <li key={index}>{task}</li>
+                      ))}
+                    </ul>
+                  )}
+                  {editing && (
+                    <FeedbackForm
+                      key={version(editing)}
+                      evaluation={editing}
+                      requirements={requirements}
+                      latest={latest}
+                      footSlot={foot === 'evaluate' ? footSlot : null}
+                      onEdit={() => setMovingFor('')}
+                      unavailable={requirementsUnavailable}
+                      onRetry={onRetryPositions}
+                      isPending={feedbackPending}
+                      error={
+                        feedbackError?.evaluationId === editing.id
+                          ? feedbackError.message
+                          : undefined
+                      }
+                      // The one who evaluates is the one working now.
+                      onSubmit={(values) =>
+                        onSubmitFeedback(editing.id, { ...values, reviewer: actor })
+                      }
+                    />
+                  )}
+                  {actions.length > 0 && (
+                    <div className={styles.blockActions}>
+                      {actions.map((action) => (
+                        <Button
+                          key={action}
+                          type="button"
+                          variant="outline"
+                          disabled={isPending || feedbackPending}
+                          onClick={() => act(action)}
+                        >
+                          {action}
+                        </Button>
+                      ))}
                     </div>
-                    <p className={styles.muted}>{next.work.reason}</p>
-                  </>
+                  )}
+                  {forms}
+                </section>
+                {!editing && requirements.must.length + requirements.nice.length > 0 && (
+                  <div>
+                    <h3 className={styles.subTitle}>요건</h3>
+                    <RequirementList requirements={requirements} latest={latest} />
+                  </div>
                 )}
-                {forms}
               </div>
               {info}
             </div>
@@ -635,12 +683,16 @@ export function ApplicantDetail({
                   </Button>
                 </form>
                 {memoError && <p role="alert">{memoError}</p>}
-                {stored}
                 {contactForm}
               </div>
             </details>
-            {targetStage && (
+            {/* The foot belongs to the evaluation while it is being written: its result and save come here from the form. */}
+            {foot === 'evaluate' && (
+              <div key="evaluate" className={styles.detailFoot} ref={setFootSlot} />
+            )}
+            {foot === 'move' && targetStage && (
               <div
+                key="move"
                 className={styles.detailFoot}
                 role="group"
                 aria-label="현재 채용 단계"
@@ -650,7 +702,12 @@ export function ApplicantDetail({
                   aria-label="이동할 단계"
                   value={targetStage}
                   disabled={isPending}
-                  onChange={(event) => setChosenStage(event.target.value as ApplicantStage)}
+                  onChange={(event) =>
+                    setChosen({
+                      stage: event.target.value as ApplicantStage,
+                      version: version(stageEvaluation),
+                    })
+                  }
                 >
                   {nextStages.map((stage) => (
                     <NativeSelectOption key={stage} value={stage}>

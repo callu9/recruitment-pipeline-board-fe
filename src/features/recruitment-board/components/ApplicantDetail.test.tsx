@@ -71,7 +71,7 @@ const MENU_ITEMS = [
   '지원 건 삭제',
 ]
 
-test('the ⋯ menu lists the same seven operations at every stage', () => {
+test('the ⋯ menu lists the same seven operations at every stage, after 단계 이동 while the evaluation form has the foot', () => {
   for (const stage of ['DOCUMENT_REVIEW', 'INTERVIEW', 'OFFER', 'HIRED', 'REJECTED'] as const) {
     const { unmount } = render(view(undefined, { ...applicant, stage }))
     const detail = screen.getByRole('dialog')
@@ -80,12 +80,43 @@ test('the ⋯ menu lists the same seven operations at every stage', () => {
     expect(menuItems(detail)).toBeNull()
     fireEvent.click(toggle)
     expect(toggle).toHaveAttribute('aria-expanded', 'true')
-    expect(menuItems(detail)).toEqual(MENU_ITEMS)
+    // The applicant's 서류 evaluation waits only while they are in 서류.
+    expect(menuItems(detail)).toEqual(
+      stage === 'DOCUMENT_REVIEW' ? ['단계 이동', ...MENU_ITEMS] : MENU_ITEMS,
+    )
     unmount()
   }
 })
 
-test('a form picked from the ⋯ menu opens alone at the end of the left column and takes the focus', async () => {
+test('단계 이동 in the menu hands the foot to the move row until the evaluation is edited again', async () => {
+  const onMove = vi.fn()
+  render(view(undefined, applicant, '2026-10-07', () => {}, { onMove }))
+  const detail = screen.getByRole('dialog')
+  const toggle = within(detail).getByLabelText('다른 작업')
+  expect(within(detail).queryByRole('group', { name: '현재 채용 단계' })).not.toBeInTheDocument()
+  fireEvent.click(toggle)
+  fireEvent.click(within(detail).getByRole('button', { name: '단계 이동' }))
+  const move = within(detail).getByRole('group', { name: '현재 채용 단계' })
+  expect(detail.lastElementChild).toBe(move)
+  await waitFor(() => expect(within(move).getByLabelText('이동할 단계')).toHaveFocus())
+  // The rows of the evaluation stay; its result and save wait, and the menu is the seven again.
+  expect(within(detail).getByRole('form', { name: '서류검토 피드백' })).toBeInTheDocument()
+  expect(within(detail).queryByRole('button', { name: '평가 저장' })).not.toBeInTheDocument()
+  fireEvent.click(toggle)
+  expect(menuItems(detail)).toEqual(MENU_ITEMS)
+  fireEvent.click(toggle)
+  fireEvent.click(within(move).getByRole('button', { name: '이동' }))
+  expect(onMove).toHaveBeenCalledExactlyOnceWith('INTERVIEW', expect.any(HTMLButtonElement))
+  fireEvent.click(
+    within(within(detail).getByRole('radiogroup', { name: 'TypeScript' })).getByRole('radio', {
+      name: '충족',
+    }),
+  )
+  expect(within(detail).queryByRole('group', { name: '현재 채용 단계' })).not.toBeInTheDocument()
+  expect(within(detail).getByRole('button', { name: '평가 저장' })).toBeInTheDocument()
+})
+
+test('a form picked from the ⋯ menu opens alone under the block of the left column and takes the focus', async () => {
   render(view())
   const detail = screen.getByRole('dialog')
   const toggle = within(detail).getByLabelText('다른 작업')
@@ -106,6 +137,9 @@ test('a form picked from the ⋯ menu opens alone at the end of the left column 
   await waitFor(() => expect(within(profile).getByLabelText('이름')).toHaveFocus())
   expect(profile.closest('details')).toHaveAttribute('open')
   expect(detail.querySelector('aside')!.parentElement!.previousElementSibling).toContainElement(
+    profile,
+  )
+  expect(within(detail).getAllByRole('heading', { level: 3 })[0]!.parentElement).toContainElement(
     profile,
   )
   // The next pick replaces it.
@@ -189,7 +223,7 @@ test('연락 기록 is written inside the collapsed 기록 at every stage', () =
   }
 })
 
-test('an ended applicant keeps the next action of its open work, with no stage move and no 진행 status', () => {
+test('an ended applicant keeps its open work as the block, with no stage move and no 진행 status', () => {
   render(
     view(undefined, {
       ...applicant,
@@ -198,26 +232,51 @@ test('an ended applicant keeps the next action of its open work, with no stage m
     }),
   )
   const detail = screen.getByRole('dialog')
-  const work = within(detail).getByRole('heading', { name: '다음 할 일' })
-    .nextElementSibling as HTMLElement
-  expect(within(work).getByRole('button', { name: '후속 업무 처리' })).toBeInTheDocument()
-  expect(work).toHaveTextContent('2026.10.06')
+  const headings = within(detail).getAllByRole('heading', { level: 3 })
+  const block = headings[0]!.parentElement!
+  expect(Array.from(headings[0]!.childNodes, (node) => node.textContent)).toEqual([
+    '후속 업무 처리',
+    '1일 지연',
+  ])
+  expect(headings[0]!.lastElementChild).toHaveAttribute('data-tone', 'late')
+  expect(within(block).getByRole('listitem')).toHaveTextContent('결과 통보 · 2026.10.06')
+  expect(
+    within(block)
+      .getAllByRole('button')
+      .map((button) => button.textContent),
+  ).toEqual(['후속 업무 관리'])
   expect(within(detail).queryByRole('group', { name: '현재 채용 단계' })).not.toBeInTheDocument()
+  expect(within(detail).queryByRole('button', { name: '평가 저장' })).not.toBeInTheDocument()
   expect(within(detail).queryByText('지원 상태', { selector: 'dt' })).not.toBeInTheDocument()
   expect(detail.querySelector('dl')).not.toHaveTextContent('진행')
   expect(detail).not.toHaveTextContent('지원 상태:')
-  // The work comes first, the applicant's facts sit in the side box with no heading, and the history is inside 기록.
+  // The work comes first, then the requirements; the applicant's facts sit in the side box with no heading, and the history is inside 기록.
+  expect(headings.map((heading) => heading.firstChild!.textContent)).toEqual([
+    '후속 업무 처리',
+    '요건',
+  ])
+  const records = within(detail)
+    .getByText(/^기록 \d+$/)
+    .closest('details')!
+  expect(records).toContainElement(within(records).getByRole('list'))
+  expect(within(detail).getByRole('complementary', { name: '지원 정보' })).toContainElement(
+    detail.querySelector('dl'),
+  )
+})
+
+test('an ended applicant with nothing left to do has no block, only the requirements', () => {
+  render(view(undefined, { ...applicant, stage: 'REJECTED' }))
+  const detail = screen.getByRole('dialog')
   expect(
     within(detail)
       .getAllByRole('heading', { level: 3 })
       .map((heading) => heading.textContent),
-  ).toEqual(['다음 할 일', '요건', '일정'])
-  const records = within(detail)
-    .getByText(/^기록 \d+$/)
-    .closest('details')!
-  expect(records).toContainElement(within(detail).getByRole('list'))
-  expect(within(detail).getByRole('complementary', { name: '지원 정보' })).toContainElement(
-    detail.querySelector('dl'),
+  ).toEqual(['요건'])
+  expect(detail.querySelector('[class*="stageBlock"]')).not.toBeVisible()
+  expect(detail.lastElementChild).toBe(
+    within(detail)
+      .getByText(/^기록 \d+$/)
+      .closest('details'),
   )
 })
 
@@ -358,11 +417,11 @@ test('the frame shows the position, team, hired of goal, applied date, contact l
   const steps = within(within(detail).getByRole('list', { name: '전형' })).getAllByRole('listitem')
   expect(steps.map((step) => step.textContent)).toEqual(['서류', '면접', '처우', '입사'])
   expect(steps.map((step) => step.getAttribute('aria-current'))).toEqual(['step', null, null, null])
-  // The stage move is the last row of the panel.
-  const move = within(detail).getByRole('group', { name: '현재 채용 단계' })
-  expect(within(move).getByLabelText('이동할 단계')).toHaveValue('INTERVIEW')
-  expect(within(move).getByRole('button', { name: '이동' })).toBeEnabled()
-  expect(detail.lastElementChild).toBe(move)
+  // The evaluation waiting in this stage owns the last row of the panel: its result and its save.
+  const foot = detail.lastElementChild as HTMLElement
+  expect(within(foot).getByRole('radiogroup', { name: '평가 결과' })).toBeInTheDocument()
+  expect(within(foot).getByRole('button', { name: '평가 저장' })).toBeEnabled()
+  expect(within(detail).queryByRole('group', { name: '현재 채용 단계' })).not.toBeInTheDocument()
   // 기록 is one list of the history and the memos, and counts its rows.
   const count = applicant.timeline!.length + applicant.notes!.length
   const records = within(detail).getByText(`기록 ${count}`).closest('details')!
@@ -420,7 +479,7 @@ test('PR #40 R1: Tab and Shift+Tab go round inside the panel instead of leaving 
   const detail = screen.getByRole('dialog')
   const close = within(detail).getByRole('button', { name: '상세 패널 닫기' })
   const first = within(detail).getByRole('link', { name: '이메일' })
-  const last = within(detail).getByRole('button', { name: '이동' })
+  const last = within(detail).getByRole('button', { name: '평가 저장' })
   expect(close).toHaveFocus()
   // In the middle the browser moves focus itself.
   expect(fireEvent.keyDown(close, { key: 'Tab', shiftKey: true })).toBe(true)
@@ -446,18 +505,17 @@ test('연락 기록 is written inside the collapsed 기록, and the next action 
   const form = within(detail).getByRole('form', { name: '연락 기록' })
   expect(records).toContainElement(form)
   expect(records).not.toHaveAttribute('open')
-  fireEvent.click(within(detail).getByRole('button', { name: '재연락 기록' }))
+  expect(within(detail).getAllByRole('heading', { level: 3 })[0]).toHaveTextContent('재연락 기록')
+  fireEvent.click(within(detail).getByRole('button', { name: '연락 기록' }))
   await waitFor(() => expect(form).toContainElement(document.activeElement as HTMLElement))
   expect(records).toHaveAttribute('open')
 })
 
-test('the next action follows the screen date', () => {
+test('the title of the block follows the screen date', () => {
   const item = { ...applicant, talentPool: true, reconnectDate: '2026-10-10' }
   const next = () =>
-    within(
-      within(screen.getByRole('dialog')).getByRole('heading', { name: '다음 할 일' })
-        .nextElementSibling as HTMLElement,
-    ).getByRole('button').textContent
+    within(screen.getByRole('dialog')).getAllByRole('heading', { level: 3 })[0]!.firstChild!
+      .textContent
   const first = render(view(undefined, item, '2026-10-09'))
   expect(next()).toBe(getApplicantWork(item, '2026-10-09')?.label)
   expect(next()).not.toBe('재연락 기록')
@@ -496,7 +554,9 @@ test('opens as a modal and closes on Escape, the close button and a backdrop cli
 })
 
 const FE_REQUIREMENTS = SEED_POSITIONS[0]!.requirements!
-const screened = (patch: Partial<NonNullable<Applicant['evaluations']>[number]> = {}): Applicant => ({
+const screened = (
+  patch: Partial<NonNullable<Applicant['evaluations']>[number]> = {},
+): Applicant => ({
   ...applicant,
   evaluations: [
     {
@@ -555,25 +615,34 @@ test('the evaluation form takes a verdict and a ground per requirement and a res
   render(view(undefined, applicant, '2026-10-07', () => {}, { onSubmitFeedback }))
   const detail = screen.getByRole('dialog')
   const form = within(detail).getByRole('form', { name: '서류검토 피드백' })
-  // The form stands where the requirement block would be.
-  expect(within(detail).queryByRole('heading', { name: '요건' })).not.toBeInTheDocument()
+  // The form stands where the requirement block would be, under the title of the block and its due date.
+  expect(
+    within(detail)
+      .getAllByRole('heading', { level: 3 })
+      .map((heading) => Array.from(heading.childNodes, (node) => node.textContent)),
+  ).toEqual([['평가 작성', '2일 지연']])
   expect(form.querySelector('[class*="rqHead"]')).toHaveTextContent('충족미충족미확인근거')
   expect(
     within(form)
       .getAllByRole('radiogroup')
       .map((group) => group.getAttribute('aria-label')),
-  ).toEqual([...FE_REQUIREMENTS.must, ...FE_REQUIREMENTS.nice, '평가 결과'])
-  for (const group of within(form).getAllByRole('radiogroup').slice(0, -1))
+  ).toEqual([...FE_REQUIREMENTS.must, ...FE_REQUIREMENTS.nice])
+  for (const group of within(form).getAllByRole('radiogroup'))
     expect(
       within(group)
         .getAllByRole('radio')
         .map((radio) => radio.getAttribute('aria-label')),
     ).toEqual(['충족', '미충족', '미확인'])
+  // The result and the save are the last row of the panel, and belong to the form.
+  const foot = detail.lastElementChild as HTMLElement
   expect(
-    within(within(form).getByRole('radiogroup', { name: '평가 결과' }))
+    within(within(foot).getByRole('radiogroup', { name: '평가 결과' }))
       .getAllByRole('radio')
       .map((radio) => radio.parentElement!.textContent),
   ).toEqual(['합격', '보류', '불합격'])
+  for (const control of foot.querySelectorAll('input, button'))
+    expect(control).toHaveAttribute('form', form.id)
+  expect(within(foot).getByRole('button', { name: '평가 저장' })).toHaveAttribute('type', 'submit')
   expect(within(form).getByText('우대 2').closest('details')).not.toHaveAttribute('open')
   expect(within(form).queryByRole('spinbutton')).not.toBeInTheDocument()
   expect(within(form).queryByRole('combobox')).not.toBeInTheDocument()
@@ -583,10 +652,11 @@ test('the evaluation form takes a verdict and a ground per requirement and a res
   fireEvent.submit(form)
   expect(onSubmitFeedback).not.toHaveBeenCalled()
   // 보류 asks what to check next and is not saved without it.
-  expect(within(form).queryByLabelText('다음에 확인할 것')).not.toBeInTheDocument()
-  fireEvent.click(within(form).getByRole('radio', { name: '보류' }))
-  const nextCheck = within(form).getByLabelText('다음에 확인할 것')
+  expect(within(foot).queryByLabelText('다음에 확인할 것')).not.toBeInTheDocument()
+  fireEvent.click(within(foot).getByRole('radio', { name: '보류' }))
+  const nextCheck = within(foot).getByLabelText('다음에 확인할 것')
   expect(nextCheck).toBeRequired()
+  expect(foot.firstElementChild).toBe(nextCheck)
   fireEvent.submit(form)
   fireEvent.change(nextCheck, { target: { value: '   ' } })
   fireEvent.submit(form)
@@ -622,8 +692,8 @@ test('the evaluation form takes a verdict and a ground per requirement and a res
     correctionReason: undefined,
   })
   // Another result drops what was left to check.
-  fireEvent.click(within(form).getByRole('radio', { name: '합격' }))
-  expect(within(form).queryByLabelText('다음에 확인할 것')).not.toBeInTheDocument()
+  fireEvent.click(within(foot).getByRole('radio', { name: '합격' }))
+  expect(within(foot).queryByLabelText('다음에 확인할 것')).not.toBeInTheDocument()
   fireEvent.submit(form)
   expect(onSubmitFeedback).toHaveBeenLastCalledWith(
     applicant.evaluations![0]!.id,
@@ -648,7 +718,8 @@ test('the evaluation form of the next stage starts from the verdicts and grounds
     ],
   }
   render(view(undefined, interviewing, '2026-10-07', () => {}, { onSubmitFeedback }))
-  const form = within(screen.getByRole('dialog')).getByRole('form', { name: '면접 1회차 피드백' })
+  const detail = screen.getByRole('dialog')
+  const form = within(detail).getByRole('form', { name: '면접 1회차 피드백' })
   const checked = (name: string) =>
     within(within(form).getByRole('radiogroup', { name }))
       .getAllByRole('radio')
@@ -668,7 +739,9 @@ test('the evaluation form of the next stage starts from the verdicts and grounds
   expect(within(form).getByRole('radiogroup', { name: 'TypeScript' })).toHaveTextContent(
     'TypeScript서류',
   )
-  expect(within(form).getByRole('radiogroup', { name: '성능 최적화' })).not.toHaveTextContent('서류')
+  expect(within(form).getByRole('radiogroup', { name: '성능 최적화' })).not.toHaveTextContent(
+    '서류',
+  )
   // A first evaluation of the stage needs no correction reason.
   expect(within(form).queryByLabelText('수정 사유')).not.toBeInTheDocument()
 
@@ -677,8 +750,10 @@ test('the evaluation form of the next stage starts from the verdicts and grounds
       name: '충족',
     }),
   )
-  fireEvent.change(within(form).getByLabelText('웹 접근성 근거'), { target: { value: '면접 확인' } })
-  fireEvent.click(within(form).getByRole('radio', { name: '불합격' }))
+  fireEvent.change(within(form).getByLabelText('웹 접근성 근거'), {
+    target: { value: '면접 확인' },
+  })
+  fireEvent.click(within(detail).getByRole('radio', { name: '불합격' }))
   fireEvent.submit(form)
   expect(onSubmitFeedback).toHaveBeenCalledExactlyOnceWith('interview-evaluation', {
     reviewer: '김하나',
@@ -695,19 +770,36 @@ test('the evaluation form of the next stage starts from the verdicts and grounds
   })
 })
 
-test('평가 수정 reopens the submitted evaluation of this stage with its own values and asks for the reason', () => {
+test('after 보류 the block says what to check, and 다시 평가 reopens that evaluation with its values and asks for the reason', async () => {
   const onSubmitFeedback = vi.fn()
   const item = screened({ result: 'HOLD', nextCheck: '과제 결과 확인' })
-  render(view(undefined, item, '2026-10-07', () => {}, { onSubmitFeedback }))
+  const show = (shown: Applicant) =>
+    view(undefined, shown, '2026-10-07', () => {}, { onSubmitFeedback })
+  const page = render(show(item))
   const detail = screen.getByRole('dialog')
-  fireEvent.click(within(detail).getByRole('button', { name: '평가 수정' }))
+  const block = within(detail).getAllByRole('heading', { level: 3 })[0]!.parentElement!
+  expect(
+    Array.from(block.querySelectorAll('dl > div'), (row) =>
+      Array.from(row.children, (cell) => cell.textContent),
+    ),
+  ).toEqual([['확인할 것', '과제 결과 확인']])
+  // A held applicant can still be moved; the requirements keep their place under the block.
+  expect(within(detail).getByRole('group', { name: '현재 채용 단계' })).toBeInTheDocument()
+  expect(within(detail).getByRole('heading', { name: '요건' })).toBeInTheDocument()
+  expect(within(block).queryByRole('button', { name: '평가 수정' })).not.toBeInTheDocument()
+  fireEvent.click(within(block).getByRole('button', { name: '다시 평가' }))
   const form = within(detail).getByRole('form', { name: '서류검토 피드백' })
-  expect(within(form).getByRole('radio', { name: '보류' })).toBeChecked()
-  expect(within(form).getByLabelText('다음에 확인할 것')).toHaveValue('과제 결과 확인')
+  await waitFor(() => expect(form).toContainElement(document.activeElement as HTMLElement))
+  // The form takes the place of the requirements and of its own button, and the foot.
+  expect(within(detail).queryByRole('heading', { name: '요건' })).not.toBeInTheDocument()
+  expect(within(detail).queryByRole('button', { name: '다시 평가' })).not.toBeInTheDocument()
+  expect(within(detail).queryByRole('group', { name: '현재 채용 단계' })).not.toBeInTheDocument()
+  expect(within(detail).getByRole('radio', { name: '보류' })).toBeChecked()
+  expect(within(detail).getByLabelText('다음에 확인할 것')).toHaveValue('과제 결과 확인')
   expect(within(form).getByLabelText('React 3년 이상 근거')).toHaveValue('경력 1년')
   const reason = within(form).getByLabelText('수정 사유')
   expect(reason).toBeRequired()
-  fireEvent.click(within(form).getByRole('radio', { name: '합격' }))
+  fireEvent.click(within(detail).getByRole('radio', { name: '합격' }))
   fireEvent.change(reason, { target: { value: ' 과제 통과 ' } })
   fireEvent.submit(form)
   expect(onSubmitFeedback).toHaveBeenCalledExactlyOnceWith(
@@ -719,4 +811,283 @@ test('평가 수정 reopens the submitted evaluation of this stage with its own 
       correctionReason: '과제 통과',
     }),
   )
+  // The correction is saved the same day: the day it was submitted stays, one revision is added. The form leaves all the same.
+  page.rerender(
+    show(screened({ result: 'PASS', revisions: [{ reviewer: '김하나', result: 'HOLD' }] })),
+  )
+  expect(within(detail).queryByRole('form', { name: '서류검토 피드백' })).not.toBeInTheDocument()
+  expect(within(detail).getByRole('group', { name: '현재 채용 단계' })).toBeInTheDocument()
+  expect(within(detail).getByRole('button', { name: '평가 수정' })).toBeInTheDocument()
+})
+
+test('once the evaluation is written the foot is the move row, set to the stage its result points to', () => {
+  const onMove = vi.fn()
+  const show = (item: Applicant) => view(undefined, item, '2026-10-07', () => {}, { onMove })
+  const page = render(show(screened()))
+  const detail = screen.getByRole('dialog')
+  const stage = () =>
+    within(within(detail).getByRole('group', { name: '현재 채용 단계' })).getByLabelText(
+      '이동할 단계',
+    )
+  expect(detail.lastElementChild).toBe(
+    within(detail).getByRole('group', { name: '현재 채용 단계' }),
+  )
+  expect(within(detail).queryByRole('form', { name: /피드백$/ })).not.toBeInTheDocument()
+  // 합격 and 보류 point to the next stage, 불합격 to 불합격.
+  expect(stage()).toHaveValue('INTERVIEW')
+  page.rerender(show(screened({ result: 'HOLD', nextCheck: '과제 결과 확인' })))
+  expect(stage()).toHaveValue('INTERVIEW')
+  page.rerender(show(screened({ result: 'FAIL' })))
+  expect(stage()).toHaveValue('REJECTED')
+  // A stage picked by hand stays while the evaluation is the same one; a newer save picks again.
+  fireEvent.change(stage(), { target: { value: 'INTERVIEW' } })
+  page.rerender(show(screened({ result: 'FAIL' })))
+  expect(stage()).toHaveValue('INTERVIEW')
+  fireEvent.click(within(detail).getByRole('button', { name: '이동' }))
+  expect(onMove).toHaveBeenCalledExactlyOnceWith('INTERVIEW', expect.any(HTMLButtonElement))
+  // A correction saved the same day keeps its date and adds a revision.
+  page.rerender(
+    show(screened({ result: 'FAIL', revisions: [{ reviewer: '김하나', result: 'PASS' }] })),
+  )
+  expect(stage()).toHaveValue('REJECTED')
+  // 평가 수정 is offered for a result that is not 보류.
+  fireEvent.click(within(detail).getByRole('button', { name: '평가 수정' }))
+  expect(within(detail).getByRole('radio', { name: '불합격' })).toBeChecked()
+  expect(within(detail).getByLabelText('수정 사유')).toBeRequired()
+  expect(within(detail).queryByRole('button', { name: '평가 수정' })).not.toBeInTheDocument()
+})
+
+test('a move that fails brings the move row back with the focus on it, not left on the close button', () => {
+  const show = (item: Applicant, isPending = false) =>
+    view(undefined, item, '2026-10-07', () => {}, { isPending })
+  const page = render(show(screened()))
+  const detail = screen.getByRole('dialog')
+  const press = within(detail).getByRole('button', { name: '이동' })
+  press.focus()
+  // The optimistic move: the applicant is in 면접 with its evaluation to write, so the move row leaves.
+  page.rerender(
+    show(
+      {
+        ...screened(),
+        stage: 'INTERVIEW',
+        evaluations: [
+          ...screened().evaluations!,
+          {
+            id: 'interview-evaluation',
+            type: 'INTERVIEW',
+            status: 'PENDING',
+            reviewer: '김하나',
+            dueDate: '2026-10-09',
+          },
+        ],
+      },
+      true,
+    ),
+  )
+  expect(within(detail).queryByRole('group', { name: '현재 채용 단계' })).not.toBeInTheDocument()
+  expect(within(detail).getByRole('button', { name: '상세 패널 닫기' })).toHaveFocus()
+  // The save failed: only this applicant goes back, and the keyboard is where the move can be tried again.
+  page.rerender(show(screened()))
+  expect(within(detail).getByLabelText('이동할 단계')).toHaveFocus()
+})
+
+const STAGE_FORMS = [
+  '평가 계획·재평가',
+  '과제 관리',
+  '면접 일정 관리',
+  '오퍼 관리',
+  '입사 관리',
+  '후속 업무 관리',
+]
+
+test('each stage offers its own forms in the block and none of another stage, and a panel just opened shows no input of theirs', () => {
+  const offer = {
+    conditions: '연봉 5,800만 원',
+    proposedAt: '2026-10-05',
+    responseDueDate: '2026-10-12',
+    status: 'ACCEPTED' as const,
+    reason: '',
+  }
+  const cases: Array<[Partial<Applicant>, string[]]> = [
+    [{ stage: 'DOCUMENT_REVIEW' }, ['평가 계획·재평가']],
+    [{ stage: 'INTERVIEW' }, ['면접 일정 관리', '평가 계획·재평가']],
+    [{ stage: 'OFFER' }, ['오퍼 관리', '입사 관리']],
+    [{ stage: 'HIRED', offer }, ['입사 관리', '후속 업무 관리']],
+    [{ stage: 'REJECTED' }, []],
+  ]
+  for (const [patch, buttons] of cases) {
+    const { unmount } = render(view(undefined, { ...applicant, ...patch }))
+    const detail = screen.getByRole('dialog')
+    expect(
+      within(detail)
+        .queryAllByRole('button')
+        .map((button) => button.textContent)
+        .filter((name) => STAGE_FORMS.includes(name!)),
+    ).toEqual(buttons)
+    // Every form is there, hidden, until it is asked for.
+    for (const form of detail.querySelectorAll(
+      '[data-operation-title]:not([data-operation-title="연락 기록"])',
+    ))
+      expect(form).not.toBeVisible()
+    // Up front: the inputs of the evaluation waiting in this stage, or the one stage select.
+    const shown = [...detail.querySelectorAll<HTMLElement>('input, select, textarea')].filter(
+      (input) => !input.closest('[hidden], details:not([open]) > :not(summary)'),
+    )
+    const evaluation = within(detail).queryByRole('form', { name: /피드백$/ })
+    if (evaluation)
+      for (const input of shown)
+        expect(
+          input.closest('form') === evaluation || input.getAttribute('form') === evaluation.id,
+        ).toBe(true)
+    else
+      expect(shown.map((input) => input.getAttribute('aria-label'))).toEqual(
+        patch.stage === 'HIRED' || patch.stage === 'REJECTED' ? [] : ['이동할 단계'],
+      )
+    unmount()
+  }
+})
+
+test('a button of the block opens its form under the block and moves the focus there; the next one replaces it', async () => {
+  render(view(undefined, { ...applicant, stage: 'OFFER' }))
+  const detail = screen.getByRole('dialog')
+  const block = within(detail).getAllByRole('heading', { level: 3 })[0]!.parentElement!
+  const form = (name: string) => detail.querySelector<HTMLElement>(`form[aria-label="${name}"]`)!
+  fireEvent.click(within(block).getByRole('button', { name: '오퍼 관리' }))
+  await waitFor(() =>
+    expect(form('오퍼 관리')).toContainElement(document.activeElement as HTMLElement),
+  )
+  expect(form('오퍼 관리')).toBeVisible()
+  expect(block).toContainElement(form('오퍼 관리'))
+  expect(
+    within(block)
+      .getByRole('button', { name: '오퍼 관리' })
+      .compareDocumentPosition(form('오퍼 관리')) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy()
+  fireEvent.click(within(block).getByRole('button', { name: '입사 관리' }))
+  await waitFor(() =>
+    expect(form('입사 관리')).toContainElement(document.activeElement as HTMLElement),
+  )
+  expect(form('오퍼 관리')).not.toBeVisible()
+  // The ⋯ menu opens its forms in the same place.
+  fireEvent.click(within(detail).getByLabelText('다른 작업'))
+  fireEvent.click(within(detail).getByRole('button', { name: '담당 업무 편집' }))
+  expect(form('입사 관리')).not.toBeVisible()
+  await waitFor(() => expect(form('담당 업무 편집')).toBeVisible())
+})
+
+test('the 면접 block shows when, how and with whom, with a link to join a video interview, at every state of its evaluation', () => {
+  const schedule = {
+    round: 1,
+    date: '2026-10-08',
+    startTime: '14:00',
+    endTime: '15:00',
+    format: 'VIDEO' as const,
+    location: 'https://example.com/meet/applicant-001',
+    interviewer: '이서준' as const,
+    status: 'CONFIRMED' as const,
+  }
+  const interview = {
+    id: 'interview-evaluation',
+    type: 'INTERVIEW' as const,
+    round: 1,
+    reviewer: '이서준' as const,
+    dueDate: '2026-10-09',
+  }
+  const rows = () =>
+    Array.from(
+      within(screen.getByRole('dialog'))
+        .getAllByRole('heading', { level: 3 })[0]!
+        .parentElement!.querySelectorAll('dl > div'),
+      (row) => Array.from(row.children, (cell) => cell.textContent),
+    )
+  const show = (patch: Partial<Applicant>) =>
+    view(undefined, { ...applicant, stage: 'INTERVIEW', schedule, ...patch })
+  const page = render(
+    show({
+      evaluations: [
+        { ...interview, status: 'SUBMITTED', submittedAt: '2026-10-07', result: 'PASS' },
+      ],
+    }),
+  )
+  expect(rows()).toEqual([
+    ['일시', '2026.10.08 14:00–15:00 · 확정'],
+    ['방식', '화상 · 참여 링크'],
+    ['면접관', '이서준'],
+  ])
+  const link = within(screen.getByRole('dialog')).getByRole('link', { name: '참여 링크' })
+  expect(link).toHaveAttribute('href', schedule.location)
+  expect(link).toHaveAttribute('target', '_blank')
+  // A room is plain text, and an interview with no place has the format alone.
+  page.rerender(
+    show({ schedule: { ...schedule, format: 'ONSITE', location: '본사 3층 회의실 A' } }),
+  )
+  expect(rows()[1]).toEqual(['방식', '대면 · 본사 3층 회의실 A'])
+  expect(within(screen.getByRole('dialog')).queryByRole('link', { name: '참여 링크' })).toBeNull()
+  page.rerender(show({ schedule: { ...schedule, location: undefined } }))
+  expect(rows()[1]).toEqual(['방식', '화상'])
+  // The rows stay above the evaluation form while it waits, and under what a 보류 left to check.
+  page.rerender(show({ evaluations: [{ ...interview, status: 'PENDING' }] }))
+  expect(rows()).toHaveLength(3)
+  expect(
+    within(screen.getByRole('dialog')).getByRole('form', { name: '면접 1회차 피드백' }),
+  ).toBeVisible()
+  page.rerender(
+    show({
+      evaluations: [
+        {
+          ...interview,
+          status: 'SUBMITTED',
+          submittedAt: '2026-10-07',
+          result: 'HOLD',
+          nextCheck: '2차 면접에서 설계 경험 확인',
+        },
+      ],
+    }),
+  )
+  expect(rows().map(([label]) => label)).toEqual(['확인할 것', '일시', '방식', '면접관'])
+})
+
+test('the 처우협의 block shows the offer and the 최종합격 block the start date', () => {
+  const offer = {
+    conditions: '연봉 5,800만 원 · 사이닝 보너스 300만 원',
+    proposedAt: '2026-10-05',
+    responseDueDate: '2026-10-12',
+    status: 'SENT' as const,
+    reason: '',
+  }
+  const block = () =>
+    within(screen.getByRole('dialog')).getAllByRole('heading', { level: 3 })[0]!.parentElement!
+  const rows = () =>
+    Array.from(block().querySelectorAll('dl > div'), (row) =>
+      Array.from(row.children, (cell) => cell.textContent),
+    )
+  const page = render(
+    view(undefined, { ...applicant, stage: 'OFFER', dueDate: '2026-10-12', offer }),
+  )
+  expect(Array.from(block().firstElementChild!.childNodes, (node) => node.textContent)).toEqual([
+    '오퍼 응답 확인',
+    '10.12',
+  ])
+  expect(rows()).toEqual([
+    ['제안', '연봉 5,800만 원 · 사이닝 보너스 300만 원'],
+    ['회신 기한', '2026.10.12'],
+    ['응답', '제안 완료'],
+  ])
+  expect(within(screen.getByRole('dialog')).getByLabelText('이동할 단계')).toHaveValue('HIRED')
+  page.rerender(
+    view(undefined, {
+      ...applicant,
+      stage: 'HIRED',
+      dueDate: '2026-10-12',
+      offer: { ...offer, status: 'ACCEPTED' },
+      employment: { plannedStartDate: '2026-11-02', actualStartDate: '' },
+    }),
+  )
+  expect(Array.from(block().firstElementChild!.childNodes, (node) => node.textContent)).toEqual([
+    '입사 확인',
+    '11.02',
+  ])
+  expect(rows()).toEqual([['입사 예정일', '2026.11.02']])
+  // 최종합격 is the end of the line: nothing to move to.
+  expect(within(screen.getByRole('dialog')).queryByLabelText('이동할 단계')).not.toBeInTheDocument()
 })

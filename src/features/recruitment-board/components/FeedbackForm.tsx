@@ -2,6 +2,7 @@ import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
 import { CheckIcon, ChevronDownIcon, XIcon } from 'lucide-react'
 import { useId, useState } from 'react'
+import { createPortal } from 'react-dom'
 import styles from '../../../App.module.css'
 import {
   EVALUATION_RESULTS,
@@ -44,12 +45,18 @@ export function FeedbackForm({
   evaluation,
   requirements,
   latest,
+  footSlot,
+  onEdit,
   unavailable = false,
   onRetry,
   isPending,
   error,
   onSubmit,
 }: {
+  /** The panel's foot, where the result and the save go. Null while the foot is the move row: the rows stay and the result waits. */
+  footSlot: Element | null
+  /** A change of any value: the foot comes back to the evaluation. */
+  onEdit: () => void
   evaluation: ApplicantEvaluation
   requirements: { must: string[]; nice: string[] }
   /** The newest verdict on each requirement: it fills the row and names the step it came from. */
@@ -91,6 +98,7 @@ export function FeedbackForm({
   function change(patch: Partial<Values>) {
     const next = { ...values, ...patch }
     setValues(next)
+    onEdit()
     try {
       sessionStorage.setItem(draftKey, JSON.stringify(next))
       setDraftError(false)
@@ -198,37 +206,44 @@ export function FeedbackForm({
         </p>
       )}
       {error && <p role="alert">{error}</p>}
-      <div className={styles.evaluationFoot}>
-        {result === 'HOLD' && (
-          <Input
-            aria-label="다음에 확인할 것"
-            placeholder="다음에 확인할 것"
-            required
-            value={nextCheck}
-            disabled={isPending}
-            onChange={(event) => change({ nextCheck: event.target.value })}
-          />
-        )}
-        <div className={styles.resultChoice} role="radiogroup" aria-label="평가 결과">
-          {EVALUATION_RESULTS.map((item) => (
-            <label key={item}>
-              <input
-                type="radio"
-                name={`${formId}:result`}
-                value={item}
+      {footSlot &&
+        // Outside the form in the page, so each control names it as its form.
+        createPortal(
+          <>
+            {result === 'HOLD' && (
+              <Input
+                form={formId}
+                aria-label="다음에 확인할 것"
+                placeholder="다음에 확인할 것"
                 required
-                checked={result === item}
+                value={nextCheck}
                 disabled={isPending}
-                onChange={() => change({ result: item })}
+                onChange={(event) => change({ nextCheck: event.target.value })}
               />
-              <span>{EVALUATION_RESULT_LABELS[item]}</span>
-            </label>
-          ))}
-        </div>
-        <Button type="submit" disabled={isPending || unavailable}>
-          {isPending ? '저장 중' : '평가 저장'}
-        </Button>
-      </div>
+            )}
+            <div className={styles.resultChoice} role="radiogroup" aria-label="평가 결과">
+              {EVALUATION_RESULTS.map((item) => (
+                <label key={item}>
+                  <input
+                    form={formId}
+                    type="radio"
+                    name={`${formId}:result`}
+                    value={item}
+                    required
+                    checked={result === item}
+                    disabled={isPending}
+                    onChange={() => change({ result: item })}
+                  />
+                  <span>{EVALUATION_RESULT_LABELS[item]}</span>
+                </label>
+              ))}
+            </div>
+            <Button form={formId} type="submit" disabled={isPending || unavailable}>
+              {isPending ? '저장 중' : '평가 저장'}
+            </Button>
+          </>,
+          footSlot,
+        )}
     </form>
   )
 }

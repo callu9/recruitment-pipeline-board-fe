@@ -581,6 +581,7 @@ export function applyApplicantOperation(
   requiredText(schedule.interviewer, '면접관')
   if (
     !['VIDEO', 'ONSITE'].includes(schedule.format) ||
+    (schedule.location !== undefined && typeof schedule.location !== 'string') ||
     (schedule.status &&
       !['PLANNED', 'CONFIRMED', 'COMPLETED', 'POSTPONED', 'CANCELLED', 'NO_SHOW'].includes(
         schedule.status,
@@ -600,6 +601,7 @@ export function applyApplicantOperation(
     startTime: schedule.startTime,
     endTime: schedule.endTime,
     format: schedule.format,
+    location: schedule.location?.trim() || undefined,
     interviewer: schedule.interviewer.trim(),
     status: schedule.status ?? ('PLANNED' as const),
     round,

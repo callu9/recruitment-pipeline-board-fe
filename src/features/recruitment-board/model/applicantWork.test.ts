@@ -162,19 +162,18 @@ test('an ended applicant with nothing pending has no next action', () => {
   expect(getPrimaryOperationTitles({ ...quiet, stage: 'REJECTED' }, null)).toEqual(new Set())
 })
 
-test('the next action line leaves out an ended stage with work in the queue, unless the detail asks for it', () => {
+test('the next action line leaves out an ended stage with work in the queue', () => {
   const ended = {
     ...quiet,
     stage: 'REJECTED' as const,
     followUps: [{ id: 'task-1', label: '결과 통보', dueDate: '2026-10-06', done: false }],
   }
-  expect(getApplicantWork(ended, '2026-10-07')?.label).toBe('후속 업무 처리')
-  expect(getApplicantWorkLine(ended, '2026-10-07')).toBeNull()
-  expect(getApplicantWorkLine(ended, '2026-10-07', true)).toMatchObject({
-    work: { label: '후속 업무 처리', target: '후속 업무 관리', reason: '결과 통보' },
-    late: true,
-    due: '2026.10.06',
+  expect(getApplicantWork(ended, '2026-10-07')).toMatchObject({
+    label: '후속 업무 처리',
+    target: '후속 업무 관리',
+    reason: '결과 통보',
   })
+  expect(getApplicantWorkLine(ended, '2026-10-07')).toBeNull()
 })
 
 test('the next action line shows the due date and marks a late applicant by its oldest date', () => {

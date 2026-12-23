@@ -91,6 +91,11 @@ const stageOptions = (detail: HTMLElement) =>
   [...stageSelect(detail).options].map((option) => option.textContent)
 const move = (detail: HTMLElement) =>
   fireEvent.click(moveRow(detail).getByRole('button', { name: '이동' }))
+// While an evaluation waits in the stage the foot is its result and save; ⋯ → 단계 이동 brings the move row.
+const showMoveRow = (detail: HTMLElement) => {
+  fireEvent.click(within(detail).getByRole('button', { name: '다른 작업' }))
+  fireEvent.click(within(detail).getByRole('button', { name: '단계 이동' }))
+}
 
 const renderApp = (applicants = createSeedApplicants(12), strict = false) => {
   let applicantRequests = 0
@@ -361,6 +366,10 @@ test('moves ordinary stages without a confirmation and shows the updated row', a
   expect(screen.queryByRole('heading', { name: '단계 변경 확인' })).not.toBeInTheDocument()
   expect(await successToast()).toHaveTextContent('면접')
   expect(stageCell('김민지')).toHaveTextContent('면접')
+  // The interview evaluation the move opened has the foot now.
+  expect(within(detail).getByRole('form', { name: '면접 1회차 피드백' })).toBeInTheDocument()
+  expect(within(detail).queryByRole('group', { name: '현재 채용 단계' })).not.toBeInTheDocument()
+  showMoveRow(detail)
   expect(stageOptions(detail)).toEqual(['처우협의', '불합격'])
   expect(stageSelect(detail)).toHaveValue('OFFER')
 })
@@ -602,7 +611,7 @@ test('submits the current-stage feedback from the detail panel', async () => {
   feedbackApplicant.evaluations![0].status = 'PENDING'
   renderApp([feedbackApplicant])
   await screen.findByRole('table', { name: '지원자 목록' })
-  openDetail('김민지')
+  const dialog = openDetail('김민지')
 
   const form = screen.getByRole('form', { name: '서류검토 피드백' })
   fireEvent.click(
@@ -613,15 +622,38 @@ test('submits the current-stage feedback from the detail panel', async () => {
   fireEvent.change(within(form).getByLabelText('TypeScript 근거'), {
     target: { value: '타입 설계 경험 확인' },
   })
-  fireEvent.click(within(form).getByRole('radio', { name: '합격' }))
-  fireEvent.click(within(form).getByRole('button', { name: '평가 저장' }))
+  // The result and the save are the foot of the panel.
+  fireEvent.click(within(dialog).getByRole('radio', { name: '합격' }))
+  fireEvent.click(within(dialog).getByRole('button', { name: '평가 저장' }))
 
   expect(await successToast()).toHaveTextContent('피드백을 저장했습니다')
   // The form gives way to the requirement block, which reads the saved verdict and its ground.
-  const dialog = screen.getByRole('dialog', { name: /김민지/ })
   expect(within(dialog).getByText('서류 · 충족')).toBeInTheDocument()
   expect(within(dialog).getByText('타입 설계 경험 확인')).toBeInTheDocument()
   expect(screen.queryByRole('form', { name: '서류검토 피드백' })).not.toBeInTheDocument()
+  // The save moves nobody: the foot becomes the move row, set to the next stage.
+  expect(stageCell('김민지')).toHaveTextContent('서류검토')
+  expect(stageSelect(dialog)).toHaveValue('INTERVIEW')
+  await waitFor(() => expect(dialog).toContainElement(document.activeElement as HTMLElement))
+})
+
+test('a saved 불합격 leaves the applicant where they are, with 불합격 picked and the reason still asked for', async () => {
+  setMockApiTestConfig({ delayMs: 0, failureRate: 0 })
+  const feedbackApplicant = createSeedApplicants(1)[0]!
+  feedbackApplicant.evaluations![0].status = 'PENDING'
+  saveApplicants([feedbackApplicant])
+  renderApp([feedbackApplicant])
+  await screen.findByRole('table', { name: '지원자 목록' })
+  const dialog = openDetail('김민지')
+  fireEvent.click(within(dialog).getByRole('radio', { name: '불합격' }))
+  fireEvent.click(within(dialog).getByRole('button', { name: '평가 저장' }))
+  expect(await successToast()).toHaveTextContent('피드백을 저장했습니다')
+  expect(stageCell('김민지')).toHaveTextContent('서류검토')
+  expect(stageSelect(dialog)).toHaveValue('REJECTED')
+  move(dialog)
+  const confirm = within(await screen.findByRole('dialog', { name: '단계 변경 확인' }))
+  expect(confirm.getByLabelText('불합격 사유')).toBeInTheDocument()
+  expect(stageCell('김민지')).toHaveTextContent('서류검토')
 })
 
 test('keeps feedback input after a failed save', async () => {
@@ -635,22 +667,24 @@ test('keeps feedback input after a failed save', async () => {
   feedbackApplicant.evaluations![0].status = 'PENDING'
   renderApp([feedbackApplicant])
   await screen.findByRole('table', { name: '지원자 목록' })
-  openDetail('김민지')
+  const dialog = openDetail('김민지')
 
   const form = screen.getByRole('form', { name: '서류검토 피드백' })
   fireEvent.change(within(form).getByLabelText('TypeScript 근거'), {
     target: { value: '입력 유지 확인' },
   })
-  fireEvent.click(within(form).getByRole('radio', { name: '보류' }))
-  fireEvent.change(within(form).getByLabelText('다음에 확인할 것'), {
+  fireEvent.click(within(dialog).getByRole('radio', { name: '보류' }))
+  fireEvent.change(within(dialog).getByLabelText('다음에 확인할 것'), {
     target: { value: '과제 결과 확인' },
   })
-  fireEvent.click(within(form).getByRole('button', { name: '평가 저장' }))
+  fireEvent.click(within(dialog).getByRole('button', { name: '평가 저장' }))
 
   expect(await within(form).findByRole('alert')).toHaveTextContent('피드백을 저장하지 못했습니다')
   expect(within(form).getByLabelText('TypeScript 근거')).toHaveValue('입력 유지 확인')
-  expect(within(form).getByRole('radio', { name: '보류' })).toBeChecked()
-  expect(within(form).getByLabelText('다음에 확인할 것')).toHaveValue('과제 결과 확인')
+  expect(within(dialog).getByRole('radio', { name: '보류' })).toBeChecked()
+  expect(within(dialog).getByLabelText('다음에 확인할 것')).toHaveValue('과제 결과 확인')
+  // The evaluation is still to be written, so its form keeps the foot.
+  expect(within(dialog).getByRole('button', { name: '평가 저장' })).toBeEnabled()
 })
 
 test('blocks duplicate feedback submissions for the same applicant', async () => {
@@ -681,13 +715,14 @@ test('blocks duplicate feedback submissions for the same applicant', async () =>
   )
   renderApp([applicant])
   await screen.findByRole('table', { name: '지원자 목록' })
-  openDetail('김민지')
+  const dialog = openDetail('김민지')
 
   const form = screen.getByRole('form', { name: '서류검토 피드백' })
-  fireEvent.click(within(form).getByRole('radio', { name: '합격' }))
-  fireEvent.click(within(form).getByRole('button', { name: '평가 저장' }))
+  fireEvent.click(within(dialog).getByRole('radio', { name: '합격' }))
+  fireEvent.click(within(dialog).getByRole('button', { name: '평가 저장' }))
   expect(form).toHaveAttribute('aria-busy', 'true')
-  expect(within(form).getByRole('button', { name: '저장 중' })).toBeDisabled()
+  const foot = within(dialog).getByRole('radiogroup', { name: '평가 결과' }).parentElement!
+  expect(within(foot).getByRole('button', { name: '저장 중' })).toBeDisabled()
   fireEvent.submit(form)
   await waitFor(() => expect(patchCount).toBe(1))
 
@@ -1074,6 +1109,8 @@ test('allows page navigation while pending, blocks the same ID, and rolls back o
   expect(applicantRow(first.name)).toHaveAttribute('aria-busy', 'true')
   expect(stageCell(first.name)).toHaveTextContent('면접')
   const pending = openDetail(first.name)
+  // The panel is on 면접 already, where the evaluation the move opened has the foot.
+  showMoveRow(pending)
   expect(stageSelect(pending)).toHaveValue('OFFER')
   expect(stageSelect(pending)).toBeDisabled()
   expect(moveRow(pending).getByRole('button', { name: '저장 중' })).toBeDisabled()
@@ -1349,7 +1386,7 @@ test('list rows have no buttons, show the work with its due day in the band, and
   expect(tableRows()).toHaveLength(1)
 })
 
-test('the detail shows the same next action as the list row', async () => {
+test('the block of the detail has the same next action and due date as the list row', async () => {
   setMockApiTestConfig({ delayMs: 0, failureRate: 0 })
   const [applicant] = createSeedApplicants(1).map((item) => ({
     ...item,
@@ -1360,16 +1397,14 @@ test('the detail shows the same next action as the list row', async () => {
   await screen.findByRole('table', { name: '지원자 목록' })
   const band = within(applicantRow(applicant.name)).getAllByRole('cell')[1]!.textContent!
   const dialog = openDetail(applicant.name)
-  const work = within(dialog).getByRole('heading', { name: '다음 할 일' })
-    .nextElementSibling as HTMLElement
-  // The band names the same work; its due day follows in the band's own short form.
-  const label = within(work).getByRole('button').textContent!
-  expect(label).not.toBe('')
-  expect(band.startsWith(label)).toBe(true)
+  // The title of the block and its due date are the row's own words.
+  const title = within(dialog).getAllByRole('heading', { level: 3 })[0]!
+  expect(title.firstChild!.textContent).not.toBe('')
+  expect(Array.from(title.childNodes, (node) => node.textContent).join(' ')).toBe(band)
   expect(within(dialog).queryByText('오퍼 발송')).not.toBeInTheDocument()
 })
 
-test('an ended applicant keeps its open follow-up as the next action in the detail, not on the card', async () => {
+test('an ended applicant keeps its open follow-up as the block of the detail, not on the card', async () => {
   setMockApiTestConfig({ delayMs: 0, failureRate: 0 })
   window.history.replaceState(null, '', '/?mine=0&closed=1')
   const ended: Applicant = {
@@ -1384,12 +1419,11 @@ test('an ended applicant keeps its open follow-up as the next action in the deta
   expect(open.closest('li')).not.toHaveTextContent('후속 업무 처리')
   fireEvent.click(open)
   const dialog = screen.getByRole('dialog', { name: new RegExp(ended.name) })
-  const work = within(dialog).getByRole('heading', { name: '다음 할 일' })
-    .nextElementSibling as HTMLElement
-  expect(work).toHaveTextContent('후속 업무 처리')
-  expect(work.nextElementSibling).toHaveTextContent('결과 통보')
-  // The button leads to the form that closes the work, as it did before the redesign.
-  fireEvent.click(within(work).getByRole('button', { name: '후속 업무 처리' }))
+  const title = within(dialog).getAllByRole('heading', { level: 3 })[0]!
+  expect(title).toHaveTextContent('후속 업무 처리')
+  expect(within(title.parentElement!).getByRole('listitem')).toHaveTextContent('결과 통보')
+  // The button of the block leads to the form that closes the work.
+  fireEvent.click(within(title.parentElement!).getByRole('button', { name: '후속 업무 관리' }))
   const form = dialog.querySelector<HTMLElement>('[data-operation-title="후속 업무 관리"]')!
   await waitFor(() => expect(form).toContainElement(document.activeElement as HTMLElement))
 })

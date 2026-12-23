@@ -308,6 +308,9 @@ const STAGE_CYCLE = [
 // 면접 단계 7명의 면접일(오늘 기준 일수). null은 일정 미등록, 음수는 이미 치른 면접이다.
 const INTERVIEW_DAY_OFFSETS = [0, null, -2, -2, 5, 2, 1]
 
+// 대면 면접 장소. 화상 면접에는 참여 링크가 들어간다.
+const SEED_ROOMS = ['본사 3층 회의실 A', '본사 3층 회의실 B', '본사 5층 면접실']
+
 export function createSeedApplicants(
   size = DEFAULT_APPLICANT_SEED_SIZE,
   today = getLocalDateString(),
@@ -386,6 +389,10 @@ export function createSeedApplicants(
           startTime: `${pad(9 + (index % 8))}:00`,
           endTime: `${pad(10 + (index % 8))}:00`,
           format: index % 2 === 0 ? ('VIDEO' as const) : ('ONSITE' as const),
+          location:
+            index % 2 === 0
+              ? `https://example.com/meet/${id}`
+              : SEED_ROOMS[index % SEED_ROOMS.length],
           interviewer,
           ...(interviewDone ? { status: 'COMPLETED' as const } : {}),
           ...(stage === 'INTERVIEW' ? {} : { active: false }),
@@ -407,6 +414,33 @@ export function createSeedApplicants(
               ? 2
               : interviewOffset + 1
     const due = addDays(today, dueOffset)
+    const desiredSalary = profile.salary + (experienceYears - 1) * 600
+    const availableFrom = addDays(today, 14 + ((index * 5) % 6) * 7)
+    // 처우협의 지원자의 오퍼는 번갈아 작성 중과 제안 완료다. 작성 중이면 지원자의 기한이 제안할 날이고, 제안 완료면 회신 기한이다.
+    // 최종합격 지원자는 오퍼를 수락했고, 입사 가능 시기 이후로 입사 예정일이 잡혀 있다.
+    const offered = stage === 'OFFER' || stage === 'HIRED'
+    const sent = stage === 'HIRED' || ordinal % 2 === 1
+    const proposedAt = offered && sent ? addDays(enteredAt[path.indexOf('OFFER')], 1) : due
+    const offer = offered
+      ? {
+          conditions:
+            `연봉 ${(desiredSalary - (ordinal % 3) * 100).toLocaleString('ko-KR')}만 원` +
+            (ordinal % 2 === 1 ? ' · 사이닝 보너스 300만 원' : ''),
+          proposedAt,
+          responseDueDate: stage === 'OFFER' && sent ? due : addDays(proposedAt, 7),
+          status:
+            stage === 'HIRED'
+              ? ('ACCEPTED' as const)
+              : sent
+                ? ('SENT' as const)
+                : ('DRAFT' as const),
+          reason: '',
+        }
+      : undefined
+    const employment =
+      stage === 'HIRED'
+        ? { plannedStartDate: addDays(availableFrom, ordinal * 7), actualStartDate: '' }
+        : undefined
     const evaluations = path.flatMap((pathStage, step) => {
       const type = STAGE_EVALUATION_TYPES[pathStage]
       if (!type) return []
@@ -449,8 +483,8 @@ export function createSeedApplicants(
       experienceYears,
       skills,
       currentCompany: profile.companies[turn % profile.companies.length],
-      desiredSalary: profile.salary + (experienceYears - 1) * 600,
-      availableFrom: addDays(today, 14 + ((index * 5) % 6) * 7),
+      desiredSalary,
+      availableFrom,
       source,
       resumeUrl: `https://example.com/resumes/${id}.pdf`,
       ...(role === '프론트엔드 개발자' || role === '프로덕트 디자이너'
@@ -474,6 +508,8 @@ export function createSeedApplicants(
       dueDate: isTerminalStage(stage) ? undefined : due,
       schedule,
       evaluations,
+      offer,
+      employment,
       // 메모 두 건은 지금 단계에 들어온 날 남긴 것이다.
       notes: SEED_NOTES[stage].map((text, order) => ({
         id: `note-${number}-${order + 1}`,

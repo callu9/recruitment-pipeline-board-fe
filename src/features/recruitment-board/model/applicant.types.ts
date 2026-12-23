@@ -30,6 +30,8 @@ export interface InterviewSchedule {
   startTime: string
   endTime: string
   format: 'VIDEO' | 'ONSITE'
+  /** The room, or the link of a video interview. */
+  location?: string
   interviewer: string
   status?: 'PLANNED' | 'CONFIRMED' | 'COMPLETED' | 'POSTPONED' | 'CANCELLED' | 'NO_SHOW'
   active?: boolean

@@ -12,6 +12,7 @@ import {
   getRecordRows,
   getRejection,
   getSelectedPositionId,
+  getStageBlock,
   groupApplicantsByStage,
   sortByUrgency,
 } from './applicantSelectors'
@@ -156,6 +157,198 @@ test('status band: days late in red, today in amber with the interview time, a d
   expect(getApplicantStatus(person('no-date'), TODAY)).toMatchObject({ when: '', tone: 'plain' })
   // An ended stage has nothing to do, whatever dates it still carries.
   expect(getApplicantStatus(hired, TODAY)).toBeNull()
+})
+
+const evaluation = (extra: Partial<NonNullable<Applicant['evaluations']>[number]> = {}) => ({
+  id: 'evaluation',
+  type: 'SCREEN' as const,
+  status: 'PENDING' as const,
+  dueDate: '2026-10-05',
+  reviewer: '김하나' as const,
+  ...extra,
+})
+const written = { status: 'SUBMITTED' as const, submittedAt: '2026-10-06T09:00:00.000Z' }
+
+test('stage block, 서류: the evaluation to write, what a 보류 left to check, or the title alone', () => {
+  const waiting = person('waiting', { evaluations: [evaluation()] })
+  expect(getStageBlock(waiting, false, TODAY)).toEqual({
+    // The title and the due date are the card's.
+    status: getApplicantStatus(waiting, TODAY),
+    rows: [],
+    tasks: [],
+    actions: ['평가 계획·재평가'],
+  })
+  expect(getStageBlock(waiting, false, TODAY).status).toMatchObject({
+    label: '평가 작성',
+    when: '2일 지연',
+    tone: 'late',
+  })
+  // A position with an assignment adds its form.
+  expect(getStageBlock(waiting, true, TODAY).actions).toEqual(['평가 계획·재평가', '과제 관리'])
+
+  const held = person('held', {
+    evaluations: [evaluation({ ...written, result: 'HOLD', nextCheck: '과제 결과 확인' })],
+  })
+  expect(getStageBlock(held, true, TODAY)).toMatchObject({
+    status: { label: '전형 진행 검토' },
+    rows: [{ label: '확인할 것', value: '과제 결과 확인' }],
+    actions: ['다시 평가', '평가 계획·재평가', '과제 관리'],
+  })
+  // A re-evaluation waiting after the 보류 is what the block is about again.
+  expect(
+    getStageBlock(
+      { ...held, evaluations: [...held.evaluations!, evaluation({ id: 'again' })] },
+      false,
+      TODAY,
+    ),
+  ).toMatchObject({ status: { label: '평가 작성' }, rows: [], actions: ['평가 계획·재평가'] })
+
+  const passed = person('passed', { evaluations: [evaluation({ ...written, result: 'PASS' })] })
+  expect(getStageBlock(passed, false, TODAY)).toMatchObject({
+    rows: [],
+    actions: ['평가 계획·재평가', '평가 수정'],
+  })
+})
+
+test('stage block, 면접: the interview with its place or link, whatever the evaluation waits for', () => {
+  const schedule = { ...interviewToday.schedule!, date: '2026-10-09' }
+  const interview = (extra: Partial<Applicant> = {}) =>
+    person('interview', { stage: 'INTERVIEW', schedule, ...extra })
+  const rows = (location?: string, format: 'VIDEO' | 'ONSITE' = 'VIDEO') =>
+    getStageBlock(interview({ schedule: { ...schedule, format, location } }), false, TODAY).rows
+  expect(rows('https://example.com/meet/1')).toEqual([
+    { label: '일시', value: '2026.10.09 14:00–15:00 · 예정' },
+    { label: '방식', value: '화상', link: 'https://example.com/meet/1' },
+    { label: '면접관', value: '박민지' },
+  ])
+  expect(rows('본사 3층 회의실 A', 'ONSITE')[1]).toEqual({
+    label: '방식',
+    value: '대면 · 본사 3층 회의실 A',
+    link: undefined,
+  })
+  expect(rows()[1]).toEqual({ label: '방식', value: '화상', link: undefined })
+
+  const pass = evaluation({ ...written, type: 'INTERVIEW', result: 'PASS' })
+  expect(getStageBlock(interview({ evaluations: [pass] }), false, TODAY).actions).toEqual([
+    '면접 일정 관리',
+    '평가 계획·재평가',
+    '평가 수정',
+  ])
+  // The interview stays in the block while its evaluation waits, and under what a 보류 left to check.
+  const waiting = getStageBlock(
+    interview({ evaluations: [evaluation({ type: 'INTERVIEW' })] }),
+    false,
+    TODAY,
+  )
+  expect(waiting.rows.map(({ label }) => label)).toEqual(['일시', '방식', '면접관'])
+  expect(waiting.actions).toEqual(['면접 일정 관리', '평가 계획·재평가'])
+  const held = getStageBlock(
+    interview({
+      schedule: { ...schedule, status: 'COMPLETED' },
+      evaluations: [{ ...pass, result: 'HOLD', nextCheck: '2차 면접에서 설계 경험 확인' }],
+    }),
+    false,
+    TODAY,
+  )
+  expect(held.rows.map(({ label }) => label)).toEqual(['확인할 것', '일시', '방식', '면접관'])
+  expect(held.rows[1]!.value).toBe('2026.10.09 14:00–15:00 · 실시')
+  expect(held.actions).toEqual(['다시 평가', '면접 일정 관리', '평가 계획·재평가'])
+  // No interview registered, or one that ended with an earlier stay in the stage: only the button.
+  for (const none of [null, { ...schedule, active: false }])
+    expect(getStageBlock(interview({ schedule: none }), false, TODAY)).toMatchObject({
+      status: { label: '면접 일정 등록' },
+      rows: [],
+      actions: ['면접 일정 관리', '평가 계획·재평가'],
+    })
+})
+
+test('stage block, 처우협의 and 최종합격: the offer, then the start dates', () => {
+  const offer = {
+    conditions: '연봉 5,800만 원',
+    proposedAt: '2026-10-05',
+    responseDueDate: '2026-10-12',
+    status: 'SENT' as const,
+    reason: '',
+  }
+  const employment = { plannedStartDate: '2026-11-02', actualStartDate: '' }
+  const offered = person('offered', { stage: 'OFFER', offer })
+  expect(getStageBlock(offered, false, TODAY)).toEqual({
+    status: { label: '오퍼 응답 확인', when: '10.12', tone: 'plain', rank: 0 },
+    rows: [
+      { label: '제안', value: '연봉 5,800만 원' },
+      { label: '회신 기한', value: '2026.10.12' },
+      { label: '응답', value: '제안 완료' },
+    ],
+    tasks: [],
+    actions: ['오퍼 관리', '입사 관리'],
+  })
+  expect(getStageBlock({ ...offered, employment }, false, TODAY).rows.at(-1)).toEqual({
+    label: '입사',
+    value: '2026.11.02',
+  })
+  // Nothing recorded yet, or an offer that ended with an earlier stay in the stage: the buttons alone.
+  for (const none of [undefined, { ...offer, active: false }])
+    expect(getStageBlock({ ...offered, offer: none }, false, TODAY)).toMatchObject({
+      status: { label: '오퍼 준비' },
+      rows: [],
+      actions: ['오퍼 관리', '입사 관리'],
+    })
+
+  const hiredNow = person('hired-now', {
+    stage: 'HIRED',
+    offer: { ...offer, status: 'ACCEPTED' },
+    employment,
+  })
+  // The card of an ended stage has no band; the block still names its open work.
+  expect(getApplicantStatus(hiredNow, TODAY)).toBeNull()
+  expect(getStageBlock(hiredNow, false, TODAY)).toEqual({
+    status: { label: '입사 확인', when: '11.02', tone: 'plain', rank: 0 },
+    rows: [{ label: '입사 예정일', value: '2026.11.02' }],
+    tasks: [],
+    actions: ['입사 관리', '후속 업무 관리'],
+  })
+  expect(
+    getStageBlock(
+      { ...hiredNow, employment: { ...employment, actualStartDate: '2026-11-02' } },
+      false,
+      '2026-11-03',
+    ),
+  ).toMatchObject({
+    status: null,
+    rows: [
+      { label: '입사 예정일', value: '2026.11.02' },
+      { label: '실제 입사일', value: '2026.11.02' },
+    ],
+  })
+})
+
+test('stage block: open follow-up tasks are listed and the form of the work to do now comes first, whatever the stage', () => {
+  const tasks = [
+    { id: 'task-2', label: '입사 서류 안내', dueDate: '2026-10-09', done: false },
+    { id: 'task-1', label: '결과 통보', dueDate: '2026-10-06', done: false },
+    { id: 'task-0', label: '처우 확인', dueDate: '2026-10-01', done: true },
+  ]
+  // A rejected applicant has no block at all unless work is left.
+  const rejected = person('rejected', { stage: 'REJECTED' })
+  expect(getStageBlock(rejected, false, TODAY)).toEqual({
+    status: null,
+    rows: [],
+    tasks: [],
+    actions: [],
+  })
+  expect(getStageBlock({ ...rejected, followUps: tasks }, false, TODAY)).toEqual({
+    status: { label: '후속 업무 처리', when: '1일 지연', tone: 'late', rank: 2 },
+    rows: [],
+    tasks: ['결과 통보 · 2026.10.06', '입사 서류 안내 · 2026.10.09'],
+    actions: ['후속 업무 관리'],
+  })
+  // 서류 with its evaluation waiting: the task that is due is the work, so its form leads.
+  expect(
+    getStageBlock(person('busy', { evaluations: [evaluation()], followUps: tasks }), false, TODAY),
+  ).toMatchObject({
+    status: { label: '후속 업무 처리' },
+    actions: ['후속 업무 관리', '평가 계획·재평가'],
+  })
 })
 
 test('PR #40 R2: an open date of today makes the band urgent even when the shown work is dated later', () => {
