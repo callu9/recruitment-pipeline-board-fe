@@ -79,10 +79,12 @@ export function getApplicantStatus(
   const interview =
     work.label === '면접 일정 확인' && hasActiveSchedule(applicant) ? applicant.schedule : undefined
   const due = interview?.date ?? work.dueDate ?? oldest
-  if (due && getLocalDateString(due) === today)
+  const isToday = (date?: string) => !!date && getLocalDateString(date) === today
+  // Like a delay, "today" follows the oldest open date, which need not be this work's own.
+  if (isToday(oldest) || isToday(due))
     return {
       label: work.label,
-      when: interview ? `오늘 ${interview.startTime}` : '오늘',
+      when: interview && isToday(interview.date) ? `오늘 ${interview.startTime}` : '오늘',
       tone: 'today',
       rank: 1,
     }

@@ -152,6 +152,37 @@ test('status band: days late in red, today in amber with the interview time, a d
   expect(getApplicantStatus(hired, TODAY)).toBeNull()
 })
 
+test('PR #40 R2: an open date of today makes the band urgent even when the shown work is dated later', () => {
+  // The task is due today and the interview is in two days: 면접 일정 확인 is the work, today is how urgent it is.
+  const taskToday = person('task-today', {
+    stage: 'INTERVIEW',
+    dueDate: TODAY,
+    schedule: { ...interviewToday.schedule!, date: '2026-10-09' },
+  })
+  expect(getApplicantStatus(taskToday, TODAY)).toEqual({
+    label: '면접 일정 확인',
+    when: '오늘',
+    tone: 'today',
+    rank: 1,
+  })
+  expect(
+    filterPipelineApplicants(
+      [later, taskToday],
+      { name: '', mine: false, urgent: true },
+      '',
+      '김하나',
+      TODAY,
+    ).map(({ id }) => id),
+  ).toEqual(['task-today'])
+  // Without an open date of today the interview's own day shows, as before.
+  expect(getApplicantStatus({ ...taskToday, dueDate: undefined }, TODAY)).toEqual({
+    label: '면접 일정 확인',
+    when: '10.09',
+    tone: 'plain',
+    rank: 0,
+  })
+})
+
 test('urgency order: the longest delay, then today, then the rest by newest application', () => {
   const newer = person('newer', { dueDate: '2026-10-20', appliedAt: '2026-09-20' })
   expect(

@@ -107,7 +107,12 @@ export function ApplicantBoard({
       </>
     )
   }
-  if (narrow)
+  if (narrow) {
+    // A name search shows what it found: while the chosen stage has no match, the first stage that has one stands in for it.
+    const shown =
+      searching && groups[tab].length === 0
+        ? (STAGES.find(({ code }) => groups[code].length > 0)?.code ?? tab)
+        : tab
     return (
       <div ref={root} className={styles.stageView}>
         <div className={styles.stageTabs} role="group" aria-label="단계">
@@ -115,22 +120,23 @@ export function ApplicantBoard({
             <button
               key={code}
               type="button"
-              aria-pressed={tab === code}
+              aria-pressed={shown === code}
               onClick={() => setTab(code)}
             >
-              {label} {groups[code].length > 0 && <span>{groups[code].length}</span>}
+              {label} <span>{groups[code].length}</span>
             </button>
           ))}
         </div>
         <section
           className={styles.stageCards}
-          data-stage={tab}
-          aria-label={`${stageLabel(tab)} ${groups[tab].length}명`}
+          data-stage={shown}
+          aria-label={`${stageLabel(shown)} ${groups[shown].length}명`}
         >
-          {column(tab)}
+          {column(shown)}
         </section>
       </div>
     )
+  }
   return (
     <div ref={root} className={styles.board}>
       {STAGES.map(({ code, label }) => {

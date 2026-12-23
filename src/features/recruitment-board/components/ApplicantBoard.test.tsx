@@ -26,11 +26,15 @@ if (!HTMLDialogElement.prototype.close)
   }
 
 // ?mine=0 shows every owner's applicants; the default (내 담당만) has its own tests.
-const renderBoard = (count = 2, url = '/?mine=0', stage: ApplicantStage = 'DOCUMENT_REVIEW') => {
+const renderBoard = (
+  count = 2,
+  url = '/?mine=0',
+  stage: ApplicantStage | ((index: number) => ApplicantStage) = 'DOCUMENT_REVIEW',
+) => {
   window.history.replaceState(null, '', url)
   const applicants = createSeedApplicants(count).map((item, index) => ({
     ...item,
-    stage,
+    stage: typeof stage === 'function' ? stage(index) : stage,
     appliedAt: `2026-09-0${index + 1}`,
     // A submitted screening review lets the move go through without a confirmation dialog.
     evaluations: [
@@ -528,10 +532,10 @@ test('below 760px the position is a select and the stages are tabs over one colu
   await waitFor(() => expect(within(tabs).getByRole('button', { name: '서류검토 8' })).toBeTruthy())
   expect(within(tabs).getAllByRole('button').map((item) => item.textContent!.trim())).toEqual([
     '서류검토 8',
-    '면접',
-    '처우협의',
-    '최종합격',
-    '불합격',
+    '면접 0',
+    '처우협의 0',
+    '최종합격 0',
+    '불합격 0',
   ])
   expect(within(tabs).getByRole('button', { name: '서류검토 8' })).toHaveAttribute(
     'aria-pressed',
@@ -555,8 +559,66 @@ test('below 760px the position is a select and the stages are tabs over one colu
   expect(within(stage).getAllByRole('listitem')).toHaveLength(8)
   expect(moveIcon(applicants[0])).toBeInTheDocument()
 
-  fireEvent.click(within(tabs).getByRole('button', { name: '면접' }))
+  fireEvent.click(within(tabs).getByRole('button', { name: '면접 0' }))
   expect(within(screen.getByRole('region', { name: '면접 0명' })).getByText('없음')).toBeVisible()
   fireEvent.change(position, { target: { value: 'position-backend' } })
   expect(window.location.search).toBe('?layout=table&position=position-backend&mine=0')
+})
+
+test('PR #40 R2: below 760px a name search with no match in the chosen stage shows the first stage that has one', async () => {
+  window.matchMedia = vi.fn().mockReturnValue({
+    matches: true,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  })
+  const [first, , third, , , rejected] = renderBoard(6, '/?mine=0', (index) =>
+    index === 5 ? 'REJECTED' : 'DOCUMENT_REVIEW',
+  )
+  const tabs = await screen.findByRole('group', { name: '단계' })
+  await waitFor(() => expect(within(tabs).getByRole('button', { name: '서류검토 5' })).toBeTruthy())
+  const pressed = () =>
+    within(tabs)
+      .getAllByRole('button', { pressed: true })
+      .map((item) => item.textContent!.trim())
+  const search = (value: string) =>
+    fireEvent.change(screen.getByLabelText('이름 검색'), { target: { value } })
+  expect(pressed()).toEqual(['서류검토 5'])
+
+  // The reviewer's case: the only match is in a stage the user did not choose.
+  search(rejected.name)
+  expect(within(tabs).getAllByRole('button').map((item) => item.textContent!.trim())).toEqual([
+    '서류검토 0',
+    '면접 0',
+    '처우협의 0',
+    '최종합격 0',
+    '불합격 1',
+  ])
+  expect(pressed()).toEqual(['불합격 1'])
+  expect(
+    within(screen.getByRole('region', { name: '불합격 1명' })).getByRole('button', {
+      name: new RegExp(`지원자 상세 보기: ${rejected.name}`),
+    }),
+  ).toBeVisible()
+  expect(screen.queryByText('없음')).not.toBeInTheDocument()
+
+  // The chosen stage is back as soon as it has a match, and when the search is cleared.
+  search(first.name)
+  expect(pressed()).toEqual(['서류검토 1'])
+  search(rejected.name)
+  expect(pressed()).toEqual(['불합격 1'])
+  search('')
+  expect(pressed()).toEqual(['서류검토 5'])
+
+  // A chosen stage that has a match is kept even when an earlier stage has one too.
+  fireEvent.click(within(tabs).getByRole('button', { name: '불합격 1' }))
+  const shared = rejected.name.slice(-1)
+  expect(third.name.endsWith(shared)).toBe(true)
+  search(shared)
+  expect(within(tabs).getByRole('button', { name: '서류검토 1' })).toBeInTheDocument()
+  expect(pressed()).toEqual(['불합격 1'])
+
+  // No match anywhere: the chosen stage says so.
+  search('없는 이름')
+  expect(pressed()).toEqual(['불합격 0'])
+  expect(within(screen.getByRole('region', { name: '불합격 0명' })).getByText('없음')).toBeVisible()
 })

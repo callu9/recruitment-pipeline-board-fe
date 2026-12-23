@@ -162,6 +162,10 @@ body {
   --normal-border: var(--border);
   --border-radius: var(--radius);
 }
+/* Sonner sets 13px on the toast with two attribute selectors, so the text step needs a third to win. */
+[data-sonner-toaster] [data-sonner-toast][data-styled='true'] {
+  font-size: var(--font-size-sm);
+}
 
 /* Same content with nothing moving: no entrance, no slide, no press shift. */
 @media (prefers-reduced-motion: reduce) {
