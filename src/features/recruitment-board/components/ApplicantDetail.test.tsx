@@ -1247,6 +1247,169 @@ test('review 2: the move row that 단계 이동 put in the foot is back after �
   expect(within(detail).getByLabelText('수정 사유')).toHaveValue('근거 보완')
 })
 
+// An applicant in 면접 whose evaluation is to write, with the 서류검토 one in 기록 to correct.
+const withPast = (): Applicant => ({
+  ...applicant,
+  stage: 'INTERVIEW',
+  evaluations: [
+    screened({ active: false, reviewer: '이서준' }).evaluations![0]!,
+    {
+      id: 'interview-1',
+      type: 'INTERVIEW',
+      round: 1,
+      status: 'PENDING',
+      dueDate: '2026-10-08',
+      reviewer: '김하나',
+    },
+  ],
+})
+const QUESTION = '작성 중인 내용이 저장되지 않았습니다. 버리고 이동할까요?'
+// The session refuses every draft, and the question about dropping what was typed is answered with `answer`.
+const withoutDrafts = (answer: boolean) => ({
+  storage: vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+    throw new DOMException('full', 'QuotaExceededError')
+  }),
+  confirm: vi.spyOn(window, 'confirm').mockReturnValue(answer),
+})
+
+test('review 3: 취소 of a correction whose draft could not be stored asks first, as closing the panel does: declined, the form stays with what was typed; with the draft stored it asks nothing', async () => {
+  render(view(undefined, withPast()))
+  const detail = screen.getByRole('dialog')
+  const row = within(detail).getByRole('button', { name: /서류검토 · 합격/ })
+  const revise = () => within(row.parentElement!).getByRole('button', { name: '평가 수정' })
+  const cancel = () => within(detail).getByRole('button', { name: '취소' })
+  const reason = () => within(detail).getByLabelText('수정 사유')
+  const before = shownIn(detail)
+  fireEvent.click(row)
+  fireEvent.click(revise())
+  const correcting = shownIn(detail)
+  expect(correcting.title).toEqual([['서류검토 평가 수정']])
+
+  const { storage, confirm } = withoutDrafts(false)
+  try {
+    fireEvent.change(reason(), { target: { value: '근거 보완' } })
+    expect(within(detail).getByRole('alert')).toHaveTextContent('임시 저장에 실패')
+    // Declined: the correction is as it was, and the keyboard has not left it.
+    cancel().focus()
+    fireEvent.click(cancel())
+    expect(confirm).toHaveBeenCalledTimes(1)
+    expect(confirm).toHaveBeenLastCalledWith(QUESTION)
+    expect(shownIn(detail)).toEqual(correcting)
+    expect(reason()).toHaveValue('근거 보완')
+    expect(cancel()).toHaveFocus()
+    // Accepted: left as 취소 leaves it, and what was typed is gone as the question said.
+    confirm.mockReturnValue(true)
+    fireEvent.click(cancel())
+    expect(confirm).toHaveBeenCalledTimes(2)
+    expect(shownIn(detail)).toEqual(before)
+    await waitFor(() => expect(revise()).toHaveFocus())
+    fireEvent.click(revise())
+    expect(reason()).toHaveValue('')
+    // Once a draft is stored again there is nothing to ask about.
+    storage.mockRestore()
+    fireEvent.change(reason(), { target: { value: '다시 씀' } })
+    expect(within(detail).queryByRole('alert')).not.toBeInTheDocument()
+    fireEvent.click(cancel())
+    expect(confirm).toHaveBeenCalledTimes(2)
+    expect(shownIn(detail)).toEqual(before)
+    fireEvent.click(revise())
+    expect(reason()).toHaveValue('다시 씀')
+  } finally {
+    storage.mockRestore()
+    confirm.mockRestore()
+  }
+})
+
+test('review 3: 단계 이동 picked during a correction whose draft could not be stored asks first too: declined, the correction stays with the keyboard in its form; a first evaluation, which stays on the screen, is not asked about', async () => {
+  const page = render(view(undefined, withPast()))
+  const detail = () => screen.getByRole('dialog')
+  const row = () => within(detail()).getByRole('button', { name: /서류검토 · 합격/ })
+  const reason = () => within(detail()).getByLabelText('수정 사유')
+  const moveOn = () => {
+    fireEvent.click(within(detail()).getByLabelText('다른 작업'))
+    // A press has the keyboard on the item, which goes away with the menu.
+    const item = within(detail()).getByRole('button', { name: '단계 이동' })
+    item.focus()
+    fireEvent.click(item)
+  }
+  fireEvent.click(row())
+  fireEvent.click(within(row().parentElement!).getByRole('button', { name: '평가 수정' }))
+  const correcting = shownIn(detail())
+  const form = () => within(detail()).getByRole('form', { name: '서류검토 피드백' })
+  // The focus a correction opens with has arrived: where it is after this is the menu's doing.
+  await waitFor(() => expect(form()).toContainElement(document.activeElement as HTMLElement))
+
+  const { storage, confirm } = withoutDrafts(false)
+  try {
+    fireEvent.change(reason(), { target: { value: '근거 보완' } })
+    expect(within(detail()).getByRole('alert')).toHaveTextContent('임시 저장에 실패')
+    // Declined: the menu is closed, the correction is as it was, and the keyboard is in its form.
+    moveOn()
+    expect(confirm).toHaveBeenCalledTimes(1)
+    expect(confirm).toHaveBeenLastCalledWith(QUESTION)
+    expect(within(detail()).getByLabelText('다른 작업')).toHaveAttribute('aria-expanded', 'false')
+    expect(shownIn(detail())).toEqual(correcting)
+    expect(reason()).toHaveValue('근거 보완')
+    expect(form()).toContainElement(document.activeElement as HTMLElement)
+    // Accepted: the correction is left for the move row.
+    confirm.mockReturnValue(true)
+    moveOn()
+    expect(confirm).toHaveBeenCalledTimes(2)
+    expect(shownIn(detail())).toMatchObject({ forms: ['면접 1회차 피드백'], footButtons: ['이동'] })
+    await waitFor(() => expect(within(detail()).getByLabelText('이동할 단계')).toHaveFocus())
+
+    // The first evaluation of the stage is not a correction: 단계 이동 leaves its rows where they are, so there is nothing to ask.
+    page.unmount()
+    confirm.mockClear()
+    render(view(undefined, withPast()))
+    fireEvent.change(within(detail()).getByLabelText('TypeScript 근거'), {
+      target: { value: '면접에서 확인' },
+    })
+    expect(within(detail()).getByRole('alert')).toHaveTextContent('임시 저장에 실패')
+    moveOn()
+    expect(confirm).not.toHaveBeenCalled()
+    expect(shownIn(detail()).footButtons).toEqual(['이동'])
+    expect(within(detail()).getByLabelText('TypeScript 근거')).toHaveValue('면접에서 확인')
+  } finally {
+    storage.mockRestore()
+    confirm.mockRestore()
+  }
+})
+
+test('review 3: the question is about the form being left: a draft that another form of the panel could not store stays on the screen, so 취소 and 단계 이동 ask nothing', () => {
+  render(view(undefined, withPast()))
+  const detail = screen.getByRole('dialog')
+  const pick = (item: string) => {
+    fireEvent.click(within(detail).getByLabelText('다른 작업'))
+    fireEvent.click(within(detail).getByRole('button', { name: item }))
+  }
+  const revise = () => {
+    const row = within(detail).getByRole('button', { name: /서류검토 · 합격/ })
+    if (row.getAttribute('aria-expanded') !== 'true') fireEvent.click(row)
+    fireEvent.click(within(row.parentElement!).getByRole('button', { name: '평가 수정' }))
+  }
+  revise()
+  pick('지원 정보 편집')
+  const { storage, confirm } = withoutDrafts(false)
+  try {
+    fireEvent.change(within(detail).getByLabelText('이름'), { target: { value: '다른 이름' } })
+    expect(within(detail).getByRole('form', { name: '지원 정보 편집' })).toHaveAttribute(
+      'data-draft-error',
+      'true',
+    )
+    fireEvent.click(within(detail).getByRole('button', { name: '취소' }))
+    expect(within(detail).queryByLabelText('수정 사유')).not.toBeInTheDocument()
+    revise()
+    pick('단계 이동')
+    expect(shownIn(detail).footButtons).toEqual(['이동'])
+    expect(confirm).not.toHaveBeenCalled()
+    expect(within(detail).getByLabelText('이름')).toHaveValue('다른 이름')
+  } finally {
+    storage.mockRestore()
+    confirm.mockRestore()
+  }
+})
+
 test('a move that fails brings the move row back with the focus on it, not left on the close button', () => {
   const show = (item: Applicant, isPending = false) =>
     view(undefined, item, '2026-10-07', () => {}, { isPending })

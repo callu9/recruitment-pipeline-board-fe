@@ -56,6 +56,8 @@ const STEPS = [
   ['HIRED', '입사'],
 ] as const
 const CLOSE = '[aria-label="상세 패널 닫기"]'
+// The evaluation form of the block: the one a correction puts there and takes away again.
+const EVALUATION = '[data-work-target="evaluation"]'
 // The buttons of the block that reopen the stage's written evaluation; every other one opens the form it names.
 const REVISE = ['다시 평가', '평가 수정']
 // One written state of an evaluation: a save changes it. submittedAt is a day, so a correction saved the same day is told apart by its revisions.
@@ -188,7 +190,7 @@ export function ApplicantDetail({
     if (!dialog) return
     const section =
       target === 'evaluation'
-        ? dialog.querySelector<HTMLElement>('[data-work-target="evaluation"]')
+        ? dialog.querySelector<HTMLElement>(EVALUATION)
         : target === 'progress'
           ? dialog.querySelector<HTMLElement>('[aria-label="현재 채용 단계"]')
           : dialog.querySelector<HTMLElement>(`[data-operation-title="${target}"]`)
@@ -251,9 +253,10 @@ export function ApplicantDetail({
     )
     if (contact && openForm !== CONTACT) contact.open = false
   }, [openForm])
-  function canLeave() {
+  /** Asks before what was typed is dropped: a form whose draft could not be stored loses it when it goes. `form` narrows that to the one being left. */
+  function canLeave(form = '') {
     return (
-      !dialogRef.current?.querySelector('[data-draft-error="true"]') ||
+      !dialogRef.current?.querySelector(`${form}[data-draft-error="true"]`) ||
       window.confirm('작성 중인 내용이 저장되지 않았습니다. 버리고 이동할까요?')
     )
   }
@@ -294,7 +297,8 @@ export function ApplicantDetail({
     setMenuOpen(false)
     if (title === '단계 정정') onCorrection(menuToggle.current ?? undefined)
     else if (title === '단계 이동') {
-      // The move row belongs to the screen under a correction: one in progress is left as 취소 leaves it.
+      // The move row belongs to the screen under a correction: one in progress is left as 취소 leaves it, or kept with the focus in its form.
+      if (correcting && !canLeave(EVALUATION)) return focusWork('evaluation')
       setRevising('')
       setMovingFor(version(pending))
       // The move row is there after this render.
@@ -309,6 +313,7 @@ export function ApplicantDetail({
   }
   /** Leaves a correction unsaved: the screen is the one before it, what was typed stays as the draft, and the focus goes back to the button that opened it. */
   function cancelRevision() {
+    if (!canLeave(EVALUATION)) return
     setRevising('')
     // That button is back after this render.
     requestAnimationFrame(() => {
