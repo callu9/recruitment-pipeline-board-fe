@@ -8,6 +8,7 @@ import {
   getApplicantStatus,
   getListApplicants,
   getPositionStrip,
+  getRecordRows,
   getRejection,
   getSelectedPositionId,
   groupApplicantsByStage,
@@ -97,9 +98,9 @@ test('filters and groups 1,000 applicants without losing or duplicating results'
   const grouped = groupApplicantsByStage(filtered)
 
   expect(filtered.length).toBeGreaterThan(0)
-  expect(
-    filtered.every(({ name, role }) => name.includes('김') && role === '백엔드 개발자'),
-  ).toBe(true)
+  expect(filtered.every(({ name, role }) => name.includes('김') && role === '백엔드 개발자')).toBe(
+    true,
+  )
   expect(
     Object.values(grouped)
       .flat()
@@ -139,7 +140,11 @@ test('status band: days late in red, today in amber with the interview time, a d
     tone: 'late',
     rank: 3,
   })
-  expect(getApplicantStatus(dueToday, TODAY)).toMatchObject({ when: '오늘', tone: 'today', rank: 1 })
+  expect(getApplicantStatus(dueToday, TODAY)).toMatchObject({
+    when: '오늘',
+    tone: 'today',
+    rank: 1,
+  })
   expect(getApplicantStatus(interviewToday, TODAY)).toEqual({
     label: '면접 일정 확인',
     when: '오늘 14:00',
@@ -217,12 +222,15 @@ test('list rows: ended applicants appear only when asked for or searched by name
 
 test('an old role link opens the position of that role only when there is exactly one', () => {
   const frontend = SEED_POSITIONS.find(({ role }) => role === '프론트엔드 개발자')!
-  expect(
-    getSelectedPositionId({ positionId: '', role: '프론트엔드 개발자' }, SEED_POSITIONS),
-  ).toBe(frontend.id)
+  expect(getSelectedPositionId({ positionId: '', role: '프론트엔드 개발자' }, SEED_POSITIONS)).toBe(
+    frontend.id,
+  )
   expect(getSelectedPositionId({ positionId: '', role: 'ALL' }, SEED_POSITIONS)).toBe('')
   expect(
-    getSelectedPositionId({ positionId: 'position-backend', role: '프론트엔드 개발자' }, SEED_POSITIONS),
+    getSelectedPositionId(
+      { positionId: 'position-backend', role: '프론트엔드 개발자' },
+      SEED_POSITIONS,
+    ),
   ).toBe('position-backend')
   // Two positions of one role: the link cannot choose between them.
   expect(
@@ -282,4 +290,57 @@ test('rejection line: the stage the applicant was in, the date and the reason', 
     at: undefined,
     reason: undefined,
   })
+})
+
+test('record rows: history, memos and contacts in one list, newest first, the later-written first on a tie', () => {
+  const rows = getRecordRows(
+    person('records', {
+      stage: 'REJECTED',
+      timeline: [
+        { id: 't1', at: '2026-10-01', label: '지원 · 직접 지원', actor: '김하나' },
+        {
+          id: 't2',
+          at: '2026-10-05T09:00:00.000Z',
+          label: '서류검토 → 불합격',
+          actor: '이서준',
+          rejectionReason: '직무 적합도 부족',
+          rejectionMemo: '경력 2년',
+          reason: '평가 없이 진행',
+        },
+      ],
+      notes: [
+        { id: 'n1', author: '김하나', createdAt: '2026-10-01', text: '이력서 확인 완료' },
+        { id: 'n2', author: '박민지', createdAt: '2026-10-05T09:00:00.000Z', text: '결과 안내함' },
+      ],
+      contacts: [
+        {
+          id: 'c1',
+          channel: '전화',
+          content: '일정 안내',
+          date: '2026-10-03',
+          status: 'DONE',
+          reply: '',
+          actor: '최유진',
+        },
+        {
+          id: 'c2',
+          channel: '이메일',
+          content: '결과 통보',
+          date: '2026-10-07',
+          status: 'PLANNED',
+          reply: '확인',
+          actor: '김하나',
+        },
+      ],
+    }),
+  )
+  expect(rows.map(({ id, text, author }) => [id, text, author])).toEqual([
+    ['c2', '이메일 · 예정 · 결과 통보 · 응답 확인', '김하나'],
+    ['n2', '메모 · 결과 안내함', '박민지'],
+    ['t2', '서류검토 → 불합격 · 직무 적합도 부족 · 경력 2년 · 평가 없이 진행', '이서준'],
+    ['c1', '전화 · 실행 완료 · 일정 안내 · 응답 대기', '최유진'],
+    ['n1', '메모 · 이력서 확인 완료', '김하나'],
+    ['t1', '지원 · 직접 지원', '김하나'],
+  ])
+  expect(getRecordRows(person('empty', { timeline: undefined, notes: undefined }))).toEqual([])
 })

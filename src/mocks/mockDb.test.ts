@@ -101,8 +101,8 @@ describe('loadApplicants', () => {
     localStorage.setItem('recruitment-pipeline-board:applicants:v1', oldApplicants)
     localStorage.setItem('recruitment-pipeline-board:positions:v1', oldPositions)
 
-    expect(STORAGE_KEY).toBe('recruitment-pipeline-board:applicants:v2')
-    expect(POSITIONS_STORAGE_KEY).toBe('recruitment-pipeline-board:positions:v2')
+    expect(STORAGE_KEY).toBe('recruitment-pipeline-board:applicants:v3')
+    expect(POSITIONS_STORAGE_KEY).toBe('recruitment-pipeline-board:positions:v3')
     expect(loadApplicants()).toEqual(createSeedApplicants())
     expect(loadPositions()).toEqual(SEED_POSITIONS)
     expect(localStorage.getItem('recruitment-pipeline-board:applicants:v1')).toBe(oldApplicants)

@@ -87,6 +87,52 @@ describe('createSeedApplicants', () => {
     },
   )
 
+  test.each([30, 1000])(
+    'gives each of %i applicants a résumé: company, skills of the role, source, links, salary and start date',
+    (size) => {
+      const today = '2026-12-22'
+      const positions = createSeedPositions(today)
+      expect(positions.map(({ department }) => department)).toEqual([
+        '웹플랫폼팀',
+        '플랫폼팀',
+        '디자인팀',
+        '제품팀',
+        '데이터팀',
+        '품질팀',
+      ])
+      const applicants = createSeedApplicants(size, today)
+      for (const applicant of applicants) {
+        expect(applicant.currentCompany).toMatch(/^[가-힣 ]{2,}$/)
+        expect(applicant.skills.length).toBeGreaterThanOrEqual(2)
+        expect(applicant.skills.length).toBeLessThanOrEqual(4)
+        expect(new Set(applicant.skills).size).toBe(applicant.skills.length)
+        expect(['직접 지원', '직원 추천', '채용 플랫폼', '헤드헌터']).toContain(applicant.source)
+        if (applicant.source === '헤드헌터')
+          expect(applicant.experienceYears).toBeGreaterThanOrEqual(5)
+        expect(applicant.resumeUrl).toBe(`https://example.com/resumes/${applicant.id}.pdf`)
+        expect(applicant.portfolioUrl).toBe(
+          ['프론트엔드 개발자', '프로덕트 디자이너'].includes(applicant.role)
+            ? `https://example.com/portfolios/${applicant.id}`
+            : undefined,
+        )
+        expect(applicant.desiredSalary! % 100).toBe(0)
+        expect(applicant.desiredSalary).toBeGreaterThanOrEqual(3400)
+        expect(applicant.availableFrom! > today).toBe(true)
+        // The old one-line note is now two dated memos with an author, and the history starts with how they applied.
+        expect(applicant.note).toBe('')
+        expect(applicant.notes).toHaveLength(2)
+        for (const note of applicant.notes!)
+          expect(note).toMatchObject({
+            author: applicant.owner,
+            createdAt: applicant.timeline!.at(-1)!.at,
+          })
+        expect(applicant.timeline![0]!.label).toBe(`지원 · ${applicant.source}`)
+      }
+      if (size === 30)
+        expect(new Set(applicants.map(({ currentCompany }) => currentCompany)).size).toBe(30)
+    },
+  )
+
   test('keeps the default demo compact with distinct names and all roles and stages', () => {
     const applicants = createSeedApplicants(undefined, '2026-10-07')
 

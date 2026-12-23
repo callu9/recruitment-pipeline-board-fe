@@ -158,6 +158,11 @@ export interface Applicant {
   source?: string
   resumeUrl?: string
   portfolioUrl?: string
+  currentCompany?: string
+  /** In units of 10,000 won. */
+  desiredSalary?: number
+  /** The earliest date the applicant can start. */
+  availableFrom?: string
   followUps?: Array<{ id: string; label: string; dueDate: string; done: boolean; active?: boolean }>
 }
 

@@ -365,24 +365,22 @@ export function ApplicantOperations({
   positions,
   today,
   sections,
-  othersOpen: othersOpenProp,
+  open,
   children,
 }: {
   today?: string
   /** What the detail panel shows in each section, ahead of that section's forms. */
   sections?: Partial<Record<OperationSection, ReactNode>>
-  /** The detail panel has the "다른 작업" toggle in its header, so it owns this state. */
-  othersOpen?: boolean
-  /** The detail panel places the forms and the stored records itself; without it everything renders in one run. */
-  children?: (forms: ReactNode, records: ReactNode, hasOthers: boolean) => ReactNode
+  /** The form picked from the ⋯ menu or a shortcut. Forms the stage does not show up front stay mounted but hidden, so a draft or a save in flight survives. */
+  open?: string | null
+  /** The detail panel places the forms, the stored records and the contact form itself; without it everything renders in one run. */
+  children?: (forms: ReactNode, records: ReactNode, contactForm: ReactNode) => ReactNode
   positions: Position[]
   applicant: Applicant
   actor: ApplicantOwner
   pending: boolean
   save: (operation: ApplicantOperation, actor: ApplicantOwner) => Promise<string | null>
 }) {
-  const [ownOthersOpen, setOthersOpen] = useState(false)
-  const othersOpen = othersOpenProp ?? ownOthersOpen
   const primaryTitles = getPrimaryOperationTitles(applicant, getApplicantWork(applicant, today))
   const primaryItems: Record<OperationSection, ReactNode[]> = {
     info: [],
@@ -391,8 +389,7 @@ export function ApplicantOperations({
     record: [],
   }
   const otherItems: ReactNode[] = []
-  // The panel writes a contact where it lists the stored ones: in its collapsed records.
-  const contactInRecords = Boolean(children)
+  // A contact is written where the panel lists the stored ones: in its collapsed records, at every stage.
   let contactForm: ReactNode = null
   // scope separates remounts and drafts when the same form edits a different record (e.g. another position's assignment).
   const form = (
@@ -403,13 +400,10 @@ export function ApplicantOperations({
     selection?: RecordSelection<ApplicantOperation>,
     stored?: Record<string, string>,
   ) => {
-    const primary = primaryTitles.has(title)
+    const contact = title === '연락 기록'
+    const primary = contact || primaryTitles.has(title)
     const item = (
-      <div
-        key={`${title}:${scope ?? ''}`}
-        data-operation-group={primary ? undefined : 'other'}
-        hidden={!primary && !othersOpen}
-      >
+      <div key={`${title}:${scope ?? ''}`} hidden={!primary && open !== title}>
         <OperationForm
           clearAfterSave={title === '담당 업무 편집' ? ['note'] : undefined}
           id={scope ? `${applicant.id}:${scope}` : applicant.id}
@@ -424,9 +418,9 @@ export function ApplicantOperations({
         </OperationForm>
       </div>
     )
-    // Same-parent keys let a form move between the sections and the other group without remounting its draft.
-    if (!primary) otherItems.push(item)
-    else if (contactInRecords && title === '연락 기록') contactForm = item
+    // Same-parent keys let a form move between the sections and the hidden ones without remounting its draft.
+    if (contact) contactForm = item
+    else if (!primary) otherItems.push(item)
     else primaryItems[getOperationSection(title)].push(item)
     return null
   }
@@ -552,6 +546,9 @@ export function ApplicantOperations({
           resumeUrl: text(data, 'resumeUrl'),
           portfolioUrl: text(data, 'portfolioUrl'),
           source: text(data, 'source'),
+          currentCompany: text(data, 'currentCompany'),
+          desiredSalary: Number(text(data, 'desiredSalary')),
+          availableFrom: text(data, 'availableFrom'),
         }),
         <>
           <label>
@@ -578,6 +575,24 @@ export function ApplicantOperations({
             포트폴리오 링크
             <Input name="portfolioUrl" type="url" defaultValue={applicant.portfolioUrl} />
           </label>
+          <label>
+            현 직장
+            <Input name="currentCompany" defaultValue={applicant.currentCompany} />
+          </label>
+          <label>
+            희망 연봉
+            <Input
+              name="desiredSalary"
+              type="number"
+              min="0"
+              step="1"
+              defaultValue={applicant.desiredSalary}
+            />
+          </label>
+          <label>
+            입사 가능 시기
+            <Input name="availableFrom" type="date" defaultValue={applicant.availableFrom} />
+          </label>
         </>,
         undefined,
         undefined,
@@ -588,6 +603,9 @@ export function ApplicantOperations({
           source: applicant.source ?? '기존 접수',
           resumeUrl: applicant.resumeUrl ?? '',
           portfolioUrl: applicant.portfolioUrl ?? '',
+          currentCompany: applicant.currentCompany ?? '',
+          desiredSalary: String(applicant.desiredSalary ?? ''),
+          availableFrom: applicant.availableFrom ?? '',
         },
       )}
       {form(
@@ -823,13 +841,6 @@ export function ApplicantOperations({
         undefined,
         contactSelection,
       )}
-      {applicant.contacts?.map((contact) => (
-        <p key={contact.id}>
-          {formatWorkspaceDate(contact.date)} · {contact.channel} ·{' '}
-          {contact.status === 'DONE' ? '실행 완료' : '예정'} · {contact.content} · 응답{' '}
-          {contact.reply || '대기'}
-        </p>
-      ))}
       {form(
         '오퍼 관리',
         (data) => ({
@@ -1133,52 +1144,22 @@ export function ApplicantOperations({
       )}
     </>
   )
-  // One array, so a form keeps its draft when a save moves it between the stage's forms and the other ones.
-  if (children)
-    return children(
-      [
-        <Fragment key="evaluation">{sections?.evaluation}</Fragment>,
-        ...primaryItems.evaluation,
-        <Fragment key="schedule">{sections?.schedule}</Fragment>,
-        ...primaryItems.schedule,
-        ...primaryItems.info,
-        ...primaryItems.record,
-        ...otherItems,
-      ],
-      <>
-        {records}
-        {contactForm}
-      </>,
-      otherItems.length > 0,
-    )
+  // One array, so a form keeps its draft when a save moves it between the stage's forms and the hidden ones.
+  const forms = [
+    <Fragment key="evaluation">{sections?.evaluation}</Fragment>,
+    ...primaryItems.evaluation,
+    <Fragment key="schedule">{sections?.schedule}</Fragment>,
+    ...primaryItems.schedule,
+    ...primaryItems.info,
+    ...primaryItems.record,
+    ...otherItems,
+  ]
+  if (children) return children(forms, records, contactForm)
   return (
     <>
-      {[
-        <Fragment key="info">{sections?.info}</Fragment>,
-        ...primaryItems.info,
-        <Fragment key="evaluation">{sections?.evaluation}</Fragment>,
-        ...primaryItems.evaluation,
-        <Fragment key="schedule">{sections?.schedule}</Fragment>,
-        ...primaryItems.schedule,
-        <Fragment key="record">{sections?.record}</Fragment>,
-        <Fragment key="records">{records}</Fragment>,
-        ...primaryItems.record,
-        otherItems.length > 0 && (
-          <Button
-            key="others-toggle"
-            type="button"
-            variant="ghost"
-            className="-ml-2.5 justify-self-start"
-            aria-expanded={othersOpen}
-            data-others-toggle
-            onClick={() => setOthersOpen(!othersOpen)}
-          >
-            다른 작업
-            <ChevronDownIcon aria-hidden="true" className={othersOpen ? 'rotate-180' : undefined} />
-          </Button>
-        ),
-        ...otherItems,
-      ]}
+      {forms}
+      {records}
+      {contactForm}
     </>
   )
 }

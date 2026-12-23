@@ -56,13 +56,16 @@ const move = () =>
       name: '이동',
     }),
   )
+// The stage's own forms and 연락 기록 are in the panel already; the rest open from the ⋯ menu, one at a time.
+const pickMenu = (name: string) => {
+  fireEvent.click(screen.getByRole('button', { name: '다른 작업' }))
+  fireEvent.click(screen.getByRole('button', { name }))
+}
 const openForm = (name: string) => {
   if (name === '지원 접수' || name === '지원 일괄 가져오기') {
     if (!screen.queryByRole('dialog', { name: '지원 접수 및 가져오기' }))
       fireEvent.click(screen.getByRole('button', { name: '지원 접수' }))
-  }
-  const toggle = screen.queryByRole('button', { name: '다른 작업' })
-  if (toggle?.getAttribute('aria-expanded') === 'false') fireEvent.click(toggle)
+  } else if (!screen.queryByRole('form', { name })) pickMenu(name)
   const summary = screen.getByText(name, { selector: 'summary' })
   summary.parentElement!.setAttribute('open', '')
   return within(summary.parentElement!).getByRole('form', { name })
@@ -115,7 +118,7 @@ test('PR #40 R2: an evaluation draft saved before the reseed is not restored, an
   expect(within(form).getByLabelText('점수')).toHaveValue(null)
   expect(within(form).getByLabelText('코멘트')).toHaveValue('')
   fireEvent.click(screen.getByRole('button', { name: '상세 패널 닫기' }))
-  const since = `recruitment-feedback-draft:v2:${evaluationId}`
+  const since = `recruitment-feedback-draft:v3:${evaluationId}`
   sessionStorage.setItem(since, JSON.stringify({ score: '77', comment: '지금 쓰던 초안' }))
   openDetail()
   const reopened = screen.getByRole('form', { name: '서류검토 피드백' })
@@ -169,6 +172,7 @@ test('keeps a confirmed save successful when clearing the draft fails', async ()
   }
 })
 test('keeps schedule inputs on failure, retries and reloads saved schedule', async () => {
+  saveApplicants([{ ...loadApplicants()[0], stage: 'INTERVIEW' }])
   const mounted = await start()
   openDetail()
   let form = openForm('면접 일정 관리')
@@ -243,7 +247,10 @@ test('shows timestamp-based application dates as KST local dates in the detail',
     saveApplicants([{ ...loadApplicants()[0], appliedAt: '2026-10-07T15:30:00Z' }])
     await start()
     openDetail()
-    expect(screen.getByRole('dialog').querySelector('dl')).toHaveTextContent('지원일2026.10.08')
+    expect(
+      within(screen.getByRole('dialog')).getByRole('heading', { name: '김민지' })
+        .nextElementSibling,
+    ).toHaveTextContent('10.08 지원')
   } finally {
     vi.unstubAllEnvs()
   }
@@ -329,7 +336,7 @@ test('surfaces the shared API guard when withdrawing an actually employed applic
   expect(await within(form).findByRole('alert')).toHaveTextContent('실제 입사')
   expect(loadApplicants()[0].lifecycle).not.toBe('WITHDRAWN')
   expect(loadApplicants()[0].employment?.actualStartDate).toBe(today)
-  fireEvent.click(screen.getByRole('button', { name: '단계 수정' }))
+  pickMenu('단계 정정')
   expect(screen.queryByRole('dialog', { name: '단계 수정 확인' })).not.toBeInTheDocument()
   expect(
     await screen.findByText('실제 입사 후에는 전형 단계를 변경할 수 없습니다.'),
@@ -592,23 +599,23 @@ test('opens the incomplete work from the next action and keeps the board behind 
     expect(screen.getByRole('region', { name: '면접 1명' })).toBeInTheDocument()
     fireEvent.click(within(detail).getByRole('button', { name: '면접 일정 등록' }))
     await waitFor(() => expect(screen.getByLabelText('면접 날짜')).toHaveFocus())
-    expect(within(detail).getByRole('button', { name: '단계 수정' })).toBeInTheDocument()
     expect(within(detail).getByLabelText('이동할 단계')).toHaveValue('OFFER')
   } finally {
     showModal.mockRestore()
   }
 })
-test('keeps feedback draft beside the support forms, with no tabs to switch', async () => {
+test('keeps feedback draft while a form from the ⋯ menu opens, with no tabs to switch', async () => {
   await start()
   openDetail()
   const feedback = () => screen.getByRole('form', { name: '서류검토 피드백' })
   change(feedback(), '코멘트', '탭 이동 초안')
   expect(screen.queryByRole('tab')).not.toBeInTheDocument()
-  expect(screen.getByRole('button', { name: '단계 수정' })).toBeInTheDocument()
   const toggle = screen.getByRole('button', { name: '다른 작업' })
   fireEvent.click(toggle)
   expect(toggle).toHaveAttribute('aria-expanded', 'true')
-  fireEvent.click(toggle)
+  fireEvent.click(screen.getByRole('button', { name: '지원 정보 편집' }))
+  expect(toggle).toHaveAttribute('aria-expanded', 'false')
+  expect(screen.getByRole('form', { name: '지원 정보 편집' })).toBeInTheDocument()
   expect(within(feedback()).getByLabelText('코멘트')).toHaveValue('탭 이동 초안')
 })
 test('opens intake beside the title and restores trigger focus and unsaved input', async () => {
@@ -941,6 +948,8 @@ test('Form sync R2: completing a contact-linked task that disappears returns the
       expect(loadApplicants()[0].followUps?.some(({ id }) => id.startsWith('contact-'))).toBe(true),
     { timeout: 4000 },
   )
+  // The planned contact is overdue, so its task is the next action; opened from there, the form stays after the task is done.
+  fireEvent.click(await screen.findByRole('button', { name: '후속 업무 처리' }))
   const taskForm = openForm('후속 업무 관리')
   const contactTask = loadApplicants()[0].followUps!.find(({ id }) => id.startsWith('contact-'))!
   await waitFor(() =>

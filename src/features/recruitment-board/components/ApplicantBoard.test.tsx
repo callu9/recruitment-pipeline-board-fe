@@ -103,7 +103,7 @@ test('opens on the board with the acting user\'s cards, folded ended columns, an
   // Name, team · position, applied date and the status band; the stage is the column.
   expect(item.textContent).toMatch(
     new RegExp(
-      `^${first.name}Product · 프론트엔드 개발자 ${shortDate(first.appliedAt).replace('.', '\\.')} 지원 전형 진행 검토`,
+      `^${first.name}웹플랫폼팀 · 프론트엔드 개발자 ${shortDate(first.appliedAt).replace('.', '\\.')} 지원 전형 진행 검토`,
     ),
   )
   expect(item).not.toHaveTextContent(first.owner!)
@@ -464,7 +464,7 @@ test('a position cell filters the board, shows the hired count of its goal, and 
   const cell = within(strip).getByRole('button', { name: /프론트엔드 개발자/ })
   // The old English role name stands for the one position of that role.
   expect(cell).toHaveAttribute('aria-pressed', 'true')
-  expect(cell).toHaveAccessibleName('프론트엔드 개발자 Product 합격 0/3')
+  expect(cell).toHaveAccessibleName('프론트엔드 개발자 웹플랫폼팀 합격 0/3')
   // With a position picked the card shows the years of experience instead of repeating it.
   expect(card(frontend[0]).closest('li')).toHaveTextContent(
     `경력 ${frontend[0].experienceYears}년`,
@@ -473,10 +473,10 @@ test('a position cell filters the board, shows the hired count of its goal, and 
   // Only positions still hiring have a cell.
   expect(within(strip).getAllByRole('button').map((item) => item.textContent)).toEqual([
     '전체 포지션 진행 12',
-    '프론트엔드 개발자 Product 합격 0/3',
-    '백엔드 개발자 Platform 합격 0/2',
-    '프로덕트 디자이너 Design 합격 0/1',
-    '데이터 분석가 Data 합격 0/1',
+    '프론트엔드 개발자 웹플랫폼팀 합격 0/3',
+    '백엔드 개발자 플랫폼팀 합격 0/2',
+    '프로덕트 디자이너 디자인팀 합격 0/1',
+    '데이터 분석가 데이터팀 합격 0/1',
   ])
 
   const all = within(strip).getByRole('button', { name: /전체 포지션/ })
@@ -548,10 +548,10 @@ test('below 760px the position is a select and the stages are tabs over one colu
   const position = screen.getByRole('combobox', { name: '포지션' })
   expect(within(position).getAllByRole('option').map((option) => option.textContent)).toEqual([
     '전체 포지션',
-    '프론트엔드 개발자 · Product · 합격 0/3',
-    '백엔드 개발자 · Platform · 합격 0/2',
-    '프로덕트 디자이너 · Design · 합격 0/1',
-    '데이터 분석가 · Data · 합격 0/1',
+    '프론트엔드 개발자 · 웹플랫폼팀 · 합격 0/3',
+    '백엔드 개발자 · 플랫폼팀 · 합격 0/2',
+    '프로덕트 디자이너 · 디자인팀 · 합격 0/1',
+    '데이터 분석가 · 데이터팀 · 합격 0/1',
   ])
   const stage = screen.getByRole('region', { name: '서류검토 8명' })
   expect(within(stage).getAllByRole('listitem')).toHaveLength(6)

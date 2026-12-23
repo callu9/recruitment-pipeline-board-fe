@@ -151,6 +151,51 @@ export function getPositionStrip(positions: Position[], applicants: Applicant[],
   )
 }
 
+export interface RecordRow {
+  id: string
+  at: string
+  text: string
+  author?: string
+}
+
+// A stored date is a day or a timestamp; a day counts from its local midnight.
+const recordTime = (value: string) =>
+  /^\d{4}-\d{2}-\d{2}$/.test(value) ? new Date(`${value}T00:00:00`).getTime() : Date.parse(value)
+
+/** The one list of 기록: the history, the memos and the contacts, newest first. Of the same moment, the one written later comes first. */
+export function getRecordRows(applicant: Applicant): RecordRow[] {
+  return [
+    ...(applicant.timeline ?? []).map((event) => ({
+      id: event.id,
+      at: event.at,
+      text: [event.label, event.rejectionReason, event.rejectionMemo, event.reason]
+        .filter(Boolean)
+        .join(' · '),
+      author: event.actor,
+    })),
+    ...(applicant.notes ?? []).map((note) => ({
+      id: note.id,
+      at: note.createdAt,
+      text: `메모 · ${note.text}`,
+      author: note.author,
+    })),
+    ...(applicant.contacts ?? []).map((contact) => ({
+      id: contact.id,
+      at: contact.date,
+      text: [
+        contact.channel,
+        contact.status === 'DONE' ? '실행 완료' : '예정',
+        contact.content,
+        `응답 ${contact.reply || '대기'}`,
+      ].join(' · '),
+      author: contact.actor,
+    })),
+  ]
+    .map((row, order) => ({ row, order, time: recordTime(row.at) }))
+    .sort((a, b) => b.time - a.time || b.order - a.order)
+    .map(({ row }) => row)
+}
+
 /** Where a rejected applicant left: the stage they were in, the date and the reason, as far as recorded. */
 export function getRejection(applicant: Applicant) {
   const event = [...(applicant.timeline ?? [])]

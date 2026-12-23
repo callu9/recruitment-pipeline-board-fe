@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import type { ComponentProps } from 'react'
 import { expect, test, vi } from 'vitest'
 import { ApplicantDetail } from './ApplicantDetail'
 import type { Applicant } from '../model/applicant.types'
@@ -26,6 +27,7 @@ const view = (
   item: Applicant = applicant,
   today = '2026-10-07',
   onClose = () => {},
+  props: Partial<ComponentProps<typeof ApplicantDetail>> = {},
 ) => (
   <QueryClientProvider client={new QueryClient()}>
     <ApplicantDetail
@@ -43,22 +45,105 @@ const view = (
       onSubmitFeedback={() => {}}
       onOperation={async () => null}
       onRelatedSelect={() => {}}
+      {...props}
     />
   </QueryClientProvider>
 )
-
-test('shows the stage forms up front and keeps the rest under 다른 작업', () => {
-  render(view())
-  const detail = screen.getByRole('dialog')
-  expect(within(detail).getByRole('form', { name: '담당 업무 편집' })).toBeInTheDocument()
-  expect(within(detail).queryByRole('form', { name: '입사 관리' })).not.toBeInTheDocument()
+const menuItems = (detail: HTMLElement) => {
   const toggle = within(detail).getByRole('button', { name: '다른 작업' })
-  expect(toggle).toHaveAttribute('aria-expanded', 'false')
-  fireEvent.click(toggle)
-  expect(within(detail).getByRole('form', { name: '입사 관리' })).toBeInTheDocument()
+  return toggle.nextElementSibling
+    ? within(toggle.nextElementSibling as HTMLElement)
+        .getAllByRole('button')
+        .map((item) => item.textContent)
+    : null
+}
+
+const MENU_ITEMS = [
+  '지원 정보 편집',
+  '포지션 배정 변경',
+  '담당 업무 편집',
+  '지원 상태 관리',
+  '단계 정정',
+  '보관·복원',
+  '지원 건 삭제',
+]
+
+test('the ⋯ menu lists the same seven operations at every stage', () => {
+  for (const stage of ['DOCUMENT_REVIEW', 'INTERVIEW', 'OFFER', 'HIRED', 'REJECTED'] as const) {
+    const { unmount } = render(view(undefined, { ...applicant, stage }))
+    const detail = screen.getByRole('dialog')
+    const toggle = within(detail).getByLabelText('다른 작업')
+    expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    expect(menuItems(detail)).toBeNull()
+    fireEvent.click(toggle)
+    expect(toggle).toHaveAttribute('aria-expanded', 'true')
+    expect(menuItems(detail)).toEqual(MENU_ITEMS)
+    unmount()
+  }
 })
 
-test('a shortcut to a form under 다른 작업 focuses it only after the group is shown', async () => {
+test('a form picked from the ⋯ menu opens alone at the end of the left column and takes the focus', async () => {
+  render(view())
+  const detail = screen.getByRole('dialog')
+  const toggle = within(detail).getByLabelText('다른 작업')
+  const shown = () =>
+    within(detail)
+      .queryAllByRole('form')
+      .map((form) => form.getAttribute('aria-label'))
+      .sort()
+  // No form of the menu, nor another stage's work, is shown before it is asked for.
+  const before = shown()
+  for (const name of [...MENU_ITEMS, '입사 관리', '오퍼 관리']) expect(before).not.toContain(name)
+  fireEvent.click(toggle)
+  fireEvent.click(within(detail).getByRole('button', { name: '지원 정보 편집' }))
+  expect(toggle).toHaveAttribute('aria-expanded', 'false')
+  expect(menuItems(detail)).toBeNull()
+  expect(shown()).toEqual([...before, '지원 정보 편집'].sort())
+  const profile = detail.querySelector<HTMLElement>('form[aria-label="지원 정보 편집"]')!
+  await waitFor(() => expect(within(profile).getByLabelText('이름')).toHaveFocus())
+  expect(profile.closest('details')).toHaveAttribute('open')
+  expect(detail.querySelector('aside')!.parentElement!.previousElementSibling).toContainElement(
+    profile,
+  )
+  // The next pick replaces it.
+  fireEvent.click(toggle)
+  fireEvent.click(within(detail).getByRole('button', { name: '보관·복원' }))
+  expect(shown()).toEqual([...before, '보관·복원'].sort())
+})
+
+test('the ⋯ menu closes on Escape and on a press outside it, returns focus to its button and leaves the panel open', async () => {
+  const onClose = vi.fn()
+  render(view(undefined, applicant, '2026-10-07', onClose))
+  const detail = screen.getByRole('dialog')
+  const toggle = within(detail).getByRole('button', { name: '다른 작업' })
+  fireEvent.click(toggle)
+  const item = within(detail).getByRole('button', { name: '지원 정보 편집' })
+  item.focus()
+  fireEvent.keyDown(item, { key: 'Escape' })
+  expect(menuItems(detail)).toBeNull()
+  expect(toggle).toHaveFocus()
+  expect(onClose).not.toHaveBeenCalled()
+  fireEvent.click(toggle)
+  within(detail).getByRole('button', { name: '지원 건 삭제' }).focus()
+  fireEvent.pointerDown(within(detail).getByRole('heading', { name: applicant.name }))
+  expect(menuItems(detail)).toBeNull()
+  await waitFor(() => expect(toggle).toHaveFocus())
+  expect(onClose).not.toHaveBeenCalled()
+})
+
+test('단계 정정 in the menu asks for the correction and names the menu button as the place focus returns to', () => {
+  const onCorrection = vi.fn()
+  render(view(undefined, applicant, '2026-10-07', () => {}, { onCorrection }))
+  const detail = screen.getByRole('dialog')
+  const toggle = within(detail).getByRole('button', { name: '다른 작업' })
+  expect(within(detail).queryByRole('button', { name: '단계 수정' })).not.toBeInTheDocument()
+  fireEvent.click(toggle)
+  fireEvent.click(within(detail).getByRole('button', { name: '단계 정정' }))
+  expect(onCorrection).toHaveBeenCalledExactlyOnceWith(toggle)
+  expect(menuItems(detail)).toBeNull()
+})
+
+test('a shortcut to a form the stage does not show focuses it only after it is shown', async () => {
   const hiddenAtFocus: boolean[] = []
   const focus = HTMLElement.prototype.focus
   HTMLElement.prototype.focus = function (...args) {
@@ -69,11 +154,7 @@ test('a shortcut to a form under 다른 작업 focuses it only after the group i
   try {
     render(view('입사 관리'))
     const detail = screen.getByRole('dialog')
-    expect(within(detail).getByRole('button', { name: '다른 작업' })).toHaveAttribute(
-      'aria-expanded',
-      'true',
-    )
-    const form = within(detail).getByRole('form', { name: '입사 관리' })
+    const form = await within(detail).findByRole('form', { name: '입사 관리' })
     await waitFor(() => expect(form).toContainElement(document.activeElement as HTMLElement))
     expect(form.closest('details')).toHaveAttribute('open')
     expect(hiddenAtFocus.length).toBeGreaterThan(0)
@@ -83,12 +164,26 @@ test('a shortcut to a form under 다른 작업 focuses it only after the group i
   }
 })
 
-test('a rejected applicant has the archive form up front, with no tabs', () => {
+test('the archive shortcut opens its form for a rejected applicant, with no tabs', async () => {
   render(view('보관·복원', { ...applicant, stage: 'REJECTED' }))
   const detail = screen.getByRole('dialog')
-  expect(within(detail).getByRole('form', { name: '보관·복원' }).closest('[hidden]')).toBeNull()
-  expect(within(detail).getByRole('form', { name: '연락 기록' }).closest('[hidden]')).toBeNull()
+  expect(await within(detail).findByRole('form', { name: '보관·복원' })).toBeInTheDocument()
   expect(within(detail).queryByRole('tab')).not.toBeInTheDocument()
+})
+
+test('연락 기록 is written inside the collapsed 기록 at every stage', () => {
+  for (const stage of ['DOCUMENT_REVIEW', 'INTERVIEW', 'OFFER', 'HIRED', 'REJECTED'] as const) {
+    const { unmount } = render(view(undefined, { ...applicant, stage }))
+    const detail = screen.getByRole('dialog')
+    const records = within(detail)
+      .getByText(/^기록 \d+$/)
+      .closest('details')!
+    expect(records).not.toHaveAttribute('open')
+    expect(records).toContainElement(
+      detail.querySelector<HTMLElement>('[data-operation-title="연락 기록"] form'),
+    )
+    unmount()
+  }
 })
 
 test('an ended applicant keeps the next action of its open work, with no stage move and no 진행 status', () => {
@@ -108,17 +203,116 @@ test('an ended applicant keeps the next action of its open work, with no stage m
   expect(within(detail).queryByText('지원 상태', { selector: 'dt' })).not.toBeInTheDocument()
   expect(detail.querySelector('dl')).not.toHaveTextContent('진행')
   expect(detail).not.toHaveTextContent('지원 상태:')
-  // The work comes first, the application's facts sit in the side box, and the history is inside 기록.
+  // The work comes first, the applicant's facts sit in the side box with no heading, and the history is inside 기록.
   expect(
     within(detail)
       .getAllByRole('heading', { level: 3 })
       .map((heading) => heading.textContent),
-  ).toEqual(['다음 할 일', '평가', '일정', '지원 정보', '이력'])
-  const records = within(detail).getByText(/^기록 \d+$/).closest('details')!
-  expect(records).toContainElement(within(detail).getByRole('heading', { name: '이력' }))
+  ).toEqual(['다음 할 일', '평가', '일정'])
+  const records = within(detail)
+    .getByText(/^기록 \d+$/)
+    .closest('details')!
+  expect(records).toContainElement(within(detail).getByRole('list'))
   expect(within(detail).getByRole('complementary', { name: '지원 정보' })).toContainElement(
     detail.querySelector('dl'),
   )
+})
+
+test('the side box shows the résumé links and who the applicant is, and nothing the head already says', () => {
+  const first = render(view())
+  const side = () =>
+    within(screen.getByRole('dialog')).getByRole('complementary', { name: '지원 정보' })
+  const rows = () =>
+    Array.from(side().querySelectorAll('dl > div'), (row) =>
+      Array.from(row.children, (cell) => cell.textContent),
+    )
+  for (const [name, href] of [
+    ['이력서', 'https://example.com/resumes/applicant-001.pdf'],
+    ['포트폴리오', 'https://example.com/portfolios/applicant-001'],
+  ]) {
+    const link = within(side()).getByRole('link', { name })
+    expect(link).toHaveAttribute('href', href)
+    expect(link).toHaveAttribute('target', '_blank')
+  }
+  expect(rows()).toEqual([
+    ['경력', '1년 · 스튜디오 온'],
+    ['기술', 'React · TypeScript · 웹 접근성'],
+    ['희망 연봉', '3,600만 원'],
+    ['입사 가능', '2026.10.21'],
+    ['지원 경로', '직접 지원'],
+    ['담당', '김하나'],
+  ])
+  const detail = screen.getByRole('dialog')
+  expect(detail).not.toHaveTextContent('포지션별 전형 기준')
+  expect(detail).not.toHaveTextContent('이 지원자의 다른 지원')
+  first.unmount()
+  // A fact without a value has no row, a missing link no link, and an applicant with neither no link line.
+  render(
+    view(undefined, {
+      ...applicant,
+      experienceYears: 0,
+      currentCompany: undefined,
+      skills: [],
+      desiredSalary: undefined,
+      availableFrom: undefined,
+      source: undefined,
+      resumeUrl: undefined,
+      portfolioUrl: undefined,
+    }),
+  )
+  expect(rows()).toEqual([['담당', '김하나']])
+  expect(within(side()).queryByRole('link')).not.toBeInTheDocument()
+  expect(side().firstElementChild).toBe(side().querySelector('dl'))
+})
+
+test('an application on hold or withdrawn says so on the line under the steps', () => {
+  render(view(undefined, { ...applicant, lifecycle: 'ON_HOLD', lifecycleReason: '지원자 요청' }))
+  const detail = screen.getByRole('dialog')
+  const steps = within(detail).getByRole('list', { name: '전형' })
+  expect(steps.nextElementSibling).toHaveTextContent('보류 · 지원자 요청')
+  expect(within(detail).getByRole('complementary', { name: '지원 정보' })).not.toHaveTextContent(
+    '보류',
+  )
+})
+
+test('a memo typed under the record list is saved through the work save and keeps its text when the save fails', async () => {
+  const saves: unknown[] = []
+  let problem: string | null = null
+  render(
+    view(undefined, applicant, '2026-10-07', () => {}, {
+      onOperation: async (operation, actor) => {
+        saves.push([operation, actor])
+        return problem
+      },
+    }),
+  )
+  const detail = screen.getByRole('dialog')
+  const records = within(detail)
+    .getByText(/^기록 \d+$/)
+    .closest('details')!
+  records.open = true
+  const memo = within(records).getByRole('textbox', { name: '메모' })
+  expect(memo).toHaveAttribute('placeholder', '메모')
+  fireEvent.change(memo, { target: { value: ' 퇴사 가능일 1.15 ' } })
+  fireEvent.click(within(records).getByRole('button', { name: '추가' }))
+  await waitFor(() => expect(memo).toHaveValue(''))
+  expect(saves).toEqual([
+    [
+      {
+        kind: 'work',
+        owner: applicant.owner,
+        dueDate: applicant.dueDate,
+        nextAction: applicant.nextAction,
+        note: '퇴사 가능일 1.15',
+      },
+      '김하나',
+    ],
+  ])
+  problem = '저장에 실패했습니다.'
+  fireEvent.change(memo, { target: { value: '다시 적은 메모' } })
+  fireEvent.click(within(records).getByRole('button', { name: '추가' }))
+  expect(await within(records).findByRole('alert')).toHaveTextContent('저장에 실패했습니다.')
+  expect(memo).toHaveValue('다시 적은 메모')
 })
 
 test('the frame shows the position, team, hired of goal, applied date, contact links and the hiring steps', () => {
@@ -146,7 +340,7 @@ test('the frame shows the position, team, hired of goal, applied date, contact l
   const context = within(detail).getByRole('heading', { name: applicant.name }).nextElementSibling!
   expect(Array.from(context.children, (item) => item.textContent)).toEqual([
     '프론트엔드 개발자',
-    'Product',
+    '웹플랫폼팀',
     '최종합격 1 / 목표 3',
     `${applicant.appliedAt.slice(5, 10).replace('-', '.')} 지원`,
   ])
@@ -160,21 +354,26 @@ test('the frame shows the position, team, hired of goal, applied date, contact l
   )
   const steps = within(within(detail).getByRole('list', { name: '전형' })).getAllByRole('listitem')
   expect(steps.map((step) => step.textContent)).toEqual(['서류', '면접', '처우', '입사'])
-  expect(steps.map((step) => step.getAttribute('aria-current'))).toEqual([
-    'step',
-    null,
-    null,
-    null,
-  ])
+  expect(steps.map((step) => step.getAttribute('aria-current'))).toEqual(['step', null, null, null])
   // The stage move is the last row of the panel.
   const move = within(detail).getByRole('group', { name: '현재 채용 단계' })
   expect(within(move).getByLabelText('이동할 단계')).toHaveValue('INTERVIEW')
   expect(within(move).getByRole('button', { name: '이동' })).toBeEnabled()
   expect(detail.lastElementChild).toBe(move)
-  // 기록 counts the history and holds it.
-  const records = within(detail).getByText(`기록 ${applicant.timeline!.length}`).closest('details')!
+  // 기록 is one list of the history and the memos, and counts its rows.
+  const count = applicant.timeline!.length + applicant.notes!.length
+  const records = within(detail).getByText(`기록 ${count}`).closest('details')!
   expect(records).not.toHaveAttribute('open')
-  expect(within(records).getAllByRole('listitem')).toHaveLength(applicant.timeline!.length)
+  const rows = within(records).getAllByRole('listitem')
+  expect(rows).toHaveLength(count)
+  expect(Array.from(rows[0]!.children, (cell) => cell.textContent)).toEqual([
+    applicant.notes![1]!.createdAt.slice(5).replace('-', '.'),
+    `메모 · ${applicant.notes![1]!.text}`,
+    applicant.notes![1]!.author,
+  ])
+  expect(rows.at(-1)).toHaveTextContent('지원 · 직접 지원')
+  // The other application of the same person is offered under the side box.
+  expect(within(detail).getByText('이 지원자의 다른 지원')).toBeInTheDocument()
 })
 
 test('a rejected applicant gets one line saying where they left, instead of the steps', () => {
@@ -208,7 +407,9 @@ test('a rejected applicant gets one line saying where they left, instead of the 
     '면접에서 불합격 · 10.01 · 직무 경험 부족',
   )
   expect(within(detail).queryByRole('list', { name: '전형' })).not.toBeInTheDocument()
-  expect(within(detail).getByText('기록 3')).toBeInTheDocument()
+  // Three history rows and the two memos; the reason rides on the row of the move.
+  const records = within(detail).getByText('기록 5').closest('details')!
+  expect(within(records).getByText('면접 → 불합격 · 직무 경험 부족')).toBeInTheDocument()
 })
 
 test('PR #40 R1: Tab and Shift+Tab go round inside the panel instead of leaving it', () => {
@@ -236,7 +437,9 @@ test('PR #40 R1: Tab and Shift+Tab go round inside the panel instead of leaving 
 test('연락 기록 is written inside the collapsed 기록, and the next action that needs it opens 기록', async () => {
   render(view(undefined, { ...applicant, talentPool: true, reconnectDate: '2026-10-07' }))
   const detail = screen.getByRole('dialog')
-  const records = within(detail).getByText(/^기록 \d+$/).closest('details')!
+  const records = within(detail)
+    .getByText(/^기록 \d+$/)
+    .closest('details')!
   const form = within(detail).getByRole('form', { name: '연락 기록' })
   expect(records).toContainElement(form)
   expect(records).not.toHaveAttribute('open')

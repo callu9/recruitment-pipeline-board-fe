@@ -116,6 +116,81 @@ test('saves validated profile and work details without losing schedule or evalua
     ),
   ).toThrow()
 })
+test('profile edit saves the current company, desired salary and start date, clears an emptied one and keeps one left out', () => {
+  const profile = {
+    kind: 'profile' as const,
+    name: '이하은',
+    email: 'applicant2@example.com',
+    phone: '010',
+    resumeUrl: '',
+    portfolioUrl: '',
+    source: '직원 추천',
+  }
+  const edit = (values: object, from = source()) =>
+    applyApplicantOperation(from, { ...profile, ...values }, '김하나', '2026-10-07')
+  const saved = edit({
+    currentCompany: ' 서버룸 ',
+    desiredSalary: 6800,
+    availableFrom: '2026-11-02',
+  })
+  expect(saved).toMatchObject({
+    currentCompany: '서버룸',
+    desiredSalary: 6800,
+    availableFrom: '2026-11-02',
+    source: '직원 추천',
+  })
+  expect(edit({}, saved)).toMatchObject({
+    currentCompany: '서버룸',
+    desiredSalary: 6800,
+    availableFrom: '2026-11-02',
+  })
+  const cleared = edit({ currentCompany: ' ', desiredSalary: 0, availableFrom: '' }, saved)
+  expect(cleared.currentCompany).toBeUndefined()
+  expect(cleared.desiredSalary).toBeUndefined()
+  expect(cleared.availableFrom).toBeUndefined()
+  for (const invalid of [
+    { desiredSalary: -1 },
+    { desiredSalary: 6800.5 },
+    { availableFrom: '2026-13-01' },
+    { currentCompany: 3 },
+  ])
+    expect(() => edit(invalid)).toThrow('입력을 확인해 주세요.')
+})
+test('a memo saved alone adds the memo without logging an owner or work change', () => {
+  const before = source()
+  const work = {
+    kind: 'work' as const,
+    owner: before.owner!,
+    dueDate: before.dueDate ?? '',
+    nextAction: before.nextAction ?? '',
+  }
+  const memo = applyApplicantOperation(
+    before,
+    { ...work, note: ' 퇴사 가능일 1.15 ' },
+    '박민지',
+    '2026-10-07T03:00:00.000Z',
+  )
+  expect(memo.notes?.at(-1)).toEqual({
+    id: `note-${before.id}-${before.notes!.length + 1}`,
+    author: '박민지',
+    createdAt: '2026-10-07T03:00:00.000Z',
+    text: '퇴사 가능일 1.15',
+  })
+  expect(memo.timeline).toEqual(before.timeline)
+  // A change of the work, with or without a memo, is logged as before.
+  for (const note of ['', '함께 남긴 메모'])
+    expect(
+      applyApplicantOperation(
+        before,
+        { ...work, nextAction: '서류 보완', note },
+        '박민지',
+        '2026-10-07',
+      ).timeline?.at(-1),
+    ).toMatchObject({ label: '담당자·업무 변경', actor: '박민지' })
+  expect(
+    applyApplicantOperation(before, { ...work, note: '' }, '박민지', '2026-10-07').timeline?.at(-1),
+  ).toMatchObject({ label: '담당자·업무 변경' })
+})
 test('retains assignment and appends authored notes', () => {
   const updated = applyApplicantOperation(
     source(),

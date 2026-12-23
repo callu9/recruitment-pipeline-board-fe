@@ -2,6 +2,7 @@ import {
   APPLICANT_OWNERS,
   APPLICANT_ROLES,
   type Applicant,
+  type ApplicantRole,
   type ApplicantStage,
   type ApplicantTimelineEvent,
   type EvaluationType,
@@ -46,7 +47,7 @@ export function createSeedPositions(today = getLocalDateString()): Position[] {
       id: 'position-frontend',
       title: '프론트엔드 개발자',
       role: '프론트엔드 개발자',
-      department: 'Product',
+      department: '웹플랫폼팀',
       requiredCount: 3,
       deadline: addDays(today, 30),
       status: 'OPEN',
@@ -55,7 +56,7 @@ export function createSeedPositions(today = getLocalDateString()): Position[] {
       id: 'position-backend',
       title: '백엔드 개발자',
       role: '백엔드 개발자',
-      department: 'Platform',
+      department: '플랫폼팀',
       requiredCount: 2,
       deadline: addDays(today, 21),
       status: 'OPEN',
@@ -64,7 +65,7 @@ export function createSeedPositions(today = getLocalDateString()): Position[] {
       id: 'position-design',
       title: '프로덕트 디자이너',
       role: '프로덕트 디자이너',
-      department: 'Design',
+      department: '디자인팀',
       requiredCount: 1,
       deadline: addDays(today, 14),
       status: 'OPEN',
@@ -73,7 +74,7 @@ export function createSeedPositions(today = getLocalDateString()): Position[] {
       id: 'position-pm',
       title: '프로덕트 매니저',
       role: '프로덕트 매니저',
-      department: 'Product',
+      department: '제품팀',
       requiredCount: 2,
       deadline: addDays(today, 45),
       status: 'PAUSED',
@@ -82,7 +83,7 @@ export function createSeedPositions(today = getLocalDateString()): Position[] {
       id: 'position-data',
       title: '데이터 분석가',
       role: '데이터 분석가',
-      department: 'Data',
+      department: '데이터팀',
       requiredCount: 1,
       deadline: addDays(today, 10),
       status: 'OPEN',
@@ -91,7 +92,7 @@ export function createSeedPositions(today = getLocalDateString()): Position[] {
       id: 'position-qa',
       title: 'QA 엔지니어',
       role: 'QA 엔지니어',
-      department: 'Engineering',
+      department: '품질팀',
       requiredCount: 1,
       deadline: addDays(today, -10),
       status: 'CLOSED',
@@ -103,7 +104,7 @@ export const SEED_POSITIONS = createSeedPositions()
 
 // 진행 중인 단계와 끝난 단계의 메모를 따로 둬, 종료된 지원자에게 할 일처럼 읽히는 메모가 붙지 않게 한다.
 const SEED_NOTES: Record<ApplicantStage, [string, string]> = {
-  DOCUMENT_REVIEW: ['포트폴리오 확인 완료', '과제 전형 결과 양호'],
+  DOCUMENT_REVIEW: ['이력서 확인 완료', '경력 기술서 추가로 받음'],
   INTERVIEW: ['1차 면접에서 협업 경험 확인 필요', '이전 직장 퇴사 시기 확인 필요'],
   OFFER: ['희망 연봉 범위 확인함', '이전 직장 퇴사 시기 확인 필요'],
   HIRED: ['처우 조건 합의 완료', '입사일 확정'],
@@ -111,6 +112,84 @@ const SEED_NOTES: Record<ApplicantStage, [string, string]> = {
 }
 
 const SEED_REJECTION_REASONS = ['직무 적합도 부족', '면접 평가 미흡', '처우 조건 불일치']
+
+// 직무별 이력서 내용: 현 직장, 기술 묶음, 1년 차 희망 연봉(만 원). 직장과 기술을 따로 돌려 같은 조합이 되풀이되지 않게 한다.
+const SEED_PROFILES: Record<
+  ApplicantRole,
+  { companies: string[]; skills: string[][]; salary: number }
+> = {
+  '프론트엔드 개발자': {
+    companies: ['스튜디오 온', '스튜디오 파도', '픽셀하우스', '토리랩', '스타트라인'],
+    skills: [
+      ['React', 'TypeScript', '웹 접근성'],
+      ['React', 'TypeScript', '성능 최적화'],
+      ['React', 'Next.js'],
+      ['Vue', 'TypeScript'],
+      ['React', 'TypeScript', '디자인 시스템', '웹 접근성'],
+    ],
+    salary: 3600,
+  },
+  '백엔드 개발자': {
+    companies: ['모아랩', '서버룸', '코어시스템', '데브옵스코', '노드팀'],
+    skills: [
+      ['Kotlin', 'PostgreSQL', 'AWS'],
+      ['Node.js', 'MySQL', 'AWS'],
+      ['Java', 'MySQL'],
+      ['Go', 'Kubernetes', 'PostgreSQL'],
+      ['Python', 'Terraform', 'PostgreSQL'],
+    ],
+    salary: 3800,
+  },
+  '프로덕트 디자이너': {
+    companies: ['웨이브스튜디오', '폼스튜디오', '브리지', '오브젝트', '레이어드'],
+    skills: [
+      ['Figma', '프로토타이핑'],
+      ['Figma', '프로토타이핑', '디자인 시스템'],
+      ['Figma', '모션 디자인'],
+      ['Figma', '프로토타이핑', '사용자 리서치'],
+    ],
+    salary: 3400,
+  },
+  '프로덕트 매니저': {
+    companies: ['다음연구소', '그린보드', '프로덕트랩', '모먼트', '웨이포인트'],
+    skills: [
+      ['로드맵 수립', '지표 설계'],
+      ['로드맵 수립', '지표 설계', '실험 운영'],
+      ['지표 설계', '사용자 인터뷰'],
+    ],
+    salary: 4000,
+  },
+  '데이터 분석가': {
+    companies: ['데이터온', '소일데이터', '인사이트랩', '로그웍스', '메트릭랩'],
+    skills: [
+      ['SQL', 'Python', '실험 설계'],
+      ['SQL', '실험 설계', '대시보드 구축'],
+      ['SQL', 'Tableau'],
+    ],
+    salary: 3600,
+  },
+  'QA 엔지니어': {
+    companies: ['큐랩', '네모랩', '테스트웍스', '버그헌트', '세이프런'],
+    skills: [
+      ['Playwright', '테스트 설계', 'CI'],
+      ['테스트 설계', 'Jira'],
+      ['API 테스트', 'Postman'],
+      ['테스트 자동화', 'CI'],
+    ],
+    salary: 3400,
+  },
+}
+
+// 헤드헌터 경로는 경력 5년 이상에게만 붙인다.
+const SEED_SOURCES = [
+  '직접 지원',
+  '채용 플랫폼',
+  '직원 추천',
+  '직접 지원',
+  '채용 플랫폼',
+  '헤드헌터',
+  '직접 지원',
+]
 
 // 단계를 통과했거나 현재 단계에서 평가를 마친 문장과, 그 단계에서 불합격한 문장.
 const SEED_EVALUATION_COMMENTS: Record<EvaluationType, { pass: [string, string]; fail: string }> = {
@@ -159,6 +238,13 @@ export function createSeedApplicants(
     // 1~8 weeks ago, so every transition below fits between the applied day and today.
     const daysAgo = 7 + ((index * 7) % 50)
     const appliedDay = addDays(today, -daysAgo)
+    const id = `applicant-${String(number).padStart(3, '0')}`
+    const experienceYears = (index % 10) + 1
+    // 같은 직무 안에서 몇 번째 지원자인지에 따라 직장과 기술을 고른다.
+    const profile = SEED_PROFILES[role]
+    const turn = Math.floor(index / APPLICANT_ROLES.length)
+    const listed = SEED_SOURCES[index % SEED_SOURCES.length]
+    const source = listed === '헤드헌터' && experienceYears < 5 ? '채용 플랫폼' : listed
     const rejectedFrom = index % 3
     const path =
       stage === 'REJECTED'
@@ -174,7 +260,7 @@ export function createSeedApplicants(
         at: appliedDay,
         actor: owner,
         toStage: 'DOCUMENT_REVIEW',
-        label: '지원서 접수',
+        label: `지원 · ${source}`,
       },
       ...path.slice(1).map((toStage, step) => ({
         id: `timeline-${number}-${step + 2}`,
@@ -255,16 +341,24 @@ export function createSeedApplicants(
     })
 
     return {
-      id: `applicant-${String(number).padStart(3, '0')}`,
+      id,
       name: seedName(index),
       role,
       appliedAt: `${appliedDay}T09:00:00.000Z`,
       stage,
       email: `applicant${number}@example.com`,
       phone: `010-${String(1000 + (index % 9000)).padStart(4, '0')}-${String(1000 + ((index * 7) % 9000)).padStart(4, '0')}`,
-      experienceYears: (index % 10) + 1,
-      skills: [role.split(' ')[0], '협업'],
-      note: SEED_NOTES[stage][index % 2],
+      experienceYears,
+      skills: profile.skills[(turn + index) % profile.skills.length],
+      currentCompany: profile.companies[turn % profile.companies.length],
+      desiredSalary: profile.salary + (experienceYears - 1) * 600,
+      availableFrom: addDays(today, 14 + ((index * 5) % 6) * 7),
+      source,
+      resumeUrl: `https://example.com/resumes/${id}.pdf`,
+      ...(role === '프론트엔드 개발자' || role === '프로덕트 디자이너'
+        ? { portfolioUrl: `https://example.com/portfolios/${id}` }
+        : {}),
+      note: '',
       owner,
       positionId: position.id,
       nextAction:
@@ -282,14 +376,13 @@ export function createSeedApplicants(
       dueDate: isTerminalStage(stage) ? undefined : due,
       schedule,
       evaluations,
-      notes: [
-        {
-          id: `note-${number}`,
-          author: owner,
-          createdAt: timeline[timeline.length - 1].at,
-          text: SEED_NOTES[stage][(index + 1) % 2],
-        },
-      ],
+      // 메모 두 건은 지금 단계에 들어온 날 남긴 것이다.
+      notes: SEED_NOTES[stage].map((text, order) => ({
+        id: `note-${number}-${order + 1}`,
+        author: owner,
+        createdAt: timeline[timeline.length - 1].at,
+        text,
+      })),
       rejectionReason: timeline.at(-1)?.rejectionReason,
       timeline,
     }

@@ -133,7 +133,9 @@ test('renders the workspace tabs and the board first, with a header of tabs and 
   expect(screen.queryByRole('table')).not.toBeInTheDocument()
   // The header holds the tabs and the acting user; the app title stays for screen readers and the date is gone.
   const header = screen.getByRole('navigation', { name: '주 메뉴' }).parentElement!
-  expect(within(header).getByRole('heading', { level: 1, name: '채용 관리' })).toHaveClass('sr-only')
+  expect(within(header).getByRole('heading', { level: 1, name: '채용 관리' })).toHaveClass(
+    'sr-only',
+  )
   expect(within(header).getByLabelText('사용자')).toHaveValue('김하나')
   expect(header).not.toHaveTextContent(/\d+월 \d+일/)
   expect(
@@ -340,7 +342,7 @@ test('opens the context-preserving detail panel and restores trigger focus', asy
   fireEvent.click(trigger)
 
   const detail = screen.getByRole('dialog', { name: /김민지/ })
-  expect(within(detail).getByRole('heading', { name: '이력' })).toBeInTheDocument()
+  expect(within(detail).getByText(/^기록 \d+$/, { selector: 'summary' })).toBeInTheDocument()
   expect(within(detail).getAllByText('프론트엔드 개발자').length).toBeGreaterThan(0)
   expect(within(detail).queryByText('position-frontend')).not.toBeInTheDocument()
   // The panel covers the list instead of replacing it.
@@ -709,7 +711,7 @@ test('archive: places display size and result range between stage filters and th
 
 test('pages all 240 IDs once without fetching or changing the full cache/storage', async () => {
   const applicants = createSeedApplicants(240)
-  const storageBefore = localStorage.getItem('recruitment-pipeline-board:applicants:v2')
+  const storageBefore = localStorage.getItem('recruitment-pipeline-board:applicants:v3')
   const app = renderApp(applicants)
   await screen.findByRole('table', { name: '지원자 목록' })
   const pager = within(screen.getByRole('navigation', { name: '지원자 페이지 탐색' }))
@@ -730,7 +732,7 @@ test('pages all 240 IDs once without fetching or changing the full cache/storage
   expect(document.activeElement).toBe(screen.getByRole('heading', { name: /^지원자 \d/ }))
   expect(app.applicantRequests()).toBe(1)
   expect(app.queryClient.getQueryData(applicantsQueryKey)).toEqual(applicants)
-  expect(localStorage.getItem('recruitment-pipeline-board:applicants:v2')).toBe(storageBefore)
+  expect(localStorage.getItem('recruitment-pipeline-board:applicants:v3')).toBe(storageBefore)
 }, 10_000)
 
 test.each([50, 100])(
@@ -1171,7 +1173,8 @@ test('PR #40 R1: the stage correction notice names the 기록 section of the pan
   await screen.findByRole('table', { name: '지원자 목록' })
   const detail = openDetail('김민지')
   expect(within(detail).getByText(/^기록 \d+$/, { selector: 'summary' })).toBeInTheDocument()
-  fireEvent.click(within(detail).getByRole('button', { name: '단계 수정' }))
+  fireEvent.click(within(detail).getByRole('button', { name: '다른 작업' }))
+  fireEvent.click(within(detail).getByRole('button', { name: '단계 정정' }))
   expect(await screen.findByRole('dialog', { name: '단계 수정 확인' })).toHaveTextContent(
     '수정 내역은 기록에 남습니다.',
   )
@@ -1314,7 +1317,7 @@ test('list rows have no buttons, show the work with its due day in the band, and
   expect(cells(active)).toEqual([
     `${active.name}${active.id}`,
     '평가 작성 오늘',
-    'Product · 프론트엔드 개발자',
+    '웹플랫폼팀 · 프론트엔드 개발자',
     '면접',
     '09.01',
     active.owner,
@@ -1322,7 +1325,7 @@ test('list rows have no buttons, show the work with its due day in the band, and
   expect(cells(ended)).toEqual([
     `${ended.name}${ended.id}`,
     '',
-    'Platform · 백엔드 개발자',
+    '플랫폼팀 · 백엔드 개발자',
     '최종합격',
     '09.01',
     '—',

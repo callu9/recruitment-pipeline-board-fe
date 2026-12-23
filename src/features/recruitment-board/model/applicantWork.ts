@@ -196,28 +196,26 @@ export function getApplicantWorkLine(
   }
 }
 
-/** The 지원 상태 value of the detail: no 진행 for an ended or archived applicant, no empty reason. */
+/** The line under the detail's head for an application that is on hold, ended or archived: empty while it is in progress, no empty reason. */
 export function getLifecycleLine(applicant: Applicant) {
   const lifecycle = applicant.lifecycle ?? 'ACTIVE'
+  if (lifecycle === 'ACTIVE' && !applicant.archivedAt) return ''
   return [
     applicant.archivedAt ? '보관됨' : '',
-    lifecycle !== 'ACTIVE'
-      ? LIFECYCLE_LABELS[lifecycle]
-      : isRecruiting(applicant)
-        ? LIFECYCLE_LABELS.ACTIVE
-        : '',
+    lifecycle !== 'ACTIVE' ? LIFECYCLE_LABELS[lifecycle] : '',
     applicant.lifecycleReason ?? '',
   ]
     .filter(Boolean)
     .join(' · ')
 }
 
+// The forms of the ⋯ menu and 연락 기록 are reachable at every stage, so they are not listed here.
 const STAGE_OPERATIONS: Record<ApplicantStage, readonly string[]> = {
-  DOCUMENT_REVIEW: ['담당 업무 편집', '평가 계획·재평가', '과제 관리', '연락 기록'],
-  INTERVIEW: ['면접 일정 관리', '평가 계획·재평가', '연락 기록'],
-  OFFER: ['오퍼 관리', '연락 기록', '입사 관리'],
+  DOCUMENT_REVIEW: ['평가 계획·재평가', '과제 관리'],
+  INTERVIEW: ['면접 일정 관리', '평가 계획·재평가'],
+  OFFER: ['오퍼 관리', '입사 관리'],
   HIRED: ['입사 관리', '후속 업무 관리'],
-  REJECTED: ['연락 기록', '보관·복원'],
+  REJECTED: [],
 }
 
 export type OperationSection = 'info' | 'evaluation' | 'schedule' | 'record'

@@ -321,8 +321,7 @@
   color: var(--color-text-muted);
 }
 .pipeline svg,
-.detailTop svg,
-.detailRecords > summary svg {
+.detailPanel svg {
   stroke-width: 1.75;
 }
 
@@ -964,7 +963,7 @@
   align-items: flex-start;
   gap: var(--space-1);
 }
-.detailTitle > div {
+.detailTitle > div:first-child {
   flex: 1;
   min-width: 0;
 }
@@ -1036,29 +1035,64 @@
   border-top: 1px solid var(--color-border);
 }
 .detailMain,
-.detailSide {
+.detailAside {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: var(--space-2);
 }
+/* Who this person is: the résumé links, then the facts a recruiter compares. */
 .detailSide {
   padding: var(--space-4);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-lg);
   background: var(--color-canvas);
 }
-.detailMain h3,
-.detailSide h3 {
+.detailPanel .sideLinks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-4);
+  margin-bottom: var(--space-4);
+}
+.sideLinks a {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--color-brand-text);
+  font-weight: var(--font-weight-medium);
+  text-decoration: none;
+}
+.sideLinks a:hover {
+  text-decoration: underline;
+  text-underline-offset: var(--space-1);
+}
+.sideLinks svg {
+  width: var(--space-4);
+  height: var(--space-4);
+}
+.detailMain h3 {
   margin: var(--space-5) 0 var(--space-1);
   font-size: var(--font-size-md);
   line-height: var(--line-height-md);
   font-weight: var(--font-weight-semibold);
 }
-.detailMain > h3:first-child,
-.detailSide > h3:first-child {
+.detailMain > h3:first-child {
   margin-top: 0;
 }
-/* Records: contact records and the history, folded until asked for. */
+/* The ⋯ menu: the floating box of the filter, hung from the right edge with plain rows. */
+.menu {
+  right: 0;
+  left: auto;
+  gap: 0;
+  padding: var(--space-1);
+}
+.detailPanel .menu [data-slot='button'] {
+  justify-content: flex-start;
+  padding-inline: var(--space-2);
+  border: 0;
+  color: var(--color-text);
+  font-weight: var(--font-weight-regular);
+}
+/* Records: one list of the history, memos and contacts, folded until asked for. */
 .detailRecords {
   padding: 0 var(--space-5);
   border-top: 1px solid var(--color-border);
@@ -1089,14 +1123,43 @@
 .detailRecords > div {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: var(--space-2);
-  padding-bottom: var(--space-5);
+  padding-bottom: var(--space-4);
   animation: pop var(--duration-float) var(--ease);
 }
-.detailRecords h3 {
-  margin: var(--space-3) 0 0;
-  font-size: var(--font-size-sm);
-  line-height: var(--line-height-sm);
+.recordList {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-3);
+  padding: 0;
+  list-style: none;
+}
+.recordList li {
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr) auto;
+  gap: var(--space-3);
+}
+.recordList span:first-child,
+.recordList span:last-child {
+  color: var(--color-text-label);
+}
+.recordList span:first-child {
+  font-variant-numeric: tabular-nums;
+}
+.recordList span:nth-child(2) {
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+.memoRow {
+  display: flex;
+  gap: var(--space-2);
+  margin-bottom: var(--space-2);
+}
+.memoRow [data-slot='input'] {
+  flex: 1;
+}
+.detailRecords p[role='alert'] {
+  margin-bottom: var(--space-2);
+  color: var(--color-danger);
   font-weight: var(--font-weight-semibold);
 }
 /* The move row stays at the bottom edge while the panel scrolls. */
@@ -1158,6 +1221,8 @@
 }
 .detailList dd {
   margin: 0;
+  /* Breaks between words; inside one only when it cannot fit. */
+  word-break: keep-all;
   overflow-wrap: anywhere;
 }
 .detailSection summary {
@@ -1192,30 +1257,6 @@
 }
 .evaluation > button {
   justify-self: start;
-}
-.note {
-  padding-left: var(--space-3);
-  border-left: 2px solid var(--color-border);
-}
-.timeline {
-  display: grid;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.timeline li {
-  display: flex;
-  gap: var(--space-3);
-  padding: var(--space-1) 0;
-  border-bottom: 1px solid var(--color-border);
-}
-.timeline li:last-child {
-  border-bottom: 0;
-}
-.timeline span {
-  flex: none;
-  color: var(--color-text-muted);
-  font-variant-numeric: tabular-nums;
 }
 .feedbackForm {
   display: grid;
@@ -1307,6 +1348,10 @@
 }
 details[open] > .operationSummary svg {
   transform: rotate(180deg);
+}
+/* A form opened in the panel drops in like the menu it was picked from. */
+.detailPanel .detailSection[open] > form {
+  animation: pop var(--duration-float) var(--ease);
 }
 
 .todayGrid,

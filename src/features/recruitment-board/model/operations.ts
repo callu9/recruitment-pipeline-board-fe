@@ -23,7 +23,7 @@ import {
 } from './stages'
 
 // One version for the stored mock data and the form drafts: a reseed gives an existing applicant ID, and the evaluation ID a stage move derives from it, to another person, so all of them must stop reading what was saved before it.
-export const STORAGE_VERSION = 'v2'
+export const STORAGE_VERSION = 'v3'
 export const operationDraftKey = (id: string, title = '') =>
   `recruitment-operation-draft:${STORAGE_VERSION}:${id}:${title}`
 export const feedbackDraftKey = (evaluationId: string) =>
@@ -39,6 +39,9 @@ export type ApplicantOperation =
       resumeUrl: string
       portfolioUrl: string
       source: string
+      currentCompany?: string
+      desiredSalary?: number
+      availableFrom?: string
     }
   | {
       kind: 'evaluation-plan'
@@ -137,6 +140,19 @@ export function applyApplicantOperation(
         resumeUrl: operation.resumeUrl.trim(),
         portfolioUrl: operation.portfolioUrl.trim(),
         source: operation.source.trim(),
+        // Left out, a fact stays as it is; sent empty (0 for the salary), it is cleared.
+        currentCompany:
+          operation.currentCompany === undefined
+            ? applicant.currentCompany
+            : operation.currentCompany.trim() || undefined,
+        desiredSalary:
+          operation.desiredSalary === undefined
+            ? applicant.desiredSalary
+            : operation.desiredSalary || undefined,
+        availableFrom:
+          operation.availableFrom === undefined
+            ? applicant.availableFrom
+            : operation.availableFrom || undefined,
       },
       '지원 정보·자료 수정',
     )
@@ -149,28 +165,33 @@ export function applyApplicantOperation(
       typeof operation.note !== 'string'
     )
       throw new Error('담당 업무 입력을 확인해 주세요.')
-    return log(
-      {
-        ...applicant,
-        owner: operation.owner,
-        dueDate: operation.dueDate,
-        nextAction: operation.nextAction.trim(),
-        notes: [
-          ...(applicant.notes ?? []),
-          ...(operation.note.trim()
-            ? [
-                {
-                  id: `note-${applicant.id}-${(applicant.notes ?? []).length + 1}`,
-                  author: actor,
-                  createdAt: at,
-                  text: operation.note.trim(),
-                },
-              ]
-            : []),
-        ],
-      },
-      '담당자·업무 변경',
-    )
+    const note = operation.note.trim()
+    const updated = {
+      ...applicant,
+      owner: operation.owner,
+      dueDate: operation.dueDate,
+      nextAction: operation.nextAction.trim(),
+      notes: [
+        ...(applicant.notes ?? []),
+        ...(note
+          ? [
+              {
+                id: `note-${applicant.id}-${(applicant.notes ?? []).length + 1}`,
+                author: actor,
+                createdAt: at,
+                text: note,
+              },
+            ]
+          : []),
+      ],
+    }
+    // A memo alone is its own record: no owner or work change happened to log.
+    const memoOnly =
+      note &&
+      updated.owner === applicant.owner &&
+      updated.dueDate === (applicant.dueDate ?? '') &&
+      updated.nextAction === (applicant.nextAction ?? '')
+    return memoOnly ? updated : log(updated, '담당자·업무 변경')
   }
   if (operation.kind === 'evaluation-plan') {
     requiredText(operation.reason, '평가 계획 변경 사유')
@@ -768,6 +789,9 @@ export function validateProfile(value: {
   resumeUrl?: string
   portfolioUrl?: string
   source: string
+  currentCompany?: string
+  desiredSalary?: number
+  availableFrom?: string
 }) {
   requiredText(value.name, '이름')
   requiredText(value.email, '이메일')
@@ -787,6 +811,15 @@ export function validateProfile(value: {
     if (!['https:', 'http:'].includes(url.protocol))
       throw new Error('자료 링크는 https/http 주소로 입력해 주세요.')
   }
+  if (
+    (value.currentCompany !== undefined && typeof value.currentCompany !== 'string') ||
+    (value.desiredSalary !== undefined &&
+      (!Number.isInteger(value.desiredSalary) || value.desiredSalary < 0)) ||
+    (value.availableFrom !== undefined &&
+      value.availableFrom !== '' &&
+      !validDate(value.availableFrom))
+  )
+    throw new Error('입력을 확인해 주세요.')
 }
 export function personKey(applicant: Pick<Applicant, 'email' | 'personId'>) {
   return applicant.personId ?? `email:${applicant.email.trim().toLowerCase()}`
@@ -860,7 +893,7 @@ export function createApplication(
         at,
         actor,
         toStage: 'DOCUMENT_REVIEW',
-        label: `지원서 접수 · ${input.source.trim()}${linked ? ` · 이전 지원 ${linked.id}` : ''}`,
+        label: `지원 · ${input.source.trim()}${linked ? ` · 이전 지원 ${linked.id}` : ''}`,
       },
     ],
   }

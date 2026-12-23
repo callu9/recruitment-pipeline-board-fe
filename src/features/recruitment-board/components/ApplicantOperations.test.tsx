@@ -6,10 +6,8 @@ import { ApplicantOperations } from './ApplicantOperations'
 import { createSeedApplicants, SEED_POSITIONS } from '../../../mocks/seedApplicants'
 import { contactVersion } from '../model/operations'
 
-const openOthers = () => {
-  const toggle = screen.queryByRole('button', { name: '다른 작업' })
-  if (toggle?.getAttribute('aria-expanded') === 'false') fireEvent.click(toggle)
-}
+// Only the stage's own forms are shown; the others stay mounted for their drafts, so these tests reach them hidden.
+const formOf = (name: string) => screen.getByRole<HTMLFormElement>('form', { name, hidden: true })
 
 test('G17 R2: assignment form does not carry a completed answer to another position', () => {
   const applicant = {
@@ -40,13 +38,11 @@ test('G17 R2: assignment form does not carry a completed answer to another posit
     <QueryClientProvider client={new QueryClient()}>{node}</QueryClientProvider>
   )
   const { rerender } = render(wrap(<ApplicantOperations {...props} applicant={done} />))
-  expect(
-    within(screen.getByRole('form', { name: '과제 관리' })).getByLabelText<HTMLSelectElement>(
-      '제출 여부',
-    ).value,
-  ).toBe('true')
+  expect(within(formOf('과제 관리')).getByLabelText<HTMLSelectElement>('제출 여부').value).toBe(
+    'true',
+  )
   rerender(wrap(<ApplicantOperations {...props} applicant={{ ...done, positionId: other.id }} />))
-  const form = screen.getByRole('form', { name: '과제 관리' })
+  const form = formOf('과제 관리')
   expect(within(form).getByText(/과제 B · 제출 미확인/)).toBeTruthy()
   expect(within(form).getByLabelText<HTMLSelectElement>('제출 여부').value).toBe('false')
 })
@@ -78,11 +74,8 @@ test('G17 R4: the general follow-up form does not offer assignment checks', () =
       />
     </QueryClientProvider>,
   )
-  openOthers()
-  const options = within(
-    within(screen.getByRole('form', { name: '후속 업무 관리' })).getByLabelText('편집할 업무'),
-  )
-    .getAllByRole('option')
+  const options = within(within(formOf('후속 업무 관리')).getByLabelText('편집할 업무'))
+    .getAllByRole('option', { hidden: true })
     .map(({ textContent }) => textContent)
   expect(options).toEqual(['새 업무', '서류 보완 요청 · 대기'])
 })
@@ -105,7 +98,7 @@ test('G17 R9: the first focusable control of the assignment form is the due date
       />
     </QueryClientProvider>,
   )
-  const section = screen.getByRole('form', { name: '과제 관리' }).closest('[data-operation-title]')!
+  const section = formOf('과제 관리').closest('[data-operation-title]')!
   expect(
     section.querySelector(
       'input:not(:disabled),select:not(:disabled),textarea:not(:disabled),button:not(:disabled)',
@@ -124,7 +117,7 @@ test('Form sync P3: a restored contact-linked task keeps its date read-only', ()
     actor: '김하나' as const,
   }
   sessionStorage.setItem(
-    `recruitment-operation-draft:v2:${applicant.id}:후속 업무 관리`,
+    `recruitment-operation-draft:v3:${applicant.id}:후속 업무 관리`,
     JSON.stringify({ id: contact.id }),
   )
   render(
@@ -144,7 +137,7 @@ test('Form sync P3: a restored contact-linked task keeps its date read-only', ()
       />
     </QueryClientProvider>,
   )
-  const form = screen.getByRole('form', { name: '후속 업무 관리' })
+  const form = formOf('후속 업무 관리')
   expect(within(form).getByLabelText('편집할 업무')).toHaveValue(contact.id)
   expect(within(form).getByLabelText<HTMLInputElement>('후속 업무 기한').readOnly).toBe(true)
   expect(within(form).getByLabelText('후속 업무')).toHaveValue('연락 예정: 안내')
@@ -153,7 +146,7 @@ test('Form sync P3: a restored contact-linked task keeps its date read-only', ()
 test('Form sync R3: a draft pointing at a task that no longer exists returns to a new task', async () => {
   const applicant = createSeedApplicants(1, '2026-10-07')[0]!
   sessionStorage.setItem(
-    `recruitment-operation-draft:v2:${applicant.id}:후속 업무 관리`,
+    `recruitment-operation-draft:v3:${applicant.id}:후속 업무 관리`,
     JSON.stringify({ id: 'contact-gone-1' }),
   )
   const saves: unknown[] = []
@@ -171,8 +164,7 @@ test('Form sync R3: a draft pointing at a task that no longer exists returns to 
       />
     </QueryClientProvider>,
   )
-  openOthers()
-  const form = screen.getByRole('form', { name: '후속 업무 관리' })
+  const form = formOf('후속 업무 관리')
   fireEvent.change(within(form).getByLabelText('후속 업무'), {
     target: { value: '서류 보완 요청' },
   })
@@ -219,7 +211,7 @@ test('Form sync R4: an open form whose record is removed elsewhere returns to a 
       />
     </QueryClientProvider>,
   )
-  const form = screen.getByRole('form', { name: '후속 업무 관리' })
+  const form = formOf('후속 업무 관리')
   fireEvent.change(within(form).getByLabelText('편집할 업무'), { target: { value: contact.id } })
   expect(within(form).getByLabelText('후속 업무')).toHaveValue('연락 예정: 안내')
   rerender(
@@ -260,9 +252,8 @@ test('Form sync R5: single-record forms follow stored changes but keep fields th
       <ApplicantOperations {...props} applicant={applicant} />
     </QueryClientProvider>,
   )
-  openOthers()
-  const work = screen.getByRole('form', { name: '담당 업무 편집' })
-  const offer = screen.getByRole('form', { name: '오퍼 관리' })
+  const work = formOf('담당 업무 편집')
+  const offer = formOf('오퍼 관리')
   fireEvent.change(within(offer).getByLabelText('오퍼 조건'), { target: { value: '연봉 조정 중' } })
   rerender(
     <QueryClientProvider client={client}>
@@ -300,7 +291,7 @@ test('Form sync R6: the evaluation plan form starts from the selected evaluation
       />
     </QueryClientProvider>,
   )
-  const form = screen.getByRole('form', { name: '평가 계획·재평가' })
+  const form = formOf('평가 계획·재평가')
   expect(within(form).getByLabelText('계획 평가자')).toHaveValue('이서준')
   expect(within(form).getByLabelText('평가 기한')).toHaveValue('2026-10-25')
 })
@@ -336,9 +327,9 @@ test('Form sync R7: selection forms follow changes to the selected record except
   const { rerender } = render(
     view({ ...applicant, evaluations: [evaluation], contacts: [contact], followUps: [task] }),
   )
-  const plan = screen.getByRole('form', { name: '평가 계획·재평가' })
-  const tasks = screen.getByRole('form', { name: '후속 업무 관리' })
-  const contacts = screen.getByRole('form', { name: '연락 기록' })
+  const plan = formOf('평가 계획·재평가')
+  const tasks = formOf('후속 업무 관리')
+  const contacts = formOf('연락 기록')
   fireEvent.change(within(tasks).getByLabelText('편집할 업무'), { target: { value: task.id } })
   fireEvent.change(within(contacts).getByLabelText('편집할 연락'), {
     target: { value: contact.id },
@@ -386,7 +377,7 @@ test('Form sync R7: a selected but unedited contact keeps its conflict baseline 
     </QueryClientProvider>
   )
   const { rerender } = render(view({ ...applicant, contacts: [contact] }))
-  const contacts = screen.getByRole('form', { name: '연락 기록' }) as HTMLFormElement
+  const contacts = formOf('연락 기록')
   fireEvent.change(within(contacts).getByLabelText('편집할 연락'), {
     target: { value: contact.id },
   })
@@ -420,7 +411,7 @@ test('Form sync R8: a restored contact draft keeps the baseline it was edited ag
       <ApplicantOperations {...props} applicant={{ ...applicant, contacts: [contact] }} />
     </QueryClientProvider>,
   )
-  let form = screen.getByRole('form', { name: '연락 기록' }) as HTMLFormElement
+  let form = formOf('연락 기록')
   fireEvent.change(within(form).getByLabelText('편집할 연락'), { target: { value: contact.id } })
   fireEvent.change(within(form).getByLabelText('재연락 기한'), { target: { value: '2026-10-18' } })
   first.unmount()
@@ -432,7 +423,7 @@ test('Form sync R8: a restored contact draft keeps the baseline it was edited ag
       />
     </QueryClientProvider>,
   )
-  form = screen.getByRole('form', { name: '연락 기록' }) as HTMLFormElement
+  form = formOf('연락 기록')
   expect(within(form).getByLabelText('재연락 기한')).toHaveValue('2026-10-18')
   expect((form.elements.namedItem('base') as HTMLInputElement).value).toBe(contactVersion(contact))
   sessionStorage.clear()
@@ -456,7 +447,7 @@ test('Form sync R11: a failed save reaches the same form reopened while it was i
       />
     </QueryClientProvider>,
   )
-  const form = screen.getByRole('form', { name: '담당 업무 편집' })
+  const form = formOf('담당 업무 편집')
   fireEvent.change(within(form).getByLabelText('새 메모'), { target: { value: '메모' } })
   fireEvent.submit(form)
   first.unmount()
@@ -472,9 +463,11 @@ test('Form sync R11: a failed save reaches the same form reopened while it was i
     </QueryClientProvider>,
   )
   finish('저장하지 못했습니다. 다시 시도해 주세요.')
-  const reopened = screen.getByRole('form', { name: '담당 업무 편집' })
+  const reopened = formOf('담당 업무 편집')
   await waitFor(() =>
-    expect(within(reopened).getByRole('alert')).toHaveTextContent('저장하지 못했습니다'),
+    expect(within(reopened).getByRole('alert', { hidden: true })).toHaveTextContent(
+      '저장하지 못했습니다',
+    ),
   )
   expect(within(reopened).getByLabelText('새 메모')).toHaveValue('메모')
   sessionStorage.clear()
@@ -497,10 +490,7 @@ test('PR #40 R1: a draft saved before the reseed is not restored onto the applic
       />
     </QueryClientProvider>,
   )
-  openOthers()
   expect(applicant).toMatchObject({ id: 'applicant-002', name: '이하은' })
-  expect(
-    within(screen.getByRole('form', { name: '지원 정보 편집' })).getByLabelText('이름'),
-  ).toHaveValue('이하은')
+  expect(within(formOf('지원 정보 편집')).getByLabelText('이름')).toHaveValue('이하은')
   sessionStorage.clear()
 })

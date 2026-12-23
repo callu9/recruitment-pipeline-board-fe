@@ -128,7 +128,7 @@ describe('mock applicants API', () => {
   test('does not change storage when PATCH failure is forced', async () => {
     setMockApiTestConfig({ delayMs: 0, failureRate: 0 })
     await fetch(applicantsUrl)
-    const before = localStorage.getItem('recruitment-pipeline-board:applicants:v2')
+    const before = localStorage.getItem('recruitment-pipeline-board:applicants:v3')
     setMockApiTestConfig({ delayMs: 0, failureRate: 1 })
 
     const response = await fetch(`${applicantsUrl}/applicant-001/stage`, {
@@ -138,7 +138,7 @@ describe('mock applicants API', () => {
     })
 
     expect(response.status).toBe(503)
-    expect(localStorage.getItem('recruitment-pipeline-board:applicants:v2')).toBe(before)
+    expect(localStorage.getItem('recruitment-pipeline-board:applicants:v3')).toBe(before)
   })
 
   test('does not initialize storage when the first PATCH fails', async () => {
@@ -151,7 +151,7 @@ describe('mock applicants API', () => {
     })
 
     expect(response.status).toBe(503)
-    expect(localStorage.getItem('recruitment-pipeline-board:applicants:v2')).toBeNull()
+    expect(localStorage.getItem('recruitment-pipeline-board:applicants:v3')).toBeNull()
   })
 
   test.each([
@@ -165,7 +165,7 @@ describe('mock applicants API', () => {
   ])('rejects %s without changing storage', async (_name, body, code) => {
     setMockApiTestConfig({ delayMs: 0, failureRate: 0 })
     await fetch(applicantsUrl)
-    const before = localStorage.getItem('recruitment-pipeline-board:applicants:v2')
+    const before = localStorage.getItem('recruitment-pipeline-board:applicants:v3')
 
     const response = await fetch(`${applicantsUrl}/applicant-001/stage`, {
       method: 'PATCH',
@@ -175,13 +175,13 @@ describe('mock applicants API', () => {
 
     expect(response.status).toBe(400)
     await expect(response.json()).resolves.toMatchObject({ code })
-    expect(localStorage.getItem('recruitment-pipeline-board:applicants:v2')).toBe(before)
+    expect(localStorage.getItem('recruitment-pipeline-board:applicants:v3')).toBe(before)
   })
 
   test('rejects an unknown applicant without changing storage', async () => {
     setMockApiTestConfig({ delayMs: 0, failureRate: 0 })
     await fetch(applicantsUrl)
-    const before = localStorage.getItem('recruitment-pipeline-board:applicants:v2')
+    const before = localStorage.getItem('recruitment-pipeline-board:applicants:v3')
 
     const response = await fetch(`${applicantsUrl}/missing/stage`, {
       method: 'PATCH',
@@ -191,7 +191,7 @@ describe('mock applicants API', () => {
 
     expect(response.status).toBe(404)
     await expect(response.json()).resolves.toMatchObject({ code: 'NOT_FOUND' })
-    expect(localStorage.getItem('recruitment-pipeline-board:applicants:v2')).toBe(before)
+    expect(localStorage.getItem('recruitment-pipeline-board:applicants:v3')).toBe(before)
   })
 
   test('submits the current-stage evaluation and persists it', async () => {
@@ -380,10 +380,10 @@ describe('mock applicants API', () => {
       setMockApiTestConfig({ delayMs: 0, failureRate: 0 })
       const applicants = loadApplicants()
       localStorage.setItem(
-        'recruitment-pipeline-board:applicants:v2',
+        'recruitment-pipeline-board:applicants:v3',
         JSON.stringify([{ ...applicants[0], stage: currentStage }]),
       )
-      const before = localStorage.getItem('recruitment-pipeline-board:applicants:v2')
+      const before = localStorage.getItem('recruitment-pipeline-board:applicants:v3')
 
       const response = await fetch(`${applicantsUrl}/applicant-001/stage`, {
         method: 'PATCH',
@@ -393,7 +393,7 @@ describe('mock applicants API', () => {
 
       expect(response.status).toBe(409)
       await expect(response.json()).resolves.toMatchObject({ code: 'INVALID_TRANSITION' })
-      expect(localStorage.getItem('recruitment-pipeline-board:applicants:v2')).toBe(before)
+      expect(localStorage.getItem('recruitment-pipeline-board:applicants:v3')).toBe(before)
     },
   )
 

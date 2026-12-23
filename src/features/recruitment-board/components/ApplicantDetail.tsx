@@ -3,13 +3,28 @@ import {
   getLifecycleLine,
   type ApplicantWorkTarget,
 } from '../model/applicantWork'
-import { ChevronDownIcon, EllipsisIcon, MailIcon, PhoneIcon, XIcon } from 'lucide-react'
+import {
+  ChevronDownIcon,
+  EllipsisIcon,
+  ExternalLinkIcon,
+  MailIcon,
+  PhoneIcon,
+  XIcon,
+} from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { ApplicantOperations } from './ApplicantOperations'
 import { personKey, getEvaluationCriteria, type ApplicantOperation } from '../model/operations'
-import { getRejection, shortDate } from '../model/applicantSelectors'
-import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from 'react'
+import { getRecordRows, getRejection, shortDate } from '../model/applicantSelectors'
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type FormEvent,
+  type MouseEvent,
+} from 'react'
 import styles from '../../../App.module.css'
 import {
   SCHEDULE_STATUS_LABELS,
@@ -22,7 +37,6 @@ import {
 import { getAllowedNextStages } from '../model/stages'
 import {
   formatWorkspaceDate,
-  formatWorkspaceDueDate,
   getCurrentPendingEvaluation,
   isCurrentInterviewSchedule,
   isRecruiting,
@@ -38,6 +52,16 @@ const STEPS = [
   ['HIRED', '입사'],
 ] as const
 const CLOSE = '[aria-label="상세 패널 닫기"]'
+// The ⋯ menu, the same at every stage. 단계 정정 opens the correction dialog; the rest open their form.
+const MENU = [
+  '지원 정보 편집',
+  '포지션 배정 변경',
+  '담당 업무 편집',
+  '지원 상태 관리',
+  '단계 정정',
+  '보관·복원',
+  '지원 건 삭제',
+]
 
 /** What Tab can reach in the panel right now: nothing hidden or inside a closed details. */
 function getFocusable(dialog: HTMLElement) {
@@ -99,10 +123,15 @@ export function ApplicantDetail({
   // Only an applicant still in recruiting moves on; the forward stage is preselected.
   const nextStages = isRecruiting(applicant) ? getAllowedNextStages(applicant.stage) : []
   const [chosenStage, setChosenStage] = useState<ApplicantStage | null>(null)
-  const [othersOpen, setOthersOpen] = useState(false)
+  const [openForm, setOpenForm] = useState<string | null>(null)
+  const [menuOpen, setMenuOpen] = useState(false)
+  const [memoError, setMemoError] = useState('')
+  const menuBox = useRef<HTMLDivElement>(null)
+  const menuToggle = useRef<HTMLButtonElement>(null)
   const step = STEPS.findIndex(([code]) => code === applicant.stage)
   const rejection = getRejection(applicant)
-  const timeline = applicant.timeline ?? []
+  const records = getRecordRows(applicant)
+  const related = applications.filter((item) => personKey(item) === personKey(applicant))
   const targetStage = chosenStage && nextStages.includes(chosenStage) ? chosenStage : nextStages[0]
   // The evaluation shortcut opens the earliest active pending evaluation, whatever the overall next action is.
   const currentEvaluationId = getCurrentPendingEvaluation(applicant)?.id
@@ -110,7 +139,8 @@ export function ApplicantDetail({
   const criteriaUnavailable = Boolean(applicant.positionId) && !position
   onCloseRef.current = onClose
   const focusWorkRef = useRef(focusWork)
-  function focusWork(target: ApplicantWorkTarget) {
+  /** Opens the work's place in the panel and moves the focus there: the evaluation, the move row or a form by its title. */
+  function focusWork(target: string, opened = false) {
     const dialog = dialogRef.current
     if (!dialog) return
     const section =
@@ -121,12 +151,13 @@ export function ApplicantDetail({
         : target === 'progress'
           ? dialog.querySelector<HTMLElement>('[aria-label="현재 채용 단계"]')
           : dialog.querySelector<HTMLElement>(`[data-operation-title="${target}"]`)
-    // A form under "다른 작업" is hidden until that group is expanded.
-    const toggle = dialog.querySelector<HTMLElement>('[data-others-toggle]')
-    if (section?.closest('[data-operation-group="other"]') && toggle?.ariaExpanded === 'false') {
-      toggle.click()
+    // A form opened here stays open when its save changes what the next action is.
+    if (section?.matches('[data-operation-title]') && target !== '연락 기록' && !opened)
+      setOpenForm(target)
+    // A form the stage does not show up front is hidden until it is the open one.
+    if (section?.closest('[hidden]') && !opened) {
       // React removes `hidden` after this call returns; focus the form once it has.
-      requestAnimationFrame(() => focusWorkRef.current(target))
+      requestAnimationFrame(() => focusWorkRef.current(target, true))
       return
     }
     if (section instanceof HTMLDetailsElement) section.open = true
@@ -185,6 +216,46 @@ export function ApplicantDetail({
       )
     else dialog.close()
   }
+  // The menu closes on a press outside it; focus returns to its button unless the press put it on another control.
+  useEffect(() => {
+    if (!menuOpen) return
+    const closeMenu = (event: PointerEvent) => {
+      if (menuBox.current?.contains(event.target as Node)) return
+      setMenuOpen(false)
+      requestAnimationFrame(() => {
+        const active = document.activeElement
+        if (!active || active === document.body || active === dialogRef.current)
+          menuToggle.current?.focus({ preventScroll: true })
+      })
+    }
+    document.addEventListener('pointerdown', closeMenu)
+    return () => document.removeEventListener('pointerdown', closeMenu)
+  }, [menuOpen])
+  function pickMenu(title: string) {
+    setMenuOpen(false)
+    if (title === '단계 정정') onCorrection(menuToggle.current ?? undefined)
+    else focusWork(title)
+  }
+  // Same save as 담당 업무 편집 → 새 메모: the owner and the work stay as they are.
+  async function addMemo(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const input = event.currentTarget.elements.namedItem('memo') as HTMLInputElement
+    const note = input.value.trim()
+    if (!note) return
+    setMemoError('')
+    const problem = await onOperation(
+      {
+        kind: 'work',
+        owner: applicant.owner ?? actor,
+        dueDate: applicant.dueDate ?? '',
+        nextAction: applicant.nextAction ?? '',
+        note,
+      },
+      actor,
+    )
+    if (problem) setMemoError(problem)
+    else input.value = ''
+  }
   // A click on the backdrop reaches the dialog element itself, outside its box.
   function onBackdrop(event: MouseEvent<HTMLDialogElement>) {
     if (event.target !== event.currentTarget) return false
@@ -196,80 +267,64 @@ export function ApplicantDetail({
       event.clientY > box.bottom
     )
   }
+  const facts = [
+    [
+      '경력',
+      [applicant.experienceYears ? `${applicant.experienceYears}년` : '', applicant.currentCompany]
+        .filter(Boolean)
+        .join(' · '),
+    ],
+    ['기술', applicant.skills.join(' · ')],
+    [
+      '희망 연봉',
+      applicant.desiredSalary ? `${applicant.desiredSalary.toLocaleString('ko-KR')}만 원` : '',
+    ],
+    ['입사 가능', applicant.availableFrom ? fullDateLabel(applicant.availableFrom) : ''],
+    ['지원 경로', applicant.source ?? ''],
+    ['담당', applicant.owner ?? ''],
+  ].filter(([, value]) => value)
   const info = (
-    <>
-      <h3 id={`${titleId}-info`}>지원 정보</h3>
-      <dl className={styles.detailList}>
-        <div>
-          <dt>담당자</dt>
-          <dd>{applicant.owner ?? '미지정'}</dd>
-        </div>
-        <div>
-          <dt>포지션</dt>
-          <dd>{position?.title ?? '미지정'}</dd>
-        </div>
-        <div>
-          <dt>지원일</dt>
-          <dd>{fullDateLabel(applicant.appliedAt)}</dd>
-        </div>
-        {applicant.dueDate && (
-          <div>
-            <dt>마감일</dt>
-            <dd>{formatWorkspaceDueDate(applicant.dueDate, isRecruiting(applicant), today)}</dd>
-          </div>
+    <div className={styles.detailAside}>
+      <aside className={styles.detailSide} aria-label="지원 정보">
+        {(applicant.resumeUrl || applicant.portfolioUrl) && (
+          <p className={styles.sideLinks}>
+            {applicant.resumeUrl && (
+              <a href={applicant.resumeUrl} target="_blank" rel="noreferrer">
+                이력서
+                <ExternalLinkIcon aria-hidden="true" />
+              </a>
+            )}
+            {applicant.portfolioUrl && (
+              <a href={applicant.portfolioUrl} target="_blank" rel="noreferrer">
+                포트폴리오
+                <ExternalLinkIcon aria-hidden="true" />
+              </a>
+            )}
+          </p>
         )}
-        {lifecycle && (
-          <div>
-            <dt>지원 상태</dt>
-            <dd>{lifecycle}</dd>
-          </div>
-        )}
-        <div>
-          <dt>이메일</dt>
-          <dd>{applicant.email}</dd>
-        </div>
-        <div>
-          <dt>연락처</dt>
-          <dd>{applicant.phone}</dd>
-        </div>
-      </dl>
-      {(applicant.resumeUrl || applicant.portfolioUrl) && (
-        <p className="flex flex-wrap gap-3 underline underline-offset-4">
-          {applicant.resumeUrl && (
-            <a href={applicant.resumeUrl} target="_blank" rel="noreferrer">
-              이력서 열기
-            </a>
-          )}
-          {applicant.portfolioUrl && (
-            <a href={applicant.portfolioUrl} target="_blank" rel="noreferrer">
-              포트폴리오 열기
-            </a>
-          )}
-        </p>
-      )}
-      <Button
-        type="button"
-        variant="outline"
-        className="justify-self-start"
-        onClick={(event) => onCorrection(event.currentTarget)}
-      >
-        단계 수정
-      </Button>
-      <details className={styles.detailSection}>
-        <summary className={styles.operationSummary}>
-          이 지원자의 다른 지원
-          <ChevronDownIcon aria-hidden="true" />
-        </summary>
-        <div className="grid justify-items-start gap-2">
-          <details>
-            <summary>지원 ID</summary>
-            <p>
-              지원자: {personKey(applicant)} · 지원 ID: {applicant.id}
-            </p>
-          </details>
-          {applications
-            .filter((item) => personKey(item) === personKey(applicant))
-            .map((item) => (
+        <dl className={styles.detailList}>
+          {facts.map(([label, value]) => (
+            <div key={label}>
+              <dt>{label}</dt>
+              <dd>{value}</dd>
+            </div>
+          ))}
+        </dl>
+      </aside>
+      {related.length > 1 && (
+        <details className={styles.detailSection}>
+          <summary className={styles.operationSummary}>
+            이 지원자의 다른 지원
+            <ChevronDownIcon aria-hidden="true" />
+          </summary>
+          <div className="grid justify-items-start gap-2">
+            <details>
+              <summary>지원 ID</summary>
+              <p>
+                지원자: {personKey(applicant)} · 지원 ID: {applicant.id}
+              </p>
+            </details>
+            {related.map((item) => (
               <Button
                 key={item.id}
                 variant="outline"
@@ -285,19 +340,10 @@ export function ApplicantDetail({
                 {item.previousApplicationId && ' · 재지원'}
               </Button>
             ))}
-        </div>
-      </details>
-      <details className={styles.detailSection}>
-        <summary className={styles.operationSummary}>
-          포지션별 전형 기준
-          <ChevronDownIcon aria-hidden="true" />
-        </summary>
-        <p>{position?.evaluationCriteria || '공통 기준: 평가자·점수·근거 코멘트'}</p>
-        <p>과제: {position?.assignment || '없음'}</p>
-        <p>필요 면접 회차: {position?.requiredInterviewRounds ?? 1}</p>
-        <p>JD: {position?.description || '미등록'}</p>
-      </details>
-    </>
+          </div>
+        </details>
+      )}
+    </div>
   )
   const evaluation = (
     <>
@@ -380,31 +426,6 @@ export function ApplicantDetail({
       ))}
     </>
   )
-  const record = (
-    <>
-      <p>{applicant.note || '등록된 메모가 없습니다.'}</p>
-      {applicant.rejectionReason && (
-        <p className={styles.note}>
-          <strong>불합격 사유</strong>
-          <br />
-          {applicant.rejectionReason}
-          {applicant.rejectionMemo && (
-            <>
-              <br />
-              {applicant.rejectionMemo}
-            </>
-          )}
-        </p>
-      )}
-      {(applicant.notes ?? []).map((note) => (
-        <p className={styles.note} key={note.id}>
-          <strong>{note.author}</strong> · {fullDateLabel(note.createdAt)}
-          <br />
-          {note.text}
-        </p>
-      ))}
-    </>
-  )
   return (
     <dialog
       ref={dialogRef}
@@ -449,10 +470,10 @@ export function ApplicantDetail({
         actor={actor}
         pending={isPending}
         save={onOperation}
-        othersOpen={othersOpen}
+        open={openForm}
         sections={{ evaluation, schedule }}
       >
-        {(forms, records, hasOthers) => (
+        {(forms, stored, contactForm) => (
           <>
             <div className={styles.detailTop}>
               <div className={styles.detailTitle}>
@@ -479,7 +500,11 @@ export function ApplicantDetail({
                 </div>
                 {applicant.email && (
                   <Button asChild variant="ghost" size="icon">
-                    <a href={`mailto:${applicant.email}`} aria-label="이메일" title={applicant.email}>
+                    <a
+                      href={`mailto:${applicant.email}`}
+                      aria-label="이메일"
+                      title={applicant.email}
+                    >
                       <MailIcon aria-hidden="true" />
                     </a>
                   </Button>
@@ -491,29 +516,44 @@ export function ApplicantDetail({
                     </a>
                   </Button>
                 )}
-                {hasOthers && (
+                <div
+                  ref={menuBox}
+                  className={styles.filter}
+                  onKeyDown={(event) => {
+                    if (event.key !== 'Escape' || !menuOpen) return
+                    // Escape closes the menu, not the panel.
+                    event.preventDefault()
+                    setMenuOpen(false)
+                    menuToggle.current?.focus()
+                  }}
+                >
                   <Button
+                    ref={menuToggle}
                     type="button"
                     variant="ghost"
                     size="icon"
                     aria-label="다른 작업"
                     title="다른 작업"
-                    aria-expanded={othersOpen}
-                    data-others-toggle
-                    onClick={() => {
-                      setOthersOpen(!othersOpen)
-                      // The other forms open at the end of the left column, usually below the fold.
-                      if (!othersOpen)
-                        requestAnimationFrame(() =>
-                          dialogRef.current
-                            ?.querySelector('[data-operation-group="other"]')
-                            ?.scrollIntoView?.({ block: 'nearest' }),
-                        )
-                    }}
+                    aria-expanded={menuOpen}
+                    onClick={() => setMenuOpen(!menuOpen)}
                   >
                     <EllipsisIcon aria-hidden="true" />
                   </Button>
-                )}
+                  {menuOpen && (
+                    <div className={`${styles.floating} ${styles.menu}`}>
+                      {MENU.map((title) => (
+                        <Button
+                          key={title}
+                          type="button"
+                          variant="ghost"
+                          onClick={() => pickMenu(title)}
+                        >
+                          {title}
+                        </Button>
+                      ))}
+                    </div>
+                  )}
+                </div>
                 <Button
                   type="button"
                   variant="ghost"
@@ -548,6 +588,7 @@ export function ApplicantDetail({
                   ))}
                 </ol>
               )}
+              {lifecycle && <p className={styles.detailEnd}>{lifecycle}</p>}
             </div>
             <div className={styles.detailBody}>
               <div className={styles.detailMain}>
@@ -572,31 +613,38 @@ export function ApplicantDetail({
                 )}
                 {forms}
               </div>
-              <aside className={styles.detailSide} aria-labelledby={`${titleId}-info`}>
-                {info}
-              </aside>
+              {info}
             </div>
             <details className={styles.detailRecords}>
               <summary>
-                기록 {timeline.length}
+                기록 {records.length}
                 <ChevronDownIcon aria-hidden="true" />
               </summary>
               <div>
-                {record}
-                {records}
-                <h3>이력</h3>
-                <ol className={styles.timeline}>
-                  {timeline.map((event) => (
-                    <li key={event.id}>
-                      <span>{fullDateLabel(event.at)}</span>
-                      {event.label}
-                      {event.rejectionReason && ` · 사유: ${event.rejectionReason}`}
-                      {event.rejectionMemo && ` · ${event.rejectionMemo}`}
-                      {event.actor && ` · 처리자: ${event.actor}`}
-                      {event.reason && ` · ${event.reason}`}
+                <ol className={styles.recordList}>
+                  {records.map((row) => (
+                    <li key={`${row.id}:${row.at}`}>
+                      <span>{shortDate(row.at)}</span>
+                      <span>{row.text}</span>
+                      <span>{row.author}</span>
                     </li>
                   ))}
                 </ol>
+                <form className={styles.memoRow} aria-busy={isPending} onSubmit={addMemo}>
+                  <Input
+                    name="memo"
+                    aria-label="메모"
+                    placeholder="메모"
+                    required
+                    disabled={isPending}
+                  />
+                  <Button type="submit" variant="outline" disabled={isPending}>
+                    추가
+                  </Button>
+                </form>
+                {memoError && <p role="alert">{memoError}</p>}
+                {stored}
+                {contactForm}
               </div>
             </details>
             {targetStage && (
