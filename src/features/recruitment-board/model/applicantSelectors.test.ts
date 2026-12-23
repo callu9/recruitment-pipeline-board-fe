@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 import { createSeedApplicants, SEED_POSITIONS } from '../../../mocks/seedApplicants'
-import type { Applicant } from './applicant.types'
+import type { Applicant, SubmitApplicantFeedbackRequest } from './applicant.types'
 import {
   filterApplicants,
   filterPipelineApplicants,
@@ -17,7 +17,7 @@ import {
   sortByUrgency,
 } from './applicantSelectors'
 import { applyApplicantOperation, type ApplicantOperation } from './operations'
-import { applyStageTransition } from './stages'
+import { applyStageTransition, submitApplicantEvaluation } from './stages'
 
 const applicants: Applicant[] = [
   {
@@ -541,7 +541,7 @@ test('record rows: history, memos and contacts in one list, newest first, the la
   expect(getRecordRows(person('empty', { timeline: undefined, notes: undefined }))).toEqual([])
 })
 
-test('review 1, record rows: every submitted evaluation is one row that carries it, in place of the history line of its last save', () => {
+test('review 1, record rows: every submitted evaluation is one row that carries it, in place of the history lines of its saves', () => {
   const evaluation = {
     reviewer: '김하나' as const,
     dueDate: '2026-10-01',
@@ -565,7 +565,7 @@ test('review 1, record rows: every submitted evaluation is one row that carries 
     evaluations: [
       // Seeded: no history line was written for it. It was passed on the day of the move, so it sits under the move.
       { ...evaluation, id: 'screen', type: 'SCREEN', submittedAt: '2026-10-03', result: 'PASS' },
-      // Written, then corrected: the line of the correction is this row; the line of the first save stays a line.
+      // Written, then corrected: the line of the correction is this row, and the line of the first save is no row of its own.
       {
         ...evaluation,
         id: 'first',
@@ -574,7 +574,13 @@ test('review 1, record rows: every submitted evaluation is one row that carries 
         submittedAt: '2026-10-06',
         result: 'PASS',
         revisions: [
-          { reviewer: '이서준', result: 'HOLD', nextCheck: '과제 확인', reason: '과제 통과' },
+          {
+            reviewer: '이서준',
+            result: 'HOLD',
+            nextCheck: '과제 확인',
+            submittedAt: '2026-10-05',
+            reason: '과제 통과',
+          },
         ],
       },
       // A second round written the same day with the same result: each evaluation takes one line.
@@ -596,7 +602,6 @@ test('review 1, record rows: every submitted evaluation is one row that carries 
   ).toEqual([
     ['second', '면접 2회차 · 합격', '최유진', 'second'],
     ['first', '면접 1회차 · 합격', '박민지', 'first'],
-    ['t3', '면접 피드백 작성 · 보류 · 과제 확인', '이서준', undefined],
     ['t2', '서류검토 → 면접', '김하나', undefined],
     ['screen', '서류검토 · 합격', '김하나', 'screen'],
     ['t1', '지원 · 직접 지원', '김하나', undefined],
@@ -604,11 +609,95 @@ test('review 1, record rows: every submitted evaluation is one row that carries 
   expect(rows.map(({ at }) => at)).toEqual([
     '2026-10-06',
     '2026-10-06',
-    '2026-10-05',
     '2026-10-03',
     '2026-10-03',
     '2026-10-01',
   ])
+})
+
+test('review 2, record rows: an evaluation stays one row however often it is corrected, and no save of it is a row of its own', () => {
+  const pending = { status: 'PENDING' as const, reviewer: '김하나' as const, dueDate: '2026-10-08' }
+  const applied = { id: 't1', at: '2026-10-01', label: '지원 · 직접 지원', actor: '김하나' as const }
+  const save = (
+    applicant: Applicant,
+    id: string,
+    at: string,
+    values: Pick<SubmitApplicantFeedbackRequest, 'result' | 'nextCheck' | 'correctionReason'>,
+  ) =>
+    submitApplicantEvaluation(applicant, id, { reviewer: '김하나', judgements: [], ...values }, at)
+  const rows = (applicant: Applicant) =>
+    getRecordRows(applicant).map(({ at, text, evaluation }) => [
+      at,
+      text,
+      evaluation?.revisions?.length,
+    ])
+
+  // One evaluation, written and then corrected twice: the list is as long after each save.
+  let one = person('corrected', {
+    timeline: [applied],
+    evaluations: [{ ...pending, id: 'screen', type: 'SCREEN' }],
+  })
+  one = save(one, 'screen', '2026-10-05', { result: 'HOLD', nextCheck: '과제 확인' })
+  expect(rows(one)).toEqual([
+    ['2026-10-05', '서류검토 · 보류', undefined],
+    ['2026-10-01', '지원 · 직접 지원', undefined],
+  ])
+  one = save(one, 'screen', '2026-10-06', { result: 'PASS', correctionReason: '과제 통과' })
+  expect(rows(one)).toEqual([
+    ['2026-10-06', '서류검토 · 합격', 1],
+    ['2026-10-01', '지원 · 직접 지원', undefined],
+  ])
+  // The second correction says the same as the first, the same day.
+  one = save(one, 'screen', '2026-10-06', { result: 'PASS', correctionReason: '과제 통과' })
+  expect(rows(one)).toEqual([
+    ['2026-10-06', '서류검토 · 합격', 2],
+    ['2026-10-01', '지원 · 직접 지원', undefined],
+  ])
+  // What it said before each correction is read inside the row.
+  expect(
+    getRecordRows(one)[0]!.evaluation!.revisions!.map(({ result, nextCheck, reason }) => [
+      result,
+      nextCheck,
+      reason,
+    ]),
+  ).toEqual([
+    ['HOLD', '과제 확인', '과제 통과'],
+    ['PASS', undefined, '과제 통과'],
+  ])
+
+  // Two interview rounds written the same day with the same result, each corrected once: two rows, and the line of a memo between the saves stays.
+  const rounds = (firstReason: string, secondReason: string) => {
+    let two = person('rounds', {
+      stage: 'INTERVIEW',
+      timeline: [applied],
+      evaluations: [
+        { ...pending, id: 'first', type: 'INTERVIEW', round: 1 },
+        { ...pending, id: 'second', type: 'INTERVIEW', round: 2 },
+      ],
+    })
+    two = save(two, 'first', '2026-10-06', { result: 'PASS' })
+    two = save(two, 'second', '2026-10-06', { result: 'PASS' })
+    two = {
+      ...two,
+      timeline: [...two.timeline!, { id: 'work', at: '2026-10-06', label: '담당자·업무 변경' }],
+    }
+    // The second round is corrected before the first.
+    two = save(two, 'second', '2026-10-06', { result: 'PASS', correctionReason: secondReason })
+    return save(two, 'first', '2026-10-06', { result: 'PASS', correctionReason: firstReason })
+  }
+  expect(rows(rounds('1회차 근거 보완', '2회차 근거 보완'))).toEqual([
+    // Corrected last, so first.
+    ['2026-10-06', '면접 1회차 · 합격', 1],
+    ['2026-10-06', '면접 2회차 · 합격', 1],
+    ['2026-10-06', '담당자·업무 변경', undefined],
+    ['2026-10-01', '지원 · 직접 지원', undefined],
+  ])
+  // Corrected with the same words the same day, the two corrections cannot be told apart, so which row comes first is not known. Both rows are there and no save is.
+  expect(
+    rows(rounds('근거 보완', '근거 보완'))
+      .map(([, text]) => text)
+      .sort(),
+  ).toEqual(['담당자·업무 변경', '면접 1회차 · 합격', '면접 2회차 · 합격', '지원 · 직접 지원'])
 })
 
 const record = (applicant: Applicant) =>

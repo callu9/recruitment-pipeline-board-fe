@@ -304,19 +304,26 @@ const versions = <T>(record: T | null | undefined, history: T[] = []) =>
 
 /**
  * The one list of 기록: the history, the evaluations, the memos and the contacts, newest first. Of the same moment, the one written later comes first.
- * A submitted evaluation is one row, whichever stage and round it belongs to: the history line of its last save becomes that row, and one without a line (seeded) sits under the history of its day.
+ * A submitted evaluation is one row, whichever stage and round it belongs to and however often it was corrected: the history line of its last save becomes that row, the lines of its earlier saves are left out (the row unfolds to what they said), and one without a line (seeded) sits under the history of its day.
  * An interview, an offer and a start plan as each save left them, and a follow-up that is over, are one row each unless the block shows it: the history line of that save, made to say what the line leaves out, or a row of its own when no line was written (seeded, or ended by a move).
  */
 export function getRecordRows(applicant: Applicant): RecordRow[] {
   const timeline = applicant.timeline ?? []
-  // What a history line reads as, once the record it was written for is found.
-  const lines = new Map<(typeof timeline)[number], Partial<RecordRow>>()
+  // What a history line reads as, once the record it was written for is found. Null: no row, the record's own row says it.
+  const lines = new Map<(typeof timeline)[number], Partial<RecordRow> | null>()
   // The records no line was written for.
   const loose: RecordRow[] = []
-  /** Gives a record its history line: the last one with that text that no later record has. */
-  const take = (label: string, row: Partial<RecordRow> = {}, at?: string) => {
+  /** Gives a record its history line: the last one with that text that no later record has. The save of an evaluation is also known by its day and by the reason it corrected for. */
+  const take = (
+    label: string,
+    row: Partial<RecordRow> | null = {},
+    save?: { at: string; reason?: string },
+  ) => {
     const line = timeline.findLast(
-      (event) => !lines.has(event) && sameText(event.label, label) && (!at || event.at === at),
+      (event) =>
+        !lines.has(event) &&
+        sameText(event.label, label) &&
+        (!save || (event.at === save.at && (event.reason ?? '') === (save.reason ?? ''))),
     )
     if (line) lines.set(line, row)
     return Boolean(line)
@@ -338,18 +345,18 @@ export function getRecordRows(applicant: Applicant): RecordRow[] {
       author: evaluation.reviewer,
       evaluation,
     }
-    const written =
-      evaluation.result &&
-      evaluation.submittedAt &&
-      take(
-        evaluationSaveLabel(
-          evaluation.type,
-          Boolean(evaluation.revisions?.length),
-          evaluation.result,
-          evaluation.nextCheck,
-        ),
-        row,
-        evaluation.submittedAt,
+    // Each save wrote a line: the first as written, the later ones as corrected, with the reason kept beside what that save replaced. The line of the last save is this row; the earlier ones are no rows, since the row unfolds to what they saved.
+    // Two evaluations of one stage saved alike on one day (the same result, thing to check and reason) have lines that cannot be told apart: each still takes as many as it has saves, and only which of the two rows comes first is unknown.
+    const [written] = [...(evaluation.revisions ?? []), evaluation]
+      .map(({ result, nextCheck, submittedAt: at }, index) => ({
+        label: result && evaluationSaveLabel(evaluation.type, index > 0, result, nextCheck),
+        at,
+        reason: evaluation.revisions?.[index - 1]?.reason,
+      }))
+      // From the last save back, so each takes the latest line that fits.
+      .toReversed()
+      .map(({ label, at, reason }, index) =>
+        Boolean(label && at && take(label, index ? null : row, { at, reason })),
       )
     if (!written) loose.unshift(row)
   }
@@ -425,15 +432,17 @@ export function getRecordRows(applicant: Applicant): RecordRow[] {
   }
   return [
     ...loose,
-    ...timeline.map((event) => ({
-      id: event.id,
-      at: event.at,
-      text: [event.label, event.rejectionReason, event.rejectionMemo, event.reason]
-        .filter(Boolean)
-        .join(' · '),
-      author: event.actor,
-      ...lines.get(event),
-    })),
+    ...timeline
+      .filter((event) => lines.get(event) !== null)
+      .map((event) => ({
+        id: event.id,
+        at: event.at,
+        text: [event.label, event.rejectionReason, event.rejectionMemo, event.reason]
+          .filter(Boolean)
+          .join(' · '),
+        author: event.actor,
+        ...lines.get(event),
+      })),
     ...(applicant.notes ?? []).map((note) => ({
       id: note.id,
       at: note.createdAt,
