@@ -5,7 +5,7 @@ import { moveApplicantOptimistically, replaceApplicant } from './applicantCache'
 const firstApplicant: Applicant = {
   id: 'applicant-1',
   name: '김민지',
-  role: 'Frontend Developer',
+  role: '프론트엔드 개발자',
   appliedAt: '2026-08-01T09:00:00.000Z',
   stage: 'DOCUMENT_REVIEW',
   email: 'minji@example.com',

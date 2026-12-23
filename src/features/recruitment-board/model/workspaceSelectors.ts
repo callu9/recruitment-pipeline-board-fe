@@ -13,15 +13,6 @@ function localDateValue(value: Date) {
 
 export { getLocalDateString }
 
-export function getWorkspaceHeaderLabel(today = getLocalDateString()) {
-  const [year, month, date] = today.split('-').map(Number)
-  return new Intl.DateTimeFormat('ko-KR', {
-    month: 'long',
-    day: 'numeric',
-    weekday: 'short',
-  }).format(new Date(year, month - 1, date))
-}
-
 export function getWorkspaceWeekDays(today = getLocalDateString()) {
   const [year, month, date] = today.split('-').map(Number)
   const start = new Date(year, month - 1, date)
@@ -36,20 +27,30 @@ export interface WorkspaceFilters {
   name: string
   role: ApplicantRole | 'ALL'
   owner: string
-  stage: ApplicantStage | 'ALL'
+  /** ACTIVE keeps applicants still in recruiting (isRecruiting); it is the default of the list. */
+  stage: ApplicantStage | 'ALL' | 'ACTIVE'
   noSchedule: boolean
   overdue: boolean
   positionId: string
+  /** The applicants tab only: applicants owned by the acting user. On by default. */
+  mine: boolean
+  /** The applicants tab only: late or due today. */
+  urgent: boolean
+  /** The applicants tab only: the list also shows ended applicants and the board opens the ended columns. */
+  closed: boolean
 }
 
 export const EMPTY_FILTERS: WorkspaceFilters = {
   name: '',
   role: 'ALL',
   owner: 'ALL',
-  stage: 'ALL',
+  stage: 'ACTIVE',
   noSchedule: false,
   overdue: false,
   positionId: '',
+  mine: true,
+  urgent: false,
+  closed: false,
 }
 
 export type ApplicantPageSize = 20 | 50 | 100
@@ -226,7 +227,12 @@ export function filterWorkspaceApplicants(
     if (name && !applicant.name.toLowerCase().includes(name)) return false
     if (filters.role !== 'ALL' && applicant.role !== filters.role) return false
     if (filters.owner !== 'ALL' && applicant.owner !== filters.owner) return false
-    if (filters.stage !== 'ALL' && applicant.stage !== filters.stage) return false
+    if (
+      filters.stage === 'ACTIVE'
+        ? !isRecruiting(applicant)
+        : filters.stage !== 'ALL' && applicant.stage !== filters.stage
+    )
+      return false
     if (filters.positionId && applicant.positionId !== filters.positionId) return false
     if (filters.noSchedule && !needsInterviewSchedule(applicant)) return false
     if (filters.overdue && !isOverdue(applicant, today)) return false

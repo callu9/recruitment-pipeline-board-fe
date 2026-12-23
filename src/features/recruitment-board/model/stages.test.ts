@@ -5,7 +5,6 @@ import {
   canTransitionTo,
   getAllowedNextStages,
   getCurrentStageEvaluation,
-  getForwardActionLabel,
   getLocalDateString,
   submitApplicantEvaluation,
 } from './stages'
@@ -27,12 +26,6 @@ test('rejects skipped, previous, and terminal-stage moves', () => {
   expect(canTransitionTo('REJECTED', 'INTERVIEW')).toBe(false)
 })
 
-test('derives destination action labels from the ordered stage policy', () => {
-  expect(getForwardActionLabel('DOCUMENT_REVIEW')).toBe('면접 진행')
-  expect(getForwardActionLabel('INTERVIEW')).toBe('처우 협의')
-  expect(getForwardActionLabel('OFFER')).toBe('최종 합격')
-})
-
 test('formats a local date without making pure calendar transforms depend on the clock', () => {
   expect(getLocalDateString(new Date(2026, 8, 8, 23, 59))).toBe('2026-09-08')
 })
@@ -41,7 +34,7 @@ test('updates stage, next action, timeline, and rejection details as one transit
   const applicant = {
     id: 'applicant-1',
     name: '김민지',
-    role: 'Frontend Developer' as const,
+    role: '프론트엔드 개발자' as const,
     appliedAt: '2026-08-01T09:00:00.000Z',
     stage: 'INTERVIEW' as const,
     email: 'minji@example.com',
@@ -73,7 +66,7 @@ test('maps the active stage to its evaluation', () => {
   const applicant = {
     id: 'applicant-1',
     name: '김민지',
-    role: 'Frontend Developer' as const,
+    role: '프론트엔드 개발자' as const,
     appliedAt: '2026-08-01T09:00:00.000Z',
     stage: 'DOCUMENT_REVIEW' as const,
     email: 'minji@example.com',
@@ -100,7 +93,7 @@ test('submits feedback without mutating the source applicant', () => {
   const applicant = {
     id: 'applicant-1',
     name: '김민지',
-    role: 'Frontend Developer' as const,
+    role: '프론트엔드 개발자' as const,
     appliedAt: '2026-08-01T09:00:00.000Z',
     stage: 'DOCUMENT_REVIEW' as const,
     email: 'minji@example.com',
@@ -147,7 +140,7 @@ test('creates one pending evaluation when entering an active stage', () => {
   const applicant = {
     id: 'applicant-1',
     name: '김민지',
-    role: 'Frontend Developer' as const,
+    role: '프론트엔드 개발자' as const,
     appliedAt: '2026-08-01T09:00:00.000Z',
     stage: 'DOCUMENT_REVIEW' as const,
     email: 'minji@example.com',
@@ -189,7 +182,7 @@ test('does not reuse an interview schedule for an offer evaluation', () => {
   const applicant = {
     id: 'applicant-1',
     name: '김민지',
-    role: 'Frontend Developer' as const,
+    role: '프론트엔드 개발자' as const,
     appliedAt: '2026-08-01T09:00:00.000Z',
     stage: 'INTERVIEW' as const,
     email: 'minji@example.com',
@@ -220,7 +213,7 @@ test('does not duplicate an evaluation that already exists for the target stage'
   const applicant = {
     id: 'applicant-1',
     name: '김민지',
-    role: 'Frontend Developer' as const,
+    role: '프론트엔드 개발자' as const,
     appliedAt: '2026-08-01T09:00:00.000Z',
     stage: 'DOCUMENT_REVIEW' as const,
     email: 'minji@example.com',

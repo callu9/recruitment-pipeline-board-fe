@@ -1,13 +1,24 @@
 import { expect, test } from 'vitest'
-import { createSeedApplicants } from '../../../mocks/seedApplicants'
+import { createSeedApplicants, SEED_POSITIONS } from '../../../mocks/seedApplicants'
 import type { Applicant } from './applicant.types'
-import { filterApplicants, getApplicantRoles, groupApplicantsByStage } from './applicantSelectors'
+import {
+  filterApplicants,
+  filterPipelineApplicants,
+  getApplicantRoles,
+  getApplicantStatus,
+  getListApplicants,
+  getPositionStrip,
+  getRejection,
+  getSelectedPositionId,
+  groupApplicantsByStage,
+  sortByUrgency,
+} from './applicantSelectors'
 
 const applicants: Applicant[] = [
   {
     id: 'applicant-1',
     name: '김민지',
-    role: 'Frontend Developer',
+    role: '프론트엔드 개발자',
     appliedAt: '2026-08-01',
     stage: 'DOCUMENT_REVIEW',
     email: 'minji@example.com',
@@ -19,7 +30,7 @@ const applicants: Applicant[] = [
   {
     id: 'applicant-2',
     name: '이준호',
-    role: 'Product Manager',
+    role: '프로덕트 매니저',
     appliedAt: '2026-08-02',
     stage: 'HIRED',
     email: 'junho@example.com',
@@ -62,34 +73,32 @@ test('combines name and role filters and returns each current role once', () => 
     ...applicants[0],
     id: 'applicant-3',
     name: 'Alex Kim',
-    role: 'Product Designer',
+    role: '프로덕트 디자이너',
   }
   const alexDeveloper: Applicant = { ...applicants[0], id: 'applicant-4', name: 'Alex Lee' }
   const source = [...applicants, alexDesigner, alexDeveloper]
 
-  expect(filterApplicants(source, { nameQuery: 'alex', role: 'Frontend Developer' })).toEqual([
+  expect(filterApplicants(source, { nameQuery: 'alex', role: '프론트엔드 개발자' })).toEqual([
     alexDeveloper,
   ])
   expect(getApplicantRoles(source)).toEqual([
-    'Frontend Developer',
-    'Product Manager',
-    'Product Designer',
+    '프론트엔드 개발자',
+    '프로덕트 매니저',
+    '프로덕트 디자이너',
   ])
 })
 
 test('filters and groups 1,000 applicants without losing or duplicating results', () => {
   const source = createSeedApplicants(1000)
   const filtered = filterApplicants(source, {
-    nameQuery: 'alex',
-    role: 'Backend Developer',
+    nameQuery: '김',
+    role: '백엔드 개발자',
   })
   const grouped = groupApplicantsByStage(filtered)
 
   expect(filtered.length).toBeGreaterThan(0)
   expect(
-    filtered.every(
-      ({ name, role }) => name.toLowerCase().includes('alex') && role === 'Backend Developer',
-    ),
+    filtered.every(({ name, role }) => name.includes('김') && role === '백엔드 개발자'),
   ).toBe(true)
   expect(
     Object.values(grouped)
@@ -97,4 +106,180 @@ test('filters and groups 1,000 applicants without losing or duplicating results'
       .map(({ id }) => id)
       .sort(),
   ).toEqual(filtered.map(({ id }) => id).sort())
+})
+
+const TODAY = '2026-10-07'
+const person = (id: string, extra: Partial<Applicant> = {}): Applicant => ({
+  ...applicants[0],
+  id,
+  owner: '김하나',
+  positionId: 'position-frontend',
+  ...extra,
+})
+const late2 = person('late-2', { dueDate: '2026-10-05' })
+const late5 = person('late-5', { dueDate: '2026-10-02' })
+const dueToday = person('today', { dueDate: TODAY })
+const interviewToday = person('interview', {
+  stage: 'INTERVIEW',
+  schedule: {
+    date: TODAY,
+    startTime: '14:00',
+    endTime: '15:00',
+    format: 'VIDEO',
+    interviewer: '박민지',
+  },
+})
+const later = person('later', { dueDate: '2026-10-12', appliedAt: '2026-09-01' })
+const hired = person('hired', { stage: 'HIRED', dueDate: '2026-10-01' })
+
+test('status band: days late in red, today in amber with the interview time, a date otherwise', () => {
+  expect(getApplicantStatus(late2, TODAY)).toEqual({
+    label: '전형 진행 검토',
+    when: '2일 지연',
+    tone: 'late',
+    rank: 3,
+  })
+  expect(getApplicantStatus(dueToday, TODAY)).toMatchObject({ when: '오늘', tone: 'today', rank: 1 })
+  expect(getApplicantStatus(interviewToday, TODAY)).toEqual({
+    label: '면접 일정 확인',
+    when: '오늘 14:00',
+    tone: 'today',
+    rank: 1,
+  })
+  expect(getApplicantStatus(later, TODAY)).toMatchObject({ when: '10.12', tone: 'plain', rank: 0 })
+  expect(getApplicantStatus(person('no-date'), TODAY)).toMatchObject({ when: '', tone: 'plain' })
+  // An ended stage has nothing to do, whatever dates it still carries.
+  expect(getApplicantStatus(hired, TODAY)).toBeNull()
+})
+
+test('PR #40 R2: an open date of today makes the band urgent even when the shown work is dated later', () => {
+  // The task is due today and the interview is in two days: 면접 일정 확인 is the work, today is how urgent it is.
+  const taskToday = person('task-today', {
+    stage: 'INTERVIEW',
+    dueDate: TODAY,
+    schedule: { ...interviewToday.schedule!, date: '2026-10-09' },
+  })
+  expect(getApplicantStatus(taskToday, TODAY)).toEqual({
+    label: '면접 일정 확인',
+    when: '오늘',
+    tone: 'today',
+    rank: 1,
+  })
+  expect(
+    filterPipelineApplicants(
+      [later, taskToday],
+      { name: '', mine: false, urgent: true },
+      '',
+      '김하나',
+      TODAY,
+    ).map(({ id }) => id),
+  ).toEqual(['task-today'])
+  // Without an open date of today the interview's own day shows, as before.
+  expect(getApplicantStatus({ ...taskToday, dueDate: undefined }, TODAY)).toEqual({
+    label: '면접 일정 확인',
+    when: '10.09',
+    tone: 'plain',
+    rank: 0,
+  })
+})
+
+test('urgency order: the longest delay, then today, then the rest by newest application', () => {
+  const newer = person('newer', { dueDate: '2026-10-20', appliedAt: '2026-09-20' })
+  expect(
+    sortByUrgency([later, dueToday, newer, late2, hired, late5], TODAY).map(({ id }) => id),
+  ).toEqual(['late-5', 'late-2', 'today', 'newer', 'later', 'hired'])
+})
+
+test('applicants tab filter: my own, urgent, position and name narrow the list together', () => {
+  const others = person('others', { owner: '이서준', dueDate: '2026-10-01', name: '박서준' })
+  const backend = person('backend', { positionId: 'position-backend' })
+  const source = [later, late2, others, backend, dueToday]
+  const ids = (filters: Parameters<typeof filterPipelineApplicants>[1], positionId = '') =>
+    filterPipelineApplicants(source, filters, positionId, '김하나', TODAY).map(({ id }) => id)
+
+  expect(ids({ name: '', mine: true, urgent: false })).toEqual([
+    'late-2',
+    'today',
+    'later',
+    'backend',
+  ])
+  expect(ids({ name: '', mine: false, urgent: true })).toEqual(['others', 'late-2', 'today'])
+  expect(ids({ name: '', mine: true, urgent: false }, 'position-backend')).toEqual(['backend'])
+  expect(ids({ name: ' 서준 ', mine: false, urgent: false })).toEqual(['others'])
+})
+
+test('list rows: ended applicants appear only when asked for or searched by name', () => {
+  const source = [late2, hired]
+  expect(getListApplicants(source, { name: '', closed: false })).toEqual([late2])
+  expect(getListApplicants(source, { name: '', closed: true })).toEqual(source)
+  expect(getListApplicants(source, { name: '민지', closed: false })).toEqual(source)
+})
+
+test('an old role link opens the position of that role only when there is exactly one', () => {
+  const frontend = SEED_POSITIONS.find(({ role }) => role === '프론트엔드 개발자')!
+  expect(
+    getSelectedPositionId({ positionId: '', role: '프론트엔드 개발자' }, SEED_POSITIONS),
+  ).toBe(frontend.id)
+  expect(getSelectedPositionId({ positionId: '', role: 'ALL' }, SEED_POSITIONS)).toBe('')
+  expect(
+    getSelectedPositionId({ positionId: 'position-backend', role: '프론트엔드 개발자' }, SEED_POSITIONS),
+  ).toBe('position-backend')
+  // Two positions of one role: the link cannot choose between them.
+  expect(
+    getSelectedPositionId({ positionId: '', role: '프론트엔드 개발자' }, [
+      ...SEED_POSITIONS,
+      { ...frontend, id: 'position-frontend-2' },
+    ]),
+  ).toBe('')
+  expect(getSelectedPositionId({ positionId: '', role: '프론트엔드 개발자' }, [])).toBe('')
+})
+
+test('position strip: positions still hiring with their hired count, plus the selected one', () => {
+  const open = SEED_POSITIONS.filter(({ status }) => status === 'OPEN')
+  const closed = SEED_POSITIONS.find(({ status }) => status !== 'OPEN')!
+  const source = [hired, person('hired-2', { stage: 'HIRED' }), late2]
+
+  const strip = getPositionStrip(SEED_POSITIONS, source)
+  expect(strip.map(({ id }) => id)).toEqual(open.map(({ id }) => id))
+  expect(strip.find(({ id }) => id === 'position-frontend')).toMatchObject({
+    hiredCount: 2,
+    requiredCount: SEED_POSITIONS.find(({ id }) => id === 'position-frontend')!.requiredCount,
+  })
+  expect(getPositionStrip(SEED_POSITIONS, source, closed.id).map(({ id }) => id)).toContain(
+    closed.id,
+  )
+})
+
+test('rejection line: the stage the applicant was in, the date and the reason', () => {
+  const rejected = person('rejected', {
+    stage: 'REJECTED',
+    rejectionReason: '자동화 경험 없음',
+    timeline: [
+      { id: 't1', at: '2026-10-01T09:00:00.000Z', label: '지원 접수', toStage: 'DOCUMENT_REVIEW' },
+      {
+        id: 't2',
+        at: '2026-10-03T09:00:00.000Z',
+        label: '서류검토 → 면접',
+        fromStage: 'DOCUMENT_REVIEW',
+        toStage: 'INTERVIEW',
+      },
+      {
+        id: 't3',
+        at: '2026-10-05T09:00:00.000Z',
+        label: '면접 → 불합격',
+        fromStage: 'INTERVIEW',
+        toStage: 'REJECTED',
+      },
+    ],
+  })
+  expect(getRejection(rejected)).toEqual({
+    stage: 'INTERVIEW',
+    at: '2026-10-05T09:00:00.000Z',
+    reason: '자동화 경험 없음',
+  })
+  expect(getRejection(person('no-history', { stage: 'REJECTED' }))).toEqual({
+    stage: undefined,
+    at: undefined,
+    reason: undefined,
+  })
 })

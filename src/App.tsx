@@ -6,6 +6,7 @@ import { RecruitmentInsights } from './features/recruitment-board/components/Rec
 import { RecruitmentManagement } from './features/recruitment-board/components/RecruitmentManagement'
 import { useApplicantOperation } from './features/recruitment-board/api/useApplicantOperation'
 import {
+  feedbackDraftKey,
   getTransitionIssues,
   withCurrentAssignmentChecks,
   type ApplicantOperation,
@@ -14,6 +15,13 @@ import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useSta
 import styles from './App.module.css'
 import { toast } from 'sonner'
 import { ApplicantsView } from './features/recruitment-board/components/ApplicantsView'
+import { ArchiveView } from './features/recruitment-board/components/ArchiveView'
+import {
+  filterPipelineApplicants,
+  getListApplicants,
+  getPositionStrip,
+  getSelectedPositionId,
+} from './features/recruitment-board/model/applicantSelectors'
 import { useApplicantsQuery } from './features/recruitment-board/api/useApplicantsQuery'
 import { useMoveApplicantStage } from './features/recruitment-board/api/useMoveApplicantStage'
 import { usePositionsQuery } from './features/recruitment-board/api/usePositionsQuery'
@@ -37,7 +45,6 @@ import {
   getMissingEvaluations,
   getTodayActionableApplicants,
   getTodayInterviews,
-  getWorkspaceHeaderLabel,
   isRecruiting,
   type WorkspaceFilters,
 } from './features/recruitment-board/model/workspaceSelectors'
@@ -113,9 +120,12 @@ function App() {
   const [retryingApplicants, setRetryingApplicants] = useState(false)
   const today = getLocalDateString()
   const tabsRef = useRef<HTMLElement | null>(null)
-  const detailTrigger = useRef<HTMLButtonElement | null>(null)
+  const detailTrigger = useRef<HTMLElement | null>(null)
   const applicantsHeading = useRef<HTMLHeadingElement | null>(null)
-  const restoreTrigger = useRef<{ trigger: HTMLButtonElement | null } | null>(null)
+  const restoreTrigger = useRef<{
+    trigger: HTMLElement | null
+    applicantId?: string | null
+  } | null>(null)
   const applicants = useMemo(
     () => storedApplicants.map((applicant) => withCurrentAssignmentChecks(applicant, positions)),
     [storedApplicants, positions],
@@ -155,7 +165,7 @@ function App() {
       }),
     onSuccess: (applicant, { evaluationId }) => {
       try {
-        sessionStorage.removeItem(`recruitment-feedback-draft:${evaluationId}`)
+        sessionStorage.removeItem(feedbackDraftKey(evaluationId))
       } catch {
         /* The confirmed save remains successful if draft cleanup is unavailable. */
       }
@@ -179,24 +189,28 @@ function App() {
   const visibleApplicants = applicants.filter((applicant) =>
     view === 'archive' ? isArchiveOrTalentPool(applicant) : !applicant.archivedAt,
   )
+  // The applicants tab: one position, the acting user's applicants by default, most urgent first.
+  const positionId = getSelectedPositionId(filters, positions)
+  const pipelineApplicants =
+    view === 'archive'
+      ? []
+      : filterPipelineApplicants(visibleApplicants, filters, positionId, actor, today)
   const pagination = paginateApplicants(
-    sortWorkspaceApplicants(
-      filterWorkspaceApplicants(visibleApplicants, filters, today),
-      sort,
-      today,
-    ),
-    page,
-    pageSize,
-  )
-  // The board shows every stage as a column, so the stage filter and pagination do not apply.
-  const boardApplicants =
-    layout === 'board'
+    view === 'archive'
       ? sortWorkspaceApplicants(
-          filterWorkspaceApplicants(visibleApplicants, { ...filters, stage: 'ALL' }, today),
+          filterWorkspaceApplicants(
+            visibleApplicants,
+            // The archive holds ended records, so the "in recruiting" default reads as every stage there.
+            filters.stage === 'ACTIVE' ? { ...filters, stage: 'ALL' } : filters,
+            today,
+          ),
           sort,
           today,
         )
-      : []
+      : getListApplicants(pipelineApplicants, filters),
+    page,
+    pageSize,
+  )
   // The archive shares the page state with applicants, so only the applicants list may clamp it.
   useLayoutEffect(() => {
     if (view !== 'archive' && !applicantsPending && !applicantsError && page !== pagination.page)
@@ -207,17 +221,29 @@ function App() {
   latestSelectedId.current = selectedId
   useLayoutEffect(() => {
     if (previousSelection.current && !selectedId && !restoreTrigger.current) {
-      restoreTrigger.current = { trigger: detailTrigger.current }
+      restoreTrigger.current = {
+        trigger: detailTrigger.current,
+        applicantId: previousSelection.current,
+      }
       detailTrigger.current = null
     }
     previousSelection.current = selectedId
     if (!restoreTrigger.current || confirmation) return
-    const { trigger } = restoreTrigger.current
+    const { trigger, applicantId } = restoreTrigger.current
     restoreTrigger.current = null
     if (trigger?.isConnected) trigger.focus()
     else if (selectedApplicant)
       document.querySelector<HTMLButtonElement>('[aria-label="상세 패널 닫기"]')?.focus()
-    else if (view === 'applicants') applicantsHeading.current?.focus({ preventScroll: true })
+    else {
+      // A card moved to another column while its detail was open is a new element; find it by applicant.
+      const moved = applicantId
+        ? [...document.querySelectorAll<HTMLElement>('[data-applicant-trigger]')].find(
+            (item) => item.dataset.applicantTrigger === applicantId,
+          )
+        : undefined
+      if (moved) moved.focus()
+      else if (view === 'applicants') applicantsHeading.current?.focus({ preventScroll: true })
+    }
   })
   function updateFilters(next: WorkspaceFilters) {
     setFilters(next)
@@ -232,12 +258,8 @@ function App() {
     setPage(1)
   }
   const busyApplicantIds = new Set([...pendingIds, ...feedbackPendingIds, ...operationPendingIds])
-  function selectApplicant(id: string, trigger?: HTMLButtonElement, target?: ApplicantWorkTarget) {
+  function selectApplicant(id: string, trigger?: HTMLElement, target?: ApplicantWorkTarget) {
     if (!canLeaveWorkspaceDraft()) return
-    if (selectedId === id && !target) {
-      closeDetail()
-      return
-    }
     detailTrigger.current = trigger ?? null
     setDetailRequest((current) => ({ target, sequence: current.sequence + 1 }))
     setSelectedId(id)
@@ -268,9 +290,6 @@ function App() {
       })
     else move(applicant.id, targetStage, { actor })
   }
-  function requestReject(applicant: Applicant, trigger?: HTMLButtonElement) {
-    requestMove(applicant, 'REJECTED', trigger)
-  }
   function requestCorrection(applicant: Applicant, trigger?: HTMLButtonElement) {
     const target = STAGES.find(({ code }) => code !== applicant.stage)?.code
     if (target) requestMove(applicant, target, trigger, true)
@@ -278,7 +297,8 @@ function App() {
   function confirmMove(targetStage: ApplicantStage, details: MoveDetails) {
     if (!confirmation) return
     const { applicant, trigger } = confirmation
-    restoreTrigger.current = { trigger }
+    // A card moved from the board is a new element in its new column; find it by applicant.
+    restoreTrigger.current = { trigger, applicantId: applicant.id }
     setConfirmation(null)
     move(applicant.id, targetStage, { ...details, actor })
   }
@@ -289,7 +309,7 @@ function App() {
   function closeDetail() {
     const trigger = detailTrigger.current
     detailTrigger.current = null
-    restoreTrigger.current = { trigger }
+    restoreTrigger.current = { trigger, applicantId: selectedId }
     setSelectedId(null)
   }
   async function operateSelected(operation: ApplicantOperation, selectedActor: ApplicantOwner) {
@@ -308,7 +328,8 @@ function App() {
     if (!canLeaveWorkspaceDraft()) return
     navigate({
       view: 'applicants',
-      filters: { ...EMPTY_FILTERS, positionId },
+      // The positions tab counts every owner's applicants, so the board it opens shows them all.
+      filters: { ...EMPTY_FILTERS, positionId, mine: false },
       page: 1,
       selectedId: null,
     })
@@ -351,200 +372,209 @@ function App() {
   return (
     <main className={styles.shell}>
       <header className={styles.appHeader}>
-        <h1 className={styles.workspaceTitle}>채용 관리</h1>
-        <div className={styles.headerMeta}>
-          <span>{getWorkspaceHeaderLabel(today)}</span>
-          <label>
-            사용자
-            <NativeSelect
-              value={actor}
-              onChange={(event) => setActor(event.target.value as ApplicantOwner)}
+        <h1 className="sr-only text-sm">채용 관리</h1>
+        <nav className={styles.mainTabs} aria-label="주 메뉴" ref={tabsRef}>
+          {tabs.map((tab) => (
+            <button
+              type="button"
+              key={tab.id}
+              className={view === tab.id ? styles.activeMainTab : ''}
+              aria-current={view === tab.id ? 'page' : undefined}
+              onClick={() => {
+                if (canLeaveWorkspaceDraft()) setView(tab.id)
+              }}
             >
-              {APPLICANT_OWNERS.map((owner) => (
-                <NativeSelectOption key={owner}>{owner}</NativeSelectOption>
-              ))}
-            </NativeSelect>
-          </label>
-        </div>
-      </header>
-      <nav className={styles.mainTabs} aria-label="주 메뉴" ref={tabsRef}>
-        {tabs.map((tab) => (
-          <button
-            type="button"
-            key={tab.id}
-            className={view === tab.id ? styles.activeMainTab : ''}
-            aria-current={view === tab.id ? 'page' : undefined}
-            onClick={() => {
-              if (canLeaveWorkspaceDraft()) setView(tab.id)
-            }}
+              {tab.label}
+              {applicantsReady && tab.count !== undefined && (
+                <span>
+                  {tab.count}
+                  {tab.unit}
+                </span>
+              )}
+            </button>
+          ))}
+        </nav>
+        <label className={styles.actor}>
+          <span className="sr-only">사용자</span>
+          <NativeSelect
+            value={actor}
+            onChange={(event) => setActor(event.target.value as ApplicantOwner)}
           >
-            {tab.label}
-            {applicantsReady && tab.count !== undefined && (
-              <span>
-                {tab.count}
-                {tab.unit}
-              </span>
-            )}
-          </button>
-        ))}
-      </nav>
-      <div className={`${styles.workspaceBody} ${selectedApplicant ? styles.hasDetail : ''}`}>
-        <div className={styles.workspaceContent}>
-          {applicantsLoading && (
+            {APPLICANT_OWNERS.map((owner) => (
+              <NativeSelectOption key={owner}>{owner}</NativeSelectOption>
+            ))}
+          </NativeSelect>
+        </label>
+      </header>
+      <div className={styles.workspaceBody}>
+        {applicantsLoading &&
+          (view === 'applicants' ? (
+            // Gray blocks where the columns and cards will be.
+            <div className={styles.skeleton} aria-busy="true" role="status">
+              <h2 className="sr-only text-sm">지원자 정보를 불러오는 중입니다.</h2>
+              {[3, 2, 2, 0, 0].map((cards, column) => (
+                <div key={column}>
+                  {Array.from({ length: cards }, (_, card) => (
+                    <span key={card} />
+                  ))}
+                </div>
+              ))}
+            </div>
+          ) : (
             <div className={styles.loadingState} aria-busy="true" role="status">
               <h2>지원자 정보를 불러오는 중입니다.</h2>
             </div>
-          )}
-          {applicantsFailed && (
-            <div className={styles.errorState} role="alert" aria-busy={retryingApplicants}>
-              <h2>지원자 정보를 불러오지 못했습니다.</h2>
-              <p>잠시 후 다시 시도해 주세요.</p>
-              <Button
-                variant="outline"
-                type="button"
-                disabled={retryingApplicants}
-                onClick={() => {
-                  setRetryingApplicants(true)
-                  void retryApplicants()
-                }}
-              >
+          ))}
+        {applicantsFailed && (
+          <div className={styles.loadError} role="alert" aria-busy={retryingApplicants}>
+            <h2>불러오기 실패</h2>
+            <Button
+              variant="outline"
+              type="button"
+              disabled={retryingApplicants}
+              onClick={() => {
+                setRetryingApplicants(true)
+                void retryApplicants()
+              }}
+            >
+              다시 시도
+            </Button>
+          </div>
+        )}
+        {readyView === 'today' && (
+          <section className={styles.metrics} aria-label="요약 지표">
+            <Metric label="전체 지원자" value={applicants.length} />
+            <Metric label="진행 중" value={activeApplicants.length} />
+            <Metric
+              label="오늘 면접"
+              value={todayInterviews.length}
+              detail={fullDateLabel(today)}
+            />
+            <Metric label="평가 대기" value={missingEvaluations.length} />
+            <Metric
+              label="최종합격"
+              value={applicants.filter(({ stage }) => stage === 'HIRED').length}
+            />
+          </section>
+        )}
+        {readyView === 'positions' && (
+          <RecruitmentManagement
+            actor={actor}
+            positions={positions}
+            applicants={applicants}
+            mode="positions"
+          />
+        )}
+        {readyView === 'applicants' && (
+          <ApplicantsView
+            onIntake={(trigger) => {
+              intakeTrigger.current = trigger
+              setIntakeOpen(true)
+            }}
+            applicants={visibleApplicants}
+            boardApplicants={pipelineApplicants}
+            pagination={pagination}
+            layout={layout}
+            onLayoutChange={setLayout}
+            pageSize={pageSize}
+            onPageChange={setPage}
+            onPageSizeChange={updatePageSize}
+            headingRef={applicantsHeading}
+            hasOpenDialog={Boolean(selectedApplicant || confirmation)}
+            filters={filters}
+            setFilters={updateFilters}
+            positionId={positionId}
+            // 합격 n/m counts every applicant of the position, as the positions tab does.
+            strip={getPositionStrip(positions, applicants, positionId)}
+            actor={actor}
+            onSelect={selectApplicant}
+            onMove={requestMove}
+            selectedId={selectedId}
+            pendingIds={busyApplicantIds}
+            positions={positions}
+            positionsError={positionsError}
+            refetchPositions={refetchPositions}
+            today={today}
+          />
+        )}
+        {readyView === 'archive' && (
+          <ArchiveView
+            applicants={visibleApplicants}
+            pagination={pagination}
+            pageSize={pageSize}
+            sort={sort}
+            onSortChange={updateSort}
+            onPageChange={setPage}
+            onPageSizeChange={updatePageSize}
+            headingRef={applicantsHeading}
+            hasOpenDialog={Boolean(selectedApplicant || confirmation)}
+            filters={filters}
+            setFilters={updateFilters}
+            onSelect={selectApplicant}
+            selectedId={selectedId}
+            pendingIds={busyApplicantIds}
+            positions={positions}
+            positionsError={positionsError}
+            refetchPositions={refetchPositions}
+            today={today}
+          />
+        )}
+        {readyView === 'insights' && <RecruitmentInsights applicants={applicants} />}
+        {readyView === 'today' && (
+          <TodayView applicants={applicants} onSelect={selectApplicant} today={today} />
+        )}
+        {readyView === 'calendar' && (
+          <CalendarView applicants={applicants} onSelect={selectApplicant} today={today} />
+        )}
+        {readyView === 'positions' &&
+          (positionsError ? (
+            <div className={styles.errorState} role="alert">
+              <h2>포지션 정보를 불러오지 못했습니다.</h2>
+              <Button variant="outline" type="button" onClick={() => void refetchPositions()}>
                 다시 시도
               </Button>
             </div>
-          )}
-          {readyView === 'today' && (
-            <section className={styles.metrics} aria-label="요약 지표">
-              <Metric label="전체 지원자" value={applicants.length} />
-              <Metric label="진행 중" value={activeApplicants.length} />
-              <Metric
-                label="오늘 면접"
-                value={todayInterviews.length}
-                detail={fullDateLabel(today)}
-              />
-              <Metric label="평가 대기" value={missingEvaluations.length} />
-              <Metric
-                label="최종합격"
-                value={applicants.filter(({ stage }) => stage === 'HIRED').length}
-              />
-            </section>
-          )}
-          {readyView === 'positions' && (
-            <RecruitmentManagement
-              actor={actor}
+          ) : positionsPending ? (
+            <div className={styles.loadingState} role="status" aria-busy="true">
+              <h2>포지션 정보를 불러오는 중입니다.</h2>
+            </div>
+          ) : (
+            <PositionsView
               positions={positions}
               applicants={applicants}
-              mode="positions"
-            />
-          )}
-          {readyView === 'applicants' && applicants.length === 0 && (
-            <div className={styles.emptyState}>
-              <h1>등록된 지원자가 없습니다.</h1>
-              <Button
-                type="button"
-                onClick={(event) => {
-                  intakeTrigger.current = event.currentTarget
-                  setIntakeOpen(true)
-                }}
-              >
-                지원 접수
-              </Button>
-              <p>지원 접수 또는 가져오기로 채용 운영을 시작하세요.</p>
-            </div>
-          )}
-          {((readyView === 'applicants' && applicants.length > 0) || readyView === 'archive') && (
-            <ApplicantsView
-              onIntake={
-                readyView === 'applicants'
-                  ? (trigger) => {
-                      intakeTrigger.current = trigger
-                      setIntakeOpen(true)
-                    }
-                  : undefined
-              }
-              emptyContext={readyView === 'archive' ? 'archive' : 'applicants'}
-              applicants={visibleApplicants}
-              pagination={pagination}
-              layout={layout}
-              onLayoutChange={setLayout}
-              boardApplicants={boardApplicants}
-              pageSize={pageSize}
-              sort={sort}
-              onSortChange={updateSort}
-              onPageChange={setPage}
-              onPageSizeChange={updatePageSize}
-              headingRef={applicantsHeading}
-              hasOpenDialog={Boolean(selectedApplicant || confirmation)}
-              filters={filters}
-              setFilters={updateFilters}
-              onSelect={selectApplicant}
-              selectedId={selectedId}
-              pendingIds={busyApplicantIds}
-              onMove={requestMove}
-              onReject={requestReject}
-              positions={positions}
-              positionsError={positionsError}
-              refetchPositions={refetchPositions}
+              onNavigate={navigateToPosition}
               today={today}
             />
-          )}
-          {readyView === 'insights' && <RecruitmentInsights applicants={applicants} />}
-          {readyView === 'today' && (
-            <TodayView applicants={applicants} onSelect={selectApplicant} today={today} />
-          )}
-          {readyView === 'calendar' && (
-            <CalendarView applicants={applicants} onSelect={selectApplicant} today={today} />
-          )}
-          {readyView === 'positions' &&
-            (positionsError ? (
-              <div className={styles.errorState} role="alert">
-                <h2>포지션 정보를 불러오지 못했습니다.</h2>
-                <Button variant="outline" type="button" onClick={() => void refetchPositions()}>
-                  다시 시도
-                </Button>
-              </div>
-            ) : positionsPending ? (
-              <div className={styles.loadingState} role="status" aria-busy="true">
-                <h2>포지션 정보를 불러오는 중입니다.</h2>
-              </div>
-            ) : (
-              <PositionsView
-                positions={positions}
-                applicants={applicants}
-                onNavigate={navigateToPosition}
-                today={today}
-              />
-            ))}{' '}
-        </div>
-        {selectedApplicant && (
-          <ApplicantDetail
-            onRetryPositions={() => void refetchPositions()}
-            initialTarget={detailRequest.target}
-            today={today}
-            key={`${selectedApplicant.id}:${detailRequest.sequence}`}
-            applications={applicants}
-            onRelatedSelect={(id) => selectApplicant(id)}
-            actor={actor}
-            onOperation={operateSelected}
-            applicant={selectedApplicant}
-            positions={positions}
-            onClose={closeDetail}
-            onMove={(stage, trigger) => requestMove(selectedApplicant, stage, trigger)}
-            onReject={(trigger) => requestReject(selectedApplicant, trigger)}
-            onCorrection={(trigger) => requestCorrection(selectedApplicant, trigger)}
-            onSubmitFeedback={(evaluationId, values) => {
-              setFeedbackSaveError(null)
-              submitFeedback(selectedApplicant.id, evaluationId, { ...values, actor })
-            }}
-            isPending={busyApplicantIds.has(selectedApplicant.id)}
-            feedbackPending={busyApplicantIds.has(selectedApplicant.id)}
-            feedbackError={
-              feedbackSaveError?.applicantId === selectedApplicant.id
-                ? feedbackSaveError
-                : undefined
-            }
-          />
-        )}
+          ))}
       </div>
+      {selectedApplicant && (
+        <ApplicantDetail
+          onRetryPositions={() => void refetchPositions()}
+          initialTarget={detailRequest.target}
+          today={today}
+          key={`${selectedApplicant.id}:${detailRequest.sequence}`}
+          applications={applicants}
+          onRelatedSelect={(id) => selectApplicant(id)}
+          actor={actor}
+          onOperation={operateSelected}
+          applicant={selectedApplicant}
+          positions={positions}
+          onClose={closeDetail}
+          onMove={(stage, trigger) => requestMove(selectedApplicant, stage, trigger)}
+          onCorrection={(trigger) => requestCorrection(selectedApplicant, trigger)}
+          onSubmitFeedback={(evaluationId, values) => {
+            setFeedbackSaveError(null)
+            submitFeedback(selectedApplicant.id, evaluationId, { ...values, actor })
+          }}
+          isPending={busyApplicantIds.has(selectedApplicant.id)}
+          feedbackPending={busyApplicantIds.has(selectedApplicant.id)}
+          feedbackError={
+            feedbackSaveError?.applicantId === selectedApplicant.id
+              ? feedbackSaveError
+              : undefined
+          }
+        />
+      )}
       <IntakeDialog
         open={intakeOpen}
         onClose={() => {
@@ -568,7 +598,8 @@ function App() {
       )}
       <MutationToaster
         id={toasterId}
-        modalKey={`${selectedId ?? ''}:${detailRequest.sequence}:${confirmation?.applicant.id ?? ''}:${intakeOpen}`}
+        // The drawn panel, not the address: a panel opened by URL appears only once its applicant has loaded.
+        modalKey={`${selectedApplicant?.id ?? ''}:${detailRequest.sequence}:${confirmation?.applicant.id ?? ''}:${intakeOpen}`}
       />
     </main>
   )

@@ -4,24 +4,29 @@ import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { EVALUATION_TYPE_LABELS, EVALUATION_STATUS_LABELS } from '../model/stages'
 import { Button } from '@/components/ui/button'
 import { ChevronDownIcon } from 'lucide-react'
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import {
   getApplicantWork,
-  getOperationPane,
+  getOperationSection,
   getPrimaryOperationTitles,
+  type OperationSection,
 } from '../model/applicantWork'
 import { useQueryClient } from '@tanstack/react-query'
 import { applicantsQueryKey } from '../api/useApplicantsQuery'
 import {
   APPLICANT_OWNERS,
   SCHEDULE_STATUS_LABELS,
-  LIFECYCLE_LABELS,
   OFFER_STATUS_LABELS,
   type Applicant,
   type ApplicantOwner,
   type Position,
 } from '../model/applicant.types'
-import { contactVersion, getAssignmentStatus, type ApplicantOperation } from '../model/operations'
+import {
+  contactVersion,
+  getAssignmentStatus,
+  operationDraftKey,
+  type ApplicantOperation,
+} from '../model/operations'
 import styles from '../../../App.module.css'
 
 /** A form that edits one stored record chosen in a select; '' in that select means a new record. */
@@ -76,7 +81,7 @@ export function OperationForm<T>({
   const [error, setError] = useState('')
   const [draftError, setDraftError] = useState(false)
   const [saved, setSaved] = useState(false)
-  const key = `recruitment-operation-draft:${id}:${title}`
+  const key = operationDraftKey(id, title)
   // Record fields always come from stored data; a draft only overrides what the user typed. Filling waits until the record is loaded.
   const waiting = useRef<{ id: string; draft: Record<string, string> } | null>(null)
   const selectionRef = useRef(selection)
@@ -358,22 +363,37 @@ export function ApplicantOperations({
   pending,
   save,
   positions,
-  pane = 'work',
   today,
+  sections,
+  othersOpen: othersOpenProp,
+  children,
 }: {
-  pane?: 'work' | 'support'
   today?: string
+  /** What the detail panel shows in each section, ahead of that section's forms. */
+  sections?: Partial<Record<OperationSection, ReactNode>>
+  /** The detail panel has the "다른 작업" toggle in its header, so it owns this state. */
+  othersOpen?: boolean
+  /** The detail panel places the forms and the stored records itself; without it everything renders in one run. */
+  children?: (forms: ReactNode, records: ReactNode, hasOthers: boolean) => ReactNode
   positions: Position[]
   applicant: Applicant
   actor: ApplicantOwner
   pending: boolean
   save: (operation: ApplicantOperation, actor: ApplicantOwner) => Promise<string | null>
 }) {
-  const [othersOpen, setOthersOpen] = useState(false)
+  const [ownOthersOpen, setOthersOpen] = useState(false)
+  const othersOpen = othersOpenProp ?? ownOthersOpen
   const primaryTitles = getPrimaryOperationTitles(applicant, getApplicantWork(applicant, today))
-  const primaryItems: ReactNode[] = []
+  const primaryItems: Record<OperationSection, ReactNode[]> = {
+    info: [],
+    evaluation: [],
+    schedule: [],
+    record: [],
+  }
   const otherItems: ReactNode[] = []
-  const supportItems: ReactNode[] = []
+  // The panel writes a contact where it lists the stored ones: in its collapsed records.
+  const contactInRecords = Boolean(children)
+  let contactForm: ReactNode = null
   // scope separates remounts and drafts when the same form edits a different record (e.g. another position's assignment).
   const form = (
     title: string,
@@ -383,15 +403,12 @@ export function ApplicantOperations({
     selection?: RecordSelection<ApplicantOperation>,
     stored?: Record<string, string>,
   ) => {
-    const inSupport = getOperationPane(applicant, title) === 'support'
+    const primary = primaryTitles.has(title)
     const item = (
       <div
         key={`${title}:${scope ?? ''}`}
-        data-operation-group={inSupport || primaryTitles.has(title) ? undefined : 'other'}
-        hidden={
-          (inSupport ? 'support' : 'work') !== pane ||
-          (!inSupport && !primaryTitles.has(title) && !othersOpen)
-        }
+        data-operation-group={primary ? undefined : 'other'}
+        hidden={!primary && !othersOpen}
       >
         <OperationForm
           clearAfterSave={title === '담당 업무 편집' ? ['note'] : undefined}
@@ -407,10 +424,10 @@ export function ApplicantOperations({
         </OperationForm>
       </div>
     )
-    // Same-parent keys let a form move between the groups without remounting its draft.
-    if (inSupport) supportItems.push(item)
-    else if (primaryTitles.has(title)) primaryItems.push(item)
-    else otherItems.push(item)
+    // Same-parent keys let a form move between the sections and the other group without remounting its draft.
+    if (!primary) otherItems.push(item)
+    else if (contactInRecords && title === '연락 기록') contactForm = item
+    else primaryItems[getOperationSection(title)].push(item)
     return null
   }
   const client = useQueryClient()
@@ -492,7 +509,8 @@ export function ApplicantOperations({
     id: assignmentId,
     label: assignmentLabel,
   } = getAssignmentStatus(applicant, positions) ?? {}
-  const rest = (
+  // The form() calls only register their form; what this fragment renders is the stored records.
+  const records = (
     <>
       {form(
         '포지션 배정 변경',
@@ -610,20 +628,6 @@ export function ApplicantOperations({
           dueDate: applicant.dueDate ?? '',
           nextAction: applicant.nextAction ?? '',
         },
-      )}
-      {applicant.resumeUrl && (
-        <p>
-          <a href={applicant.resumeUrl} target="_blank" rel="noreferrer">
-            이력서 열기
-          </a>
-        </p>
-      )}
-      {applicant.portfolioUrl && (
-        <p>
-          <a href={applicant.portfolioUrl} target="_blank" rel="noreferrer">
-            포트폴리오 열기
-          </a>
-        </p>
       )}
       {form(
         '면접 일정 관리',
@@ -928,9 +932,6 @@ export function ApplicantOperations({
         undefined,
         { status: applicant.lifecycle ?? 'ACTIVE' },
       )}
-      <p>
-        지원 상태: {LIFECYCLE_LABELS[applicant.lifecycle ?? 'ACTIVE']} · {applicant.lifecycleReason}
-      </p>
       {form(
         '입사 관리',
         (data) => ({
@@ -1130,23 +1131,44 @@ export function ApplicantOperations({
           </label>
         </>,
       )}
-      {applicant.schedule?.history?.map((schedule, index) => (
-        <p key={index}>
-          일정 이력: {schedule.round ?? 1}회차 · {formatWorkspaceDate(schedule.date)}{' '}
-          {schedule.startTime} · {SCHEDULE_STATUS_LABELS[schedule.status ?? 'PLANNED']}
-        </p>
-      ))}
     </>
   )
+  // One array, so a form keeps its draft when a save moves it between the stage's forms and the other ones.
+  if (children)
+    return children(
+      [
+        <Fragment key="evaluation">{sections?.evaluation}</Fragment>,
+        ...primaryItems.evaluation,
+        <Fragment key="schedule">{sections?.schedule}</Fragment>,
+        ...primaryItems.schedule,
+        ...primaryItems.info,
+        ...primaryItems.record,
+        ...otherItems,
+      ],
+      <>
+        {records}
+        {contactForm}
+      </>,
+      otherItems.length > 0,
+    )
   return (
     <>
       {[
-        ...primaryItems,
-        otherItems.length > 0 && pane === 'work' && (
+        <Fragment key="info">{sections?.info}</Fragment>,
+        ...primaryItems.info,
+        <Fragment key="evaluation">{sections?.evaluation}</Fragment>,
+        ...primaryItems.evaluation,
+        <Fragment key="schedule">{sections?.schedule}</Fragment>,
+        ...primaryItems.schedule,
+        <Fragment key="record">{sections?.record}</Fragment>,
+        <Fragment key="records">{records}</Fragment>,
+        ...primaryItems.record,
+        otherItems.length > 0 && (
           <Button
             key="others-toggle"
             type="button"
             variant="ghost"
+            className="-ml-2.5 justify-self-start"
             aria-expanded={othersOpen}
             data-others-toggle
             onClick={() => setOthersOpen(!othersOpen)}
@@ -1157,8 +1179,6 @@ export function ApplicantOperations({
         ),
         ...otherItems,
       ]}
-      {supportItems}
-      {rest}
     </>
   )
 }

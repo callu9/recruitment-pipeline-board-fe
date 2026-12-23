@@ -5,12 +5,15 @@ if (!HTMLDialogElement.prototype.show)
 import { saveApplicants } from './mocks/mockDb'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { StrictMode } from 'react'
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { afterEach, expect, test, vi } from 'vitest'
+import { createEvent, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { toast } from 'sonner'
 import { http, HttpResponse } from 'msw'
 import App from './App'
 import { applicantsQueryKey } from './features/recruitment-board/api/useApplicantsQuery'
+import { sortByUrgency } from './features/recruitment-board/model/applicantSelectors'
+import { getLocalDateString } from './features/recruitment-board/model/stages'
+import { isRecruiting } from './features/recruitment-board/model/workspaceSelectors'
 import { positionsQueryKey } from './features/recruitment-board/api/usePositionsQuery'
 import { resetMockApiTestConfig, setMockApiTestConfig } from './mocks/mockConfig'
 import { createSeedApplicants as seedApplicants, SEED_POSITIONS } from './mocks/seedApplicants'
@@ -28,6 +31,7 @@ if (!HTMLDialogElement.prototype.close)
   }
 
 // Equal dates keep ID-based interaction fixtures stable; sorting tests override dates explicitly.
+// Each fixture keeps one finished evaluation for its stage and no interview left over from an earlier stage.
 const createSeedApplicants = (count: number): Applicant[] =>
   seedApplicants(count).map((item) => ({
     ...item,
@@ -35,6 +39,7 @@ const createSeedApplicants = (count: number): Applicant[] =>
     evaluations: [
       {
         ...item.evaluations![0],
+        active: true,
         type: (
           {
             DOCUMENT_REVIEW: 'SCREEN',
@@ -52,11 +57,43 @@ const createSeedApplicants = (count: number): Applicant[] =>
     schedule:
       item.stage === 'INTERVIEW' && item.schedule
         ? { ...item.schedule, status: 'COMPLETED' as const }
-        : item.schedule,
+        : null,
   }))
 const successToast = () =>
   screen.findByText(/님을 .+으로 이동했습니다\.|님의 피드백을 저장했습니다\./)
+// The archive tab keeps the earlier list: its stage chips, selects, 추가 필터 and fixture order.
 const openFilters = () => fireEvent.click(screen.getByRole('button', { name: /추가 필터/ }))
+const openArchive = () =>
+  window.history.replaceState(null, '', '/?view=archive&stage=ALL&sort=APPLIED')
+const archived = (applicants: Applicant[]): Applicant[] =>
+  applicants.map((item) => ({ ...item, archivedAt: '2026-09-02T00:00:00.000Z' }))
+const filterBox = (label: string) => {
+  const toggle = screen.getByRole('button', { name: '필터' })
+  if (toggle.getAttribute('aria-expanded') === 'false') fireEvent.click(toggle)
+  return screen.getByLabelText(label)
+}
+
+// Most tests here work on the list with every owner and the ended applicants in it; the defaults have their own tests.
+beforeEach(() => window.history.replaceState(null, '', '/?layout=table&mine=0&closed=1'))
+const applicantRow = (name: string) =>
+  within(screen.getByRole('table', { name: '지원자 목록' })).getByRole('row', {
+    name: new RegExp(name),
+  })
+const stageCell = (name: string) => within(applicantRow(name)).getAllByRole('cell')[3]!
+// Rows and cards carry no action buttons: every stage move starts in the detail panel.
+const openDetail = (name: string) => {
+  fireEvent.click(applicantRow(name))
+  return screen.getByRole('dialog', { name: new RegExp(name) })
+}
+const closeDetail = () => fireEvent.click(screen.getByRole('button', { name: '상세 패널 닫기' }))
+const moveRow = (detail: HTMLElement) =>
+  within(within(detail).getByRole('group', { name: '현재 채용 단계' }))
+const stageSelect = (detail: HTMLElement) =>
+  moveRow(detail).getByLabelText<HTMLSelectElement>('이동할 단계')
+const stageOptions = (detail: HTMLElement) =>
+  [...stageSelect(detail).options].map((option) => option.textContent)
+const move = (detail: HTMLElement) =>
+  fireEvent.click(moveRow(detail).getByRole('button', { name: '이동' }))
 
 const renderApp = (applicants = createSeedApplicants(12), strict = false) => {
   let applicantRequests = 0
@@ -88,10 +125,17 @@ afterEach(() => {
   sessionStorage.clear()
 })
 
-test('renders the workspace tabs, real summary metrics, and dense applicant table', async () => {
+test('renders the workspace tabs and the board first, with a header of tabs and the acting user only', async () => {
+  window.history.replaceState(null, '', '/')
   renderApp()
 
-  expect(await screen.findByRole('table', { name: '지원자 목록' })).toBeInTheDocument()
+  expect(await screen.findByRole('region', { name: /^서류검토 \d+명$/ })).toBeInTheDocument()
+  expect(screen.queryByRole('table')).not.toBeInTheDocument()
+  // The header holds the tabs and the acting user; the app title stays for screen readers and the date is gone.
+  const header = screen.getByRole('navigation', { name: '주 메뉴' }).parentElement!
+  expect(within(header).getByRole('heading', { level: 1, name: '채용 관리' })).toHaveClass('sr-only')
+  expect(within(header).getByLabelText('사용자')).toHaveValue('김하나')
+  expect(header).not.toHaveTextContent(/\d+월 \d+일/)
   expect(
     within(screen.getByRole('navigation', { name: '주 메뉴' })).getByRole('button', {
       name: /^지원자/,
@@ -100,6 +144,31 @@ test('renders the workspace tabs, real summary metrics, and dense applicant tabl
   expect(screen.getByRole('heading', { name: '지원자 12' })).toBeInTheDocument()
   expect(screen.queryByRole('region', { name: '요약 지표' })).not.toBeInTheDocument()
   expect(screen.queryByText('채용 단계 보드')).not.toBeInTheDocument()
+})
+
+test('the list starts with applicants in recruiting, late ones first, and 종료 포함 or a name search brings back ended ones', async () => {
+  window.history.replaceState(null, '', '/?layout=table&mine=0')
+  const [onTime, late, ended] = createSeedApplicants(3).map((item, index) => ({
+    ...item,
+    stage: index === 2 ? ('REJECTED' as const) : ('DOCUMENT_REVIEW' as const),
+    dueDate: index === 1 ? '2026-01-01' : undefined,
+    followUps: [],
+  }))
+  renderApp([onTime!, late!, ended!])
+  await screen.findByRole('table', { name: '지원자 목록' })
+  const ids = () => tableRows().map((row) => row.getAttribute('data-applicant-id'))
+  // The stage chips and the sort select of the earlier list are gone: the order is always by urgency.
+  expect(screen.queryByRole('navigation', { name: '단계별 지원자 필터' })).not.toBeInTheDocument()
+  expect(screen.queryByLabelText('정렬')).not.toBeInTheDocument()
+  expect(ids()).toEqual([late!.id, onTime!.id])
+  expect(within(applicantRow(late!.name)).getAllByRole('cell')[1]).toHaveTextContent(/일 지연$/)
+  fireEvent.click(filterBox('종료 포함'))
+  expect(ids()).toEqual([late!.id, onTime!.id, ended!.id])
+  expect(window.location.search).toBe('?layout=table&mine=0&closed=1')
+  fireEvent.click(filterBox('종료 포함'))
+  expect(ids()).toEqual([late!.id, onTime!.id])
+  fireEvent.change(screen.getByLabelText('이름 검색'), { target: { value: ended!.name } })
+  expect(ids()).toEqual([ended!.id])
 })
 
 test('renders the header and tabs before applicants load, with empty tab badges', async () => {
@@ -219,7 +288,7 @@ test('keeps the header and tabs when applicants fail to load', async () => {
       <App />
     </QueryClientProvider>,
   )
-  expect(await screen.findByRole('alert')).toHaveTextContent('지원자 정보를 불러오지 못했습니다.')
+  expect(await screen.findByRole('alert')).toHaveTextContent(/^불러오기 실패다시 시도$/)
   expect(screen.getByRole('heading', { level: 1, name: '채용 관리' })).toBeInTheDocument()
   expect(screen.getByRole('navigation', { name: '주 메뉴' })).toBeInTheDocument()
   expect(screen.getByRole('button', { name: '다시 시도' })).toBeEnabled()
@@ -248,8 +317,9 @@ test('orders calendar week buttons as previous, today, next', async () => {
   expect(names[1].compareDocumentPosition(names[2]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
 })
 
-test('combines owner, no-schedule, and overdue filters and resets them', async () => {
-  const applicants = createSeedApplicants(12)
+test('archive: combines owner, no-schedule, and overdue filters and resets them', async () => {
+  openArchive()
+  const applicants = archived(createSeedApplicants(12))
   renderApp(applicants)
 
   await screen.findByRole('table', { name: '지원자 목록' })
@@ -266,14 +336,15 @@ test('combines owner, no-schedule, and overdue filters and resets them', async (
 test('opens the context-preserving detail panel and restores trigger focus', async () => {
   renderApp(createSeedApplicants(1))
   const table = await screen.findByRole('table', { name: '지원자 목록' })
-  const trigger = within(table).getByRole('button', { name: /지원자 상세 보기: 김민지/ })
+  const trigger = applicantRow('김민지')
   fireEvent.click(trigger)
 
-  expect(screen.getByRole('dialog', { name: /김민지/ })).toBeInTheDocument()
-  expect(screen.getByText('타임라인')).toBeInTheDocument()
   const detail = screen.getByRole('dialog', { name: /김민지/ })
-  expect(within(detail).getAllByText('Frontend Engineer').length).toBeGreaterThan(0)
+  expect(within(detail).getByRole('heading', { name: '이력' })).toBeInTheDocument()
+  expect(within(detail).getAllByText('프론트엔드 개발자').length).toBeGreaterThan(0)
   expect(within(detail).queryByText('position-frontend')).not.toBeInTheDocument()
+  // The panel covers the list instead of replacing it.
+  expect(table).toBeInTheDocument()
   fireEvent.click(screen.getByRole('button', { name: '상세 패널 닫기' }))
   expect(document.activeElement).toBe(trigger)
 })
@@ -282,50 +353,52 @@ test('moves ordinary stages without a confirmation and shows the updated row', a
   setMockApiTestConfig({ delayMs: 0, failureRate: 0 })
   saveApplicants(createSeedApplicants(1))
   renderApp(createSeedApplicants(1))
-  const action = await screen.findByRole('button', { name: '면접 진행 · 김민지 · applicant-001' })
-  expect(action).toHaveTextContent('면접 진행')
-  expect(action).not.toHaveTextContent('면접으로 진행')
-  fireEvent.click(action)
+  await screen.findByRole('table', { name: '지원자 목록' })
+  const detail = openDetail('김민지')
+  expect(stageOptions(detail)).toEqual(['면접', '불합격'])
+  expect(stageSelect(detail)).toHaveValue('INTERVIEW')
+  move(detail)
 
   expect(screen.queryByRole('heading', { name: '단계 변경 확인' })).not.toBeInTheDocument()
   expect(await successToast()).toHaveTextContent('면접')
-  const offerAction = screen.getByRole('button', { name: '처우 협의 · 김민지 · applicant-001' })
-  expect(offerAction).toHaveTextContent('처우 협의')
-  expect(offerAction).not.toHaveTextContent('처우협의로 진행')
+  expect(stageCell('김민지')).toHaveTextContent('면접')
+  expect(stageOptions(detail)).toEqual(['처우협의', '불합격'])
+  expect(stageSelect(detail)).toHaveValue('OFFER')
 })
 
-test('offers exactly destination and rejection actions and requires a rejection reason', async () => {
+test('offers exactly destination and rejection stages and requires a rejection reason', async () => {
   setMockApiTestConfig({ delayMs: 0, failureRate: 0 })
   renderApp(createSeedApplicants(1))
-  const menu = await screen.findByRole('button', { name: '더 보기 · 김민지 · applicant-001' })
-  fireEvent.keyDown(menu, { key: 'Enter' })
-  const reject = await screen.findByRole('menuitem', {
-    name: '불합격 처리 · 김민지 · applicant-001',
-  })
-  expect(reject).toHaveTextContent('불합격 처리')
-  fireEvent.click(reject)
-  expect(await screen.findByRole('dialog')).toBeInTheDocument()
-  fireEvent.click(screen.getByRole('button', { name: '확인' }))
-  expect(screen.getByText('불합격 사유를 입력해 주세요.')).toBeInTheDocument()
-  fireEvent.change(screen.getByLabelText('불합격 사유'), { target: { value: '경력 요건 불일치' } })
-  fireEvent.click(screen.getByRole('button', { name: '확인' }))
+  await screen.findByRole('table', { name: '지원자 목록' })
+  const detail = openDetail('김민지')
+  expect(stageOptions(detail)).toEqual(['면접', '불합격'])
+  fireEvent.change(stageSelect(detail), { target: { value: 'REJECTED' } })
+  move(detail)
+  const confirm = within(await screen.findByRole('dialog', { name: '단계 변경 확인' }))
+  fireEvent.click(confirm.getByRole('button', { name: '확인' }))
+  expect(confirm.getByText('불합격 사유를 입력해 주세요.')).toBeInTheDocument()
+  fireEvent.change(confirm.getByLabelText('불합격 사유'), { target: { value: '경력 요건 불일치' } })
+  fireEvent.click(confirm.getByRole('button', { name: '확인' }))
   expect(await successToast()).toHaveTextContent('불합격')
-  expect(screen.queryByRole('button', { name: /불합격.*applicant-001/ })).not.toBeInTheDocument()
+  expect(stageCell('김민지')).toHaveTextContent('불합격')
+  // A rejected applicant has no further stage to move to.
+  expect(within(detail).queryByRole('group', { name: '현재 채용 단계' })).not.toBeInTheDocument()
 })
 
 test('reveals every Today queue item instead of silently clipping after eight', async () => {
+  const today = getLocalDateString()
   const applicants = createSeedApplicants(30).map((applicant) => ({
     ...applicant,
     stage: 'INTERVIEW' as const,
     schedule: {
       ...(applicant.schedule ?? {
-        date: '2026-09-08',
+        date: today,
         startTime: '09:00',
         endTime: '10:00',
         format: 'VIDEO' as const,
         interviewer: '김하나',
       }),
-      date: '2026-09-08',
+      date: today,
     },
   }))
   renderApp(applicants)
@@ -359,13 +432,13 @@ test('shows a positions retry error from Applicants rather than silently hiding 
   await waitFor(() => expect(requests).toBe(2))
 })
 
-test('toggles the detail from a unique applicant button and moves focus into the mobile-safe dialog', async () => {
+test('opens the detail from a unique applicant card and moves focus into the mobile-safe dialog', async () => {
+  window.history.replaceState(null, '', '/?mine=0')
   renderApp([
     { ...createSeedApplicants(1)[0], name: '동명이인' },
     { ...createSeedApplicants(2)[1], name: '동명이인' },
   ])
-  const table = await screen.findByRole('table', { name: '지원자 목록' })
-  const triggers = within(table).getAllByRole('button', { name: /지원자 상세 보기: 동명이인/ })
+  const triggers = await screen.findAllByRole('button', { name: /지원자 상세 보기: 동명이인/ })
   expect(new Set(triggers.map((trigger) => trigger.getAttribute('aria-label'))).size).toBe(2)
   fireEvent.click(triggers[0]!)
   const dialog = await screen.findByRole('dialog', { name: /동명이인/ })
@@ -376,8 +449,9 @@ test('toggles the detail from a unique applicant button and moves focus into the
   expect(document.activeElement).toBe(triggers[0])
   fireEvent.click(triggers[1]!)
   expect(screen.getByRole('dialog', { name: /동명이인/ })).toBeInTheDocument()
-  fireEvent.click(triggers[1]!)
+  closeDetail()
   expect(screen.queryByRole('dialog', { name: /동명이인/ })).not.toBeInTheDocument()
+  expect(document.activeElement).toBe(triggers[1])
 })
 
 test('requires confirmation only for terminal stage moves', async () => {
@@ -393,12 +467,11 @@ test('requires confirmation only for terminal stage moves', async () => {
     ),
   )
   renderApp([applicant])
-  const actionButton = await screen.findByRole('button', {
-    name: '최종 합격 · 김민지 · applicant-001',
-  })
-  expect(actionButton).toHaveTextContent('최종 합격')
-  expect(actionButton).not.toHaveTextContent('최종합격 처리')
-  fireEvent.click(actionButton)
+  await screen.findByRole('table', { name: '지원자 목록' })
+  const detail = openDetail('김민지')
+  expect(stageOptions(detail)).toEqual(['최종합격', '불합격'])
+  expect(stageSelect(detail)).toHaveValue('HIRED')
+  move(detail)
   expect(screen.getByRole('heading', { name: '단계 변경 확인' })).toBeInTheDocument()
   expect(screen.queryByText(/님을 .+으로 이동했습니다\./)).not.toBeInTheDocument()
   fireEvent.click(screen.getByRole('button', { name: '확인' }))
@@ -420,18 +493,18 @@ test('keeps terminal confirmation open in StrictMode and restores originating fo
     }),
   )
   renderApp([applicant], true)
-  const actionButton = await screen.findByRole('button', {
-    name: '최종 합격 · 김민지 · applicant-001',
-  })
+  await screen.findByRole('table', { name: '지원자 목록' })
+  const actionButton = moveRow(openDetail('김민지')).getByRole('button', { name: '이동' })
+  const confirmation = () => screen.getByRole('dialog', { name: '단계 변경 확인' })
 
   fireEvent.click(actionButton)
-  expect(screen.getByRole('dialog')).toBeInTheDocument()
-  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: '취소' }))
+  expect(confirmation()).toBeInTheDocument()
+  fireEvent.click(within(confirmation()).getByRole('button', { name: '취소' }))
   expect(document.activeElement).toBe(actionButton)
   expect(patchCount).toBe(0)
 
   fireEvent.click(actionButton)
-  fireEvent(screen.getByRole('dialog'), new Event('cancel', { cancelable: true }))
+  fireEvent(confirmation(), new Event('cancel', { cancelable: true }))
   expect(document.activeElement).toBe(actionButton)
   expect(patchCount).toBe(0)
 })
@@ -458,7 +531,7 @@ test('exposes Today, Calendar, and Positions operations views', async () => {
   )
   expect(screen.getByRole('heading', { name: '포지션' })).toBeInTheDocument()
   expect(
-    within(screen.getByRole('table', { name: '포지션 목록' })).getByText('Frontend Engineer'),
+    within(screen.getByRole('table', { name: '포지션 목록' })).getByText('프론트엔드 개발자'),
   ).toBeInTheDocument()
 })
 
@@ -481,7 +554,7 @@ test('retries applicants after one initial failure and exposes the active refetc
       <App />
     </QueryClientProvider>,
   )
-  expect(await screen.findByRole('alert')).toHaveTextContent('지원자 정보를 불러오지 못했습니다.')
+  expect(await screen.findByRole('alert')).toHaveTextContent('불러오기 실패')
   const retryButton = screen.getByRole('button', { name: '다시 시도' })
   fireEvent.click(retryButton)
   await waitFor(() => expect(retryButton).toBeDisabled())
@@ -504,18 +577,21 @@ test('keeps optimistic rollback scoped to the failed applicant', async () => {
     }),
   )
   renderApp(applicants)
-  const firstAction = await screen.findByRole('button', {
-    name: '면접 진행 · 김민지 · applicant-001',
-  })
-  fireEvent.click(firstAction)
-  const secondAction = screen.getByRole('button', { name: '처우 협의 · Alex Kim · applicant-002' })
-  fireEvent.click(secondAction)
+  await screen.findByRole('table', { name: '지원자 목록' })
+  const first = openDetail('김민지')
+  expect(stageSelect(first)).toHaveValue('INTERVIEW')
+  move(first)
+  closeDetail()
+  const second = openDetail('이하은')
+  expect(stageSelect(second)).toHaveValue('OFFER')
+  move(second)
   await waitFor(() => expect(patchCount).toBe(2))
   const failure = await screen.findByText(/이전 상태로 복원했습니다/)
   expect(failure).toHaveTextContent('김민지님의 단계 저장에 실패해 이전 상태로 복원했습니다.')
   expect(failure).not.toHaveTextContent('applicant-')
   const success = screen.getByText(/님을 .+으로 이동했습니다\.|님의 피드백을 저장했습니다\./)
-  expect(success).toHaveTextContent('Alex Kim')
+  expect(success).toHaveTextContent('이하은')
+  expect(stageCell('김민지')).toHaveTextContent('서류검토')
   fireEvent.click(within(failure.closest('li')!).getByRole('button', { name: '알림 닫기' }))
   await waitFor(() => expect(failure).not.toBeInTheDocument())
   expect(success).toBeInTheDocument()
@@ -526,8 +602,8 @@ test('submits the current-stage feedback from the detail panel', async () => {
   const feedbackApplicant = createSeedApplicants(1)[0]!
   feedbackApplicant.evaluations![0].status = 'PENDING'
   renderApp([feedbackApplicant])
-  const table = await screen.findByRole('table', { name: '지원자 목록' })
-  fireEvent.click(within(table).getByRole('button', { name: /지원자 상세 보기: 김민지/ }))
+  await screen.findByRole('table', { name: '지원자 목록' })
+  openDetail('김민지')
 
   const form = screen.getByRole('form', { name: '서류검토 피드백' })
   fireEvent.change(within(form).getByLabelText('평가자'), { target: { value: '이서준' } })
@@ -554,8 +630,8 @@ test('keeps feedback input after a failed save', async () => {
   const feedbackApplicant = createSeedApplicants(1)[0]!
   feedbackApplicant.evaluations![0].status = 'PENDING'
   renderApp([feedbackApplicant])
-  const table = await screen.findByRole('table', { name: '지원자 목록' })
-  fireEvent.click(within(table).getByRole('button', { name: /지원자 상세 보기: 김민지/ }))
+  await screen.findByRole('table', { name: '지원자 목록' })
+  openDetail('김민지')
 
   const form = screen.getByRole('form', { name: '서류검토 피드백' })
   fireEvent.change(within(form).getByLabelText('점수'), { target: { value: '88' } })
@@ -594,8 +670,8 @@ test('blocks duplicate feedback submissions for the same applicant', async () =>
     }),
   )
   renderApp([applicant])
-  const table = await screen.findByRole('table', { name: '지원자 목록' })
-  fireEvent.click(within(table).getByRole('button', { name: /지원자 상세 보기: 김민지/ }))
+  await screen.findByRole('table', { name: '지원자 목록' })
+  openDetail('김민지')
 
   const form = screen.getByRole('form', { name: '서류검토 피드백' })
   fireEvent.change(within(form).getByLabelText('점수'), { target: { value: '88' } })
@@ -617,8 +693,9 @@ const tableRows = () =>
     .slice(1)
 const pageStatus = () => screen.getByRole('status', { name: '지원자 페이지 상태' })
 
-test('places display size and result range between stage filters and the table, with page navigation below', async () => {
-  renderApp(createSeedApplicants(240))
+test('archive: places display size and result range between stage filters and the table, with page navigation below', async () => {
+  openArchive()
+  renderApp(archived(createSeedApplicants(240)))
   const table = await screen.findByRole('table', { name: '지원자 목록' })
   const stages = screen.getByRole('navigation', { name: '단계별 지원자 필터' })
   const select = screen.getByLabelText('페이지당 표시')
@@ -632,9 +709,9 @@ test('places display size and result range between stage filters and the table, 
 
 test('pages all 240 IDs once without fetching or changing the full cache/storage', async () => {
   const applicants = createSeedApplicants(240)
-  const storageBefore = localStorage.getItem('recruitment-pipeline-board:applicants:v1')
+  const storageBefore = localStorage.getItem('recruitment-pipeline-board:applicants:v2')
   const app = renderApp(applicants)
-  const table = await screen.findByRole('table', { name: '지원자 목록' })
+  await screen.findByRole('table', { name: '지원자 목록' })
   const pager = within(screen.getByRole('navigation', { name: '지원자 페이지 탐색' }))
   expect(tableRows().length).toBe(20)
   expect(pageStatus()).toHaveTextContent('총 240명')
@@ -643,20 +720,17 @@ test('pages all 240 IDs once without fetching or changing the full cache/storage
   expect(pager.getByRole('button', { name: '이전 페이지' })).toBeDisabled()
   const ids: string[] = []
   for (let page = 1; page <= 12; page += 1) {
-    ids.push(
-      ...within(table)
-        .getAllByRole('button', { name: /^지원자 상세 보기:/ })
-        .map((button) => button.getAttribute('aria-label')!.split(' · ').at(-1)!),
-    )
+    ids.push(...tableRows().map((row) => row.getAttribute('data-applicant-id')!))
     if (page < 12) fireEvent.click(pager.getByRole('button', { name: '다음 페이지' }))
   }
-  expect(ids).toEqual(applicants.map(({ id }) => id))
+  // Every applicant once, most urgent first.
+  expect(ids).toEqual(sortByUrgency(applicants).map(({ id }) => id))
   expect(pageStatus()).toHaveTextContent('총 240명 · 221–240명')
   expect(pager.getByRole('button', { name: '다음 페이지' })).toBeDisabled()
   expect(document.activeElement).toBe(screen.getByRole('heading', { name: /^지원자 \d/ }))
   expect(app.applicantRequests()).toBe(1)
   expect(app.queryClient.getQueryData(applicantsQueryKey)).toEqual(applicants)
-  expect(localStorage.getItem('recruitment-pipeline-board:applicants:v1')).toBe(storageBefore)
+  expect(localStorage.getItem('recruitment-pipeline-board:applicants:v2')).toBe(storageBefore)
 }, 10_000)
 
 test.each([50, 100])(
@@ -681,15 +755,44 @@ test.each([50, 100])(
   10_000,
 )
 
-test.each(['이름 검색', '직무', '담당자', '포지션', '단계', '일정 없음', '기한 초과', '초기화'])(
-  'resets the page at the %s change event',
+test.each(['이름 검색', '포지션', '내 담당만', '급한 것만', '종료 포함', '필터 초기화'])(
+  'resets the page at the %s change event and keeps the page size',
   async (filter) => {
     renderApp(createSeedApplicants(240))
+    await screen.findByRole('table', { name: '지원자 목록' })
+    fireEvent.change(screen.getByLabelText('페이지당 표시'), { target: { value: '50' } })
+    fireEvent.click(screen.getByRole('button', { name: '다음 페이지' }))
+    expect(pageStatus()).toHaveTextContent('2 / 5 페이지')
+    if (filter === '이름 검색') {
+      const control = screen.getByLabelText(filter)
+      control.focus()
+      fireEvent.change(control, { target: { value: '김' } })
+      expect(document.activeElement).toBe(control)
+    } else if (filter === '포지션')
+      fireEvent.click(
+        within(screen.getByRole('group', { name: '포지션' })).getByRole('button', {
+          name: /^프론트엔드 개발자/,
+        }),
+      )
+    else if (filter === '필터 초기화') fireEvent.click(screen.getByRole('button', { name: filter }))
+    else fireEvent.click(filterBox(filter))
+    const address = new URLSearchParams(window.location.search)
+    expect(address.get('page')).toBeNull()
+    expect(address.get('size')).toBe('50')
+    expect(pageStatus()).not.toHaveTextContent('2 /')
+  },
+)
+
+test.each(['이름 검색', '직무', '담당자', '포지션', '단계', '일정 없음', '기한 초과', '초기화'])(
+  'archive: resets the page at the %s change event',
+  async (filter) => {
+    openArchive()
+    renderApp(archived(createSeedApplicants(240)))
     await screen.findByRole('table', { name: '지원자 목록' })
     fireEvent.click(screen.getByRole('button', { name: '다음 페이지' }))
     if (['담당자', '포지션', '일정 없음', '기한 초과'].includes(filter)) openFilters()
     if (filter === '초기화') {
-      fireEvent.change(screen.getByLabelText('직무'), { target: { value: 'Frontend Developer' } })
+      fireEvent.change(screen.getByLabelText('직무'), { target: { value: '프론트엔드 개발자' } })
       fireEvent.click(screen.getByRole('button', { name: '다음 페이지' }))
       expect(pageStatus()).toHaveTextContent('2 /')
     }
@@ -700,7 +803,7 @@ test.each(['이름 검색', '직무', '담당자', '포지션', '단계', '일�
     else {
       const value = {
         '이름 검색': '김',
-        직무: 'Frontend Developer',
+        직무: '프론트엔드 개발자',
         담당자: '김하나',
         포지션: 'position-frontend',
       }[filter]
@@ -709,8 +812,11 @@ test.each(['이름 검색', '직무', '담당자', '포지션', '단계', '일�
       fireEvent.change(control, { target: { value } })
       expect(document.activeElement).toBe(control)
     }
-    expect(pageStatus()).toHaveTextContent('1 /')
-    expect(screen.getByLabelText('페이지당 표시')).toHaveValue('20')
+    // Page one and the default size leave the address; 일정 없음 and 기한 초과 match no archived record here.
+    const address = new URLSearchParams(window.location.search)
+    expect(address.get('page')).toBeNull()
+    expect(address.get('size')).toBeNull()
+    expect(pageStatus()).not.toHaveTextContent('2 /')
   },
 )
 
@@ -755,17 +861,51 @@ test('applies position navigation with page one while preserving page size', asy
     }),
   )
   fireEvent.click(screen.getAllByRole('button', { name: '지원자 보기' })[0]!)
-  openFilters()
-  expect(screen.getByLabelText('포지션')).toHaveValue(SEED_POSITIONS[0]!.id)
+  // The positions tab counts every owner, so the list it opens shows them all: 내 담당만 is off.
+  expect(
+    within(screen.getByRole('group', { name: '포지션' })).getByRole('button', {
+      name: new RegExp(`^${SEED_POSITIONS[0]!.title}`),
+    }),
+  ).toHaveAttribute('aria-pressed', 'true')
   expect(screen.getByLabelText('이름 검색')).toHaveValue('')
   expect(pageStatus()).toHaveTextContent('1 / 1 페이지')
-  expect(screen.getByLabelText('페이지당 표시')).toHaveValue('50')
+  expect(window.location.search).toBe(
+    `?layout=table&position=${SEED_POSITIONS[0]!.id}&mine=0&size=50`,
+  )
 })
 
 test.each([1, 20])(
-  'shows a disabled pager for %i applicants and hides it on filtered empty',
+  'shows no pager for %i applicants, which fit one page of any size, and 없음 for a filtered-out list',
   async (size) => {
     renderApp(createSeedApplicants(size))
+    await screen.findByRole('table', { name: '지원자 목록' })
+    expect(screen.queryByRole('navigation', { name: '지원자 페이지 탐색' })).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('페이지당 표시')).not.toBeInTheDocument()
+    expect(pageStatus()).toHaveTextContent(`총 ${size}명 · 1–${size}명 · 1 / 1 페이지`)
+    fireEvent.change(screen.getByLabelText('이름 검색'), { target: { value: '없는 지원자' } })
+    expect(screen.getByText('없음')).toBeInTheDocument()
+    expect(screen.queryByRole('table')).not.toBeInTheDocument()
+    expect(pageStatus()).toHaveTextContent('총 0명')
+    expect(screen.queryByText(/1–0명|1 \/ 0 페이지/)).not.toBeInTheDocument()
+  },
+)
+
+test('shows the pager below the table from the 21st applicant on', async () => {
+  renderApp(createSeedApplicants(21))
+  const table = await screen.findByRole('table', { name: '지원자 목록' })
+  const pager = screen.getByRole('navigation', { name: '지원자 페이지 탐색' })
+  for (const control of [screen.getByLabelText('페이지당 표시'), pager])
+    expect(table.compareDocumentPosition(control) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  expect(within(pager).getByRole('button', { name: '이전 페이지' })).toBeDisabled()
+  expect(within(pager).getByRole('button', { name: '다음 페이지' })).toBeEnabled()
+  expect(pageStatus()).toHaveTextContent('총 21명 · 1–20명 · 1 / 2 페이지')
+})
+
+test.each([1, 20])(
+  'archive: shows a disabled pager for %i applicants and hides it on filtered empty',
+  async (size) => {
+    openArchive()
+    renderApp(archived(createSeedApplicants(size)))
     await screen.findByRole('table', { name: '지원자 목록' })
     expect(screen.getByRole('navigation', { name: '지원자 페이지 탐색' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '이전 페이지' })).toBeDisabled()
@@ -778,15 +918,21 @@ test.each([1, 20])(
   },
 )
 
-test('preserves the dedicated original-empty state', async () => {
+test('an empty list and each empty column say 없음', async () => {
   renderApp([])
-  expect(
-    await screen.findByRole('heading', { name: '등록된 지원자가 없습니다.' }),
-  ).toBeInTheDocument()
+  expect(await screen.findByText('없음')).toBeInTheDocument()
+  expect(screen.queryByRole('table')).not.toBeInTheDocument()
   expect(screen.queryByRole('navigation', { name: '지원자 페이지 탐색' })).not.toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: '보드' }))
+  // 종료 포함 is on here, so all five columns are open.
+  for (const column of screen.getAllByRole('region', { name: /0명$/ }))
+    expect(column).toHaveTextContent(/없음$/)
+  expect(screen.getAllByRole('region', { name: /0명$/ })).toHaveLength(5)
 })
 
 test('clamps the vanished last page, keeps detail and failed rollback, and restores fallback focus', async () => {
+  // Without 종료 포함 a rejected applicant leaves the list, which empties the last page.
+  window.history.replaceState(null, '', '/?layout=table&mine=0')
   const applicants = createSeedApplicants(21).map((applicant) => ({
     ...applicant,
     stage: 'DOCUMENT_REVIEW' as const,
@@ -803,23 +949,21 @@ test('clamps the vanished last page, keeps detail and failed rollback, and resto
   )
   const app = renderApp(applicants)
   await screen.findByRole('table', { name: '지원자 목록' })
-  fireEvent.click(screen.getByRole('button', { name: /^서류검토 / }))
   fireEvent.click(screen.getByRole('button', { name: '다음 페이지' }))
-  const last = applicants[20]!
-  fireEvent.click(
-    screen.getByRole('button', { name: `지원자 상세 보기: ${last.name} · ${last.id}` }),
-  )
-  const detail = screen.getByRole('dialog')
-  fireEvent.click(
-    within(detail).getByRole('button', { name: `면접 진행 · ${last.name} · ${last.id}` }),
-  )
+  const last = sortByUrgency(applicants).at(-1)!
+  expect(tableRows().map((row) => row.getAttribute('data-applicant-id'))).toEqual([last.id])
+  const detail = openDetail(last.name)
+  fireEvent.change(stageSelect(detail), { target: { value: 'REJECTED' } })
+  move(detail)
+  const confirm = within(await screen.findByRole('dialog', { name: '단계 변경 확인' }))
+  fireEvent.change(confirm.getByLabelText('불합격 사유'), { target: { value: '경력 요건 불일치' } })
+  fireEvent.click(confirm.getByRole('button', { name: '확인' }))
   await waitFor(() => expect(pageStatus()).toHaveTextContent('1 / 1 페이지'))
   expect(tableRows().length).toBe(20)
-  expect(
-    within(within(detail).getByRole('heading', { name: last.name }).parentElement!).getByText(
-      '면접',
-    ),
-  ).toBeInTheDocument()
+  // The open panel follows the optimistic stage: the rejection line replaces the steps and the move row.
+  expect(within(detail).queryByRole('list', { name: '전형' })).not.toBeInTheDocument()
+  expect(within(detail).getByText(/^서류에서 불합격/)).toHaveTextContent('경력 요건 불일치')
+  expect(within(detail).queryByRole('group', { name: '현재 채용 단계' })).not.toBeInTheDocument()
   expect(detail).toContainElement(document.activeElement as HTMLElement)
   await waitFor(() => expect(release).toBeTypeOf('function'))
   release?.()
@@ -829,32 +973,42 @@ test('clamps the vanished last page, keeps detail and failed rollback, and resto
   expect(pageStatus()).toHaveTextContent('1 / 2 페이지')
   expect(tableRows().length).toBe(20)
   expect(app.queryClient.getQueryData(applicantsQueryKey)).toEqual(applicants)
+  expect(within(detail).getByRole('list', { name: '전형' })).toBeInTheDocument()
+  expect(stageSelect(detail)).toBeEnabled()
   fireEvent.click(screen.getByRole('button', { name: '상세 패널 닫기' }))
   expect(document.activeElement).toBe(screen.getByRole('heading', { name: /^지원자 \d/ }))
   fireEvent.click(screen.getByRole('button', { name: '다음 페이지' }))
   expect(tableRows().length).toBe(1)
 })
 
-test('restores heading focus when a focused action row disappears and preserves unrelated input focus', async () => {
+test('restores heading focus when the row that opened the panel disappears and preserves unrelated input focus', async () => {
   const applicants = createSeedApplicants(21).map((applicant) => ({
     ...applicant,
     stage: 'DOCUMENT_REVIEW' as const,
     evaluations: [{ ...applicant.evaluations![0], type: 'SCREEN' as const }],
   }))
-  const last = applicants[20]!
+  const last = sortByUrgency(applicants).at(-1)!
   server.use(
     http.patch('*/api/applicants/:applicantId/stage', () =>
-      HttpResponse.json({ ...last, stage: 'INTERVIEW' }),
+      HttpResponse.json({ ...last, stage: 'REJECTED' }),
     ),
   )
+  // Without 종료 포함 a rejected applicant leaves the list.
+  window.history.replaceState(null, '', '/?layout=table&mine=0')
   renderApp(applicants)
   await screen.findByRole('table', { name: '지원자 목록' })
-  fireEvent.click(screen.getByRole('button', { name: /^서류검토 / }))
   fireEvent.click(screen.getByRole('button', { name: '다음 페이지' }))
-  const action = screen.getByRole('button', { name: `면접 진행 · ${last.name} · ${last.id}` })
-  action.focus()
-  fireEvent.click(action)
+  const row = applicantRow(last.name)
+  row.focus()
+  fireEvent.keyDown(row, { key: 'Enter' })
+  const detail = screen.getByRole('dialog', { name: new RegExp(last.name) })
+  fireEvent.change(stageSelect(detail), { target: { value: 'REJECTED' } })
+  move(detail)
+  const confirm = within(await screen.findByRole('dialog', { name: '단계 변경 확인' }))
+  fireEvent.change(confirm.getByLabelText('불합격 사유'), { target: { value: '경력 요건 불일치' } })
+  fireEvent.click(confirm.getByRole('button', { name: '확인' }))
   await waitFor(() => expect(pageStatus()).toHaveTextContent('1 / 1 페이지'))
+  closeDetail()
   expect(document.activeElement).toBe(screen.getByRole('heading', { name: /^지원자 \d/ }))
   const input = screen.getByLabelText('이름 검색')
   input.focus()
@@ -863,9 +1017,17 @@ test('restores heading focus when a focused action row disappears and preserves 
 })
 
 test('allows page navigation while pending, blocks the same ID, and rolls back only A after B succeeds on another page', async () => {
-  const applicants = createSeedApplicants(21)
+  // Nothing is due, so the urgency order is the fixture's own and a move cannot push a row to the other page.
+  const applicants = createSeedApplicants(21).map((applicant) => ({
+    ...applicant,
+    stage: 'DOCUMENT_REVIEW' as const,
+    evaluations: [{ ...applicant.evaluations![0], type: 'SCREEN' as const }],
+    dueDate: undefined,
+    followUps: [],
+  }))
   const first = applicants[0]!,
     last = applicants[20]!
+  expect(sortByUrgency(applicants)).toEqual(applicants)
   const releases = new Map<string, () => void>()
   let patches = 0
   server.use(
@@ -881,22 +1043,32 @@ test('allows page navigation while pending, blocks the same ID, and rolls back o
     }),
   )
   const app = renderApp(applicants)
-  const action = await screen.findByRole('button', {
-    name: `면접 진행 · ${first.name} · ${first.id}`,
-  })
+  await screen.findByRole('table', { name: '지원자 목록' })
+  const firstDetail = openDetail(first.name)
+  expect(stageSelect(firstDetail)).toHaveValue('INTERVIEW')
+  const action = moveRow(firstDetail).getByRole('button', { name: '이동' })
   fireEvent.click(action)
   fireEvent.click(action)
   await waitFor(() => expect(releases.has(first.id)).toBe(true))
   expect(action).toBeDisabled()
+  closeDetail()
   fireEvent.click(screen.getByRole('button', { name: '다음 페이지' }))
-  fireEvent.click(screen.getByRole('button', { name: `면접 진행 · ${last.name} · ${last.id}` }))
+  const lastDetail = openDetail(last.name)
+  expect(stageSelect(lastDetail)).toHaveValue('INTERVIEW')
+  move(lastDetail)
   await waitFor(() => expect(releases.has(last.id)).toBe(true))
   releases.get(last.id)!()
   await successToast()
+  closeDetail()
   fireEvent.click(screen.getByRole('button', { name: '이전 페이지' }))
-  expect(
-    screen.getByRole('button', { name: `처우 협의 · ${first.name} · ${first.id}` }),
-  ).toBeDisabled()
+  // The pending applicant shows its optimistic stage and cannot start another move.
+  expect(applicantRow(first.name)).toHaveAttribute('aria-busy', 'true')
+  expect(stageCell(first.name)).toHaveTextContent('면접')
+  const pending = openDetail(first.name)
+  expect(stageSelect(pending)).toHaveValue('OFFER')
+  expect(stageSelect(pending)).toBeDisabled()
+  expect(moveRow(pending).getByRole('button', { name: '저장 중' })).toBeDisabled()
+  closeDetail()
   fireEvent.click(screen.getByRole('button', { name: '다음 페이지' }))
   releases.get(first.id)!()
   expect(await screen.findByText(/이전 상태로 복원했습니다/)).toHaveTextContent(first.name)
@@ -912,18 +1084,26 @@ test('allows page navigation while pending, blocks the same ID, and rolls back o
   expect(app.applicantRequests()).toBe(1)
 })
 
-test('uses compact applicant summary and keeps full metrics on other tabs', async () => {
-  renderApp(createSeedApplicants(240))
+test('counts applicants in recruiting in the position strip and keeps full metrics on the today tab', async () => {
+  const applicants = createSeedApplicants(240)
+  renderApp(applicants)
   await screen.findByRole('table', { name: '지원자 목록' })
   expect(screen.getByRole('heading', { name: '지원자 240' })).toBeInTheDocument()
   expect(screen.queryByRole('region', { name: '요약 지표' })).not.toBeInTheDocument()
-  expect(screen.getByText(/진행 중 .*평가 대기/)).toBeInTheDocument()
+  // The summary line of the earlier screen is gone; the first cell of the strip carries the count.
+  expect(screen.queryByText(/진행 중 .*평가 대기/)).not.toBeInTheDocument()
+  expect(
+    within(screen.getByRole('group', { name: '포지션' })).getByRole('button', {
+      name: /^전체 포지션/,
+    }),
+  ).toHaveTextContent(`진행 ${applicants.filter(isRecruiting).length}`)
   fireEvent.click(screen.getByRole('button', { name: /^오늘 할 일/ }))
   expect(screen.getByRole('region', { name: '요약 지표' })).toBeInTheDocument()
 })
 
-test('keeps advanced filters effective when collapsed and restores focus after the last chip removal', async () => {
-  renderApp(createSeedApplicants(240))
+test('archive: keeps advanced filters effective when collapsed and restores focus after the last chip removal', async () => {
+  openArchive()
+  renderApp(archived(createSeedApplicants(240)))
   await screen.findByRole('table', { name: '지원자 목록' })
   expect(screen.queryByLabelText('담당자')).not.toBeInTheDocument()
   fireEvent.click(screen.getByRole('button', { name: /추가 필터/ }))
@@ -941,15 +1121,15 @@ test('keeps advanced filters effective when collapsed and restores focus after t
   await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText('이름 검색')))
 })
 
-test('opens detail from a general cell and row space but excludes selected text and actions', async () => {
+test('opens detail from a general cell, the row, and Enter or Space on the row, but not while text is selected', async () => {
   renderApp(createSeedApplicants(1))
   const table = await screen.findByRole('table', { name: '지원자 목록' })
   const row = within(table).getAllByRole('row')[1]!
-  const trigger = within(row).getByRole('button', { name: /지원자 상세 보기:/ })
+  expect(within(row).queryByRole('button')).not.toBeInTheDocument()
   fireEvent.click(within(row).getByText('김하나'))
   expect(screen.getByRole('dialog')).toBeInTheDocument()
   fireEvent.click(screen.getByRole('button', { name: '상세 패널 닫기' }))
-  expect(document.activeElement).toBe(trigger)
+  expect(document.activeElement).toBe(row)
   fireEvent.click(row)
   fireEvent.click(screen.getByRole('button', { name: '상세 패널 닫기' }))
   const selection = window.getSelection()!
@@ -961,48 +1141,79 @@ test('opens detail from a general cell and row space but excludes selected text 
   fireEvent.click(row)
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   selection.removeAllRanges()
-  fireEvent.keyDown(within(row).getByRole('button', { name: /더 보기/ }), { key: 'Enter' })
-  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
-  expect(screen.getByRole('menuitem', { name: /불합격 처리/ })).toBeInTheDocument()
+  // PR #40 R1: Space opens the row as Enter does, and is consumed so that the page does not scroll.
+  const space = createEvent.keyDown(row, { key: ' ' })
+  fireEvent(row, space)
+  expect(space.defaultPrevented).toBe(true)
+  expect(screen.getByRole('dialog')).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: '상세 패널 닫기' }))
+  expect(document.activeElement).toBe(row)
+  fireEvent.keyDown(row, { key: 'Enter' })
+  expect(screen.getByRole('dialog')).toBeInTheDocument()
 })
 
-test('sorts before pagination, resets sort changes, and preserves sort and size across filters and tabs', async () => {
-  const applicants: Applicant[] = createSeedApplicants(60).map((item, index) => ({
+test('PR #40 R1: rows of applicants with the same name carry their own ID as the accessible description', async () => {
+  const [a, b] = createSeedApplicants(2).map((item) => ({ ...item, name: '동명이인' }))
+  renderApp([a!, b!])
+  await screen.findByRole('table', { name: '지원자 목록' })
+  const rows = tableRows()
+  expect(rows).toHaveLength(2)
+  for (const row of rows) {
+    expect(row).toHaveAccessibleDescription(row.getAttribute('data-applicant-id')!)
+    // The ID is for the description only: it is not drawn in the row.
+    expect(within(row).getByText(row.getAttribute('data-applicant-id')!)).not.toBeVisible()
+  }
+  expect(new Set(rows.map((row) => row.getAttribute('aria-describedby'))).size).toBe(2)
+})
+
+test('PR #40 R1: the stage correction notice names the 기록 section of the panel', async () => {
+  renderApp(createSeedApplicants(1))
+  await screen.findByRole('table', { name: '지원자 목록' })
+  const detail = openDetail('김민지')
+  expect(within(detail).getByText(/^기록 \d+$/, { selector: 'summary' })).toBeInTheDocument()
+  fireEvent.click(within(detail).getByRole('button', { name: '단계 수정' }))
+  expect(await screen.findByRole('dialog', { name: '단계 수정 확인' })).toHaveTextContent(
+    '수정 내역은 기록에 남습니다.',
+  )
+})
+
+test('archive: sorts before pagination, resets sort changes, and preserves sort and size across filters and tabs', async () => {
+  openArchive()
+  const applicants: Applicant[] = archived(createSeedApplicants(60)).map((item, index) => ({
     ...item,
     stage: 'DOCUMENT_REVIEW' as const,
     appliedAt: new Date(Date.UTC(2026, 0, index + 1)).toISOString(),
     dueDate: undefined,
   }))
-  applicants[0]!.dueDate = '2026-01-01'
+  // An archived record has no work of its own; a talent-pool reconnect date is what can be due.
+  applicants[0] = { ...applicants[0]!, talentPool: true, reconnectDate: '2026-01-01' }
   const app = renderApp(applicants)
   await screen.findByRole('table', { name: '지원자 목록' })
-  expect(
-    within(tableRows()[0]!).getByRole('button', { name: /지원자 상세 보기:/ }),
-  ).toHaveAccessibleName(`지원자 상세 보기: ${applicants[59]!.name} · ${applicants[59]!.id}`)
+  expect(tableRows()[0]).toHaveAttribute('data-applicant-id', applicants[59]!.id)
   fireEvent.click(screen.getByRole('button', { name: '다음 페이지' }))
   const sort = screen.getByLabelText('정렬')
   sort.focus()
   fireEvent.change(sort, { target: { value: 'DUE' } })
   expect(pageStatus()).toHaveTextContent('1 / 3 페이지')
   expect(document.activeElement).toBe(sort)
-  expect(
-    within(tableRows()[0]!).getByRole('button', { name: /지원자 상세 보기:/ }),
-  ).toHaveAccessibleName(`지원자 상세 보기: ${applicants[0]!.name} · ${applicants[0]!.id}`)
+  expect(tableRows()[0]).toHaveAttribute('data-applicant-id', applicants[0]!.id)
   fireEvent.change(sort, { target: { value: 'OVERDUE' } })
   fireEvent.change(screen.getByLabelText('페이지당 표시'), { target: { value: '50' } })
-  fireEvent.change(screen.getByLabelText('직무'), { target: { value: 'Frontend Developer' } })
+  fireEvent.change(screen.getByLabelText('직무'), { target: { value: '프론트엔드 개발자' } })
   fireEvent.click(screen.getByRole('button', { name: '초기화' }))
   expect(screen.getByLabelText('정렬')).toHaveValue('OVERDUE')
   expect(screen.getByLabelText('페이지당 표시')).toHaveValue('50')
   fireEvent.click(screen.getByRole('button', { name: '다음 페이지' }))
+  expect(pageStatus()).toHaveTextContent('2 / 2 페이지')
   fireEvent.click(screen.getByRole('button', { name: /^오늘 할 일/ }))
   fireEvent.click(
     within(screen.getByRole('navigation', { name: '주 메뉴' })).getByRole('button', {
-      name: /^지원자/,
+      name: /^보관·인재풀/,
     }),
   )
-  expect(pageStatus()).toHaveTextContent('2 / 2 페이지')
+  // The page is shared with the applicants list, which clamps it on the way; sort and size stay.
   expect(screen.getByLabelText('정렬')).toHaveValue('OVERDUE')
+  expect(screen.getByLabelText('페이지당 표시')).toHaveValue('50')
   expect(app.queryClient.getQueryData(applicantsQueryKey)).toEqual(applicants)
   expect(app.applicantRequests()).toBe(1)
 })
@@ -1029,44 +1240,36 @@ test('keeps failure A after success B expires and replaces only A on retry, with
   )
   renderApp(applicants, true)
   await screen.findByRole('table', { name: '지원자 목록' })
-  const firstMove = () =>
-    screen.getByRole('button', { name: `면접 진행 · ${first!.name} · ${first!.id}` })
-  fireEvent.click(firstMove())
+  const firstDetail = openDetail(first!.name)
+  move(firstDetail)
   const failure = await screen.findByText(/이전 상태로 복원했습니다/)
   expect(failure).toHaveTextContent(first!.name)
   const toaster = document.querySelector<HTMLElement>('[data-sonner-toaster]')!
   const liveRegion = toaster.closest('[aria-live]')!
   expect(document.querySelectorAll('[aria-live="polite"]')).toHaveLength(1)
   expect(failure.closest('[role="alert"]')).toBeNull()
-  fireEvent.click(
-    screen.getByRole('button', { name: `면접 진행 · ${second!.name} · ${second!.id}` }),
-  )
+  // The toasts sit inside whichever modal is open, and in the page when none is.
+  expect(firstDetail).toContainElement(toaster)
+  closeDetail()
+  expect(document.body).toContainElement(toaster)
+  expect(toaster.closest('dialog')).toBeNull()
+  move(openDetail(second!.name))
   const success = await successToast()
   expect(success).toHaveTextContent(second!.name)
   await waitFor(() => expect(success).not.toBeInTheDocument(), { timeout: 5500 })
   expect(failure).toBeInTheDocument()
-  fireEvent.click(
-    screen.getByRole('button', { name: `지원자 상세 보기: ${first!.name} · ${first!.id}` }),
-  )
-  const dialog = screen.getByRole('dialog')
+  closeDetail()
+  const dialog = openDetail(first!.name)
   expect(dialog).toContainElement(toaster)
   expect(toaster.closest('[aria-live]')).toBe(liveRegion)
-  fireEvent.keyDown(within(dialog).getByRole('button', { name: /더 보기/ }), { key: 'Enter' })
-  const reject = screen.getByRole('menuitem', { name: /불합격 처리/ })
-  expect(dialog).toContainElement(reject)
-  fireEvent.keyDown(reject, { key: 'Escape' })
-  expect(screen.getByRole('dialog')).toBe(dialog)
-  expect(screen.queryByRole('menuitem')).not.toBeInTheDocument()
-  fireEvent.keyDown(within(dialog).getByRole('button', { name: /더 보기/ }), { key: 'Enter' })
-  fireEvent.click(screen.getByRole('menuitem', { name: /불합격 처리/ }))
+  fireEvent.change(stageSelect(dialog), { target: { value: 'REJECTED' } })
+  move(dialog)
   const confirm = await screen.findByRole('dialog', { name: '단계 변경 확인' })
   expect(confirm).toContainElement(toaster)
   fireEvent.click(within(confirm).getByRole('button', { name: '취소' }))
   expect(dialog).toContainElement(toaster)
-  fireEvent.click(within(dialog).getByRole('button', { name: '상세 패널 닫기' }))
-  expect(document.body).toContainElement(toaster)
-  expect(toaster.closest('dialog')).toBeNull()
-  fireEvent.click(firstMove())
+  fireEvent.change(stageSelect(dialog), { target: { value: 'INTERVIEW' } })
+  move(dialog)
   const retried = await successToast()
   expect(retried).toHaveTextContent(first!.name)
   expect(screen.queryByText(/이전 상태로 복원했습니다/)).not.toBeInTheDocument()
@@ -1074,42 +1277,69 @@ test('keeps failure A after success B expires and replaces only A on retry, with
   await waitFor(() => expect(retried).not.toBeInTheDocument(), { timeout: 5500 })
 }, 15_000)
 
-test('table rows put the work, stage move and menu on one line and end rows only say 종료', async () => {
+test('list rows have no buttons, show the work with its due day in the band, and leave an ended row without one', async () => {
   setMockApiTestConfig({ delayMs: 0, failureRate: 0 })
-  const [active, ended] = createSeedApplicants(2).map((item, index) => ({
-    ...item,
-    stage: index === 0 ? ('INTERVIEW' as const) : ('HIRED' as const),
-  }))
+  const today = getLocalDateString()
+  const [first, second] = createSeedApplicants(2)
+  const active: Applicant = {
+    ...first!,
+    stage: 'INTERVIEW',
+    dueDate: undefined,
+    followUps: [],
+    schedule: {
+      date: today,
+      startTime: '14:00',
+      endTime: '15:00',
+      format: 'VIDEO',
+      interviewer: '이서준',
+    },
+    evaluations: [
+      { ...first!.evaluations![0]!, type: 'INTERVIEW', status: 'PENDING', dueDate: today },
+    ],
+  }
+  const ended: Applicant = { ...second!, stage: 'HIRED', owner: undefined }
   renderApp([active, ended])
-  const activeRow = (await screen.findByText(active.name)).closest('tr')!
-  const names = within(activeRow)
-    .getAllByRole('button')
-    .map((button) => button.getAttribute('aria-label'))
-  expect(names).toEqual([
-    `지원자 상세 보기: ${active.name} · ${active.id}`,
-    expect.stringMatching(new RegExp(` · ${active.name} · ${active.id}$`)),
-    `처우 협의 · ${active.name} · ${active.id}`,
-    `더 보기 · ${active.name} · ${active.id}`,
-  ])
-  fireEvent.keyDown(within(activeRow).getByRole('button', { name: /더 보기/ }), { key: 'Enter' })
-  expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual([
-    '상세 보기',
-    '불합격 처리',
-  ])
-  fireEvent.click(screen.getByRole('menuitem', { name: /상세 보기/ }))
-  expect(await screen.findByRole('dialog')).toBeInTheDocument()
-  fireEvent.click(screen.getByRole('button', { name: '상세 패널 닫기' }))
-
-  const endedRow = screen.getByText(ended.name).closest('tr')!
+  const table = await screen.findByRole('table', { name: '지원자 목록' })
   expect(
-    within(endedRow)
-      .getAllByRole('button')
-      .map((button) => button.getAttribute('aria-label')),
-  ).toEqual([`지원자 상세 보기: ${ended.name} · ${ended.id}`])
-  expect(within(endedRow).getByText('종료')).toBeInTheDocument()
+    within(table)
+      .getAllByRole('columnheader')
+      .map((cell) => cell.textContent),
+  ).toEqual(['지원자', '할 일', '포지션', '단계', '지원', '담당'])
+  expect(within(table).queryByRole('button')).not.toBeInTheDocument()
+  // The hidden ID of the name cell is the row's accessible description.
+  const cells = (applicant: Applicant) =>
+    within(applicantRow(applicant.name))
+      .getAllByRole('cell')
+      .map((cell) => cell.textContent)
+  expect(cells(active)).toEqual([
+    `${active.name}${active.id}`,
+    '평가 작성 오늘',
+    'Product · 프론트엔드 개발자',
+    '면접',
+    '09.01',
+    active.owner,
+  ])
+  expect(cells(ended)).toEqual([
+    `${ended.name}${ended.id}`,
+    '',
+    'Platform · 백엔드 개발자',
+    '최종합격',
+    '09.01',
+    '—',
+  ])
+  expect(table).not.toHaveTextContent('종료')
+  expect(table).not.toHaveTextContent('미정')
+  // 담당 is a column only while other owners' applicants are listed.
+  fireEvent.click(filterBox('내 담당만'))
+  expect(
+    within(screen.getByRole('table', { name: '지원자 목록' }))
+      .getAllByRole('columnheader')
+      .map((cell) => cell.textContent),
+  ).toEqual(['지원자', '할 일', '포지션', '단계', '지원'])
+  expect(tableRows()).toHaveLength(1)
 })
 
-test('the support tab shows the same next action as the table row', async () => {
+test('the detail shows the same next action as the list row', async () => {
   setMockApiTestConfig({ delayMs: 0, failureRate: 0 })
   const [applicant] = createSeedApplicants(1).map((item) => ({
     ...item,
@@ -1117,45 +1347,58 @@ test('the support tab shows the same next action as the table row', async () => 
     nextAction: '오퍼 발송',
   }))
   renderApp([applicant])
-  const row = (await screen.findByText(applicant.name)).closest('tr')!
-  const workButton = within(row).getAllByRole('button')[1]
-  const tableLabel = workButton.textContent!
-  fireEvent.click(within(row).getByRole('button', { name: /지원자 상세 보기:/ }))
-  const dialog = await screen.findByRole('dialog')
-  fireEvent.click(within(dialog).getByRole('tab', { name: '지원 정보' }))
-  expect(
-    within(dialog).getByText('다음 할 일', { selector: 'dt' }).nextElementSibling,
-  ).toHaveTextContent(tableLabel)
-  expect(within(dialog).queryByText('오퍼 발송', { selector: 'dd' })).not.toBeInTheDocument()
+  await screen.findByRole('table', { name: '지원자 목록' })
+  const band = within(applicantRow(applicant.name)).getAllByRole('cell')[1]!.textContent!
+  const dialog = openDetail(applicant.name)
+  const work = within(dialog).getByRole('heading', { name: '다음 할 일' })
+    .nextElementSibling as HTMLElement
+  // The band names the same work; its due day follows in the band's own short form.
+  const label = within(work).getByRole('button').textContent!
+  expect(label).not.toBe('')
+  expect(band.startsWith(label)).toBe(true)
+  expect(within(dialog).queryByText('오퍼 발송')).not.toBeInTheDocument()
 })
 
-test('opening the detail from the row menu with the keyboard leaves focus inside the panel', async () => {
+test('an ended applicant keeps its open follow-up as the next action in the detail, not on the card', async () => {
+  setMockApiTestConfig({ delayMs: 0, failureRate: 0 })
+  window.history.replaceState(null, '', '/?mine=0&closed=1')
+  const ended: Applicant = {
+    ...createSeedApplicants(1)[0]!,
+    stage: 'REJECTED',
+    followUps: [{ id: 'task-1', label: '결과 통보', dueDate: getLocalDateString(), done: false }],
+  }
+  renderApp([ended])
+  const open = await screen.findByRole('button', {
+    name: new RegExp(`지원자 상세 보기: ${ended.name}`),
+  })
+  expect(open.closest('li')).not.toHaveTextContent('후속 업무 처리')
+  fireEvent.click(open)
+  const dialog = screen.getByRole('dialog', { name: new RegExp(ended.name) })
+  const work = within(dialog).getByRole('heading', { name: '다음 할 일' })
+    .nextElementSibling as HTMLElement
+  expect(work).toHaveTextContent('후속 업무 처리')
+  expect(work.nextElementSibling).toHaveTextContent('결과 통보')
+  // The button leads to the form that closes the work, as it did before the redesign.
+  fireEvent.click(within(work).getByRole('button', { name: '후속 업무 처리' }))
+  const form = dialog.querySelector<HTMLElement>('[data-operation-title="후속 업무 관리"]')!
+  await waitFor(() => expect(form).toContainElement(document.activeElement as HTMLElement))
+})
+
+test('opening the detail from a focused row with the keyboard keeps focus in the panel and returns it on Escape', async () => {
   setMockApiTestConfig({ delayMs: 0, failureRate: 0 })
   renderApp(createSeedApplicants(2))
-  const row = (await screen.findAllByRole('row'))[1]
-  const menu = within(row).getByRole('button', { name: /더 보기/ })
-  menu.focus()
-  fireEvent.keyDown(menu, { key: 'Enter' })
-  fireEvent.click(await screen.findByRole('menuitem', { name: /상세 보기/ }))
+  const row = (await screen.findAllByRole('row'))[1]!
+  row.focus()
+  expect(document.activeElement).toBe(row)
+  const enter = createEvent.keyDown(row, { key: 'Enter' })
+  fireEvent(row, enter)
+  // A browser sends the rest of the key press to the close button that now has focus, unless it is consumed.
+  expect(enter.defaultPrevented).toBe(true)
   const dialog = await screen.findByRole('dialog')
-  // Radix returns focus to the trigger on a later timer, so wait past it.
-  await new Promise((resolve) => setTimeout(resolve, 100))
   expect(dialog).toContainElement(document.activeElement as HTMLElement)
-})
-
-test('choosing 상세 보기 on the row whose panel is open closes it and returns focus to the menu button', async () => {
-  setMockApiTestConfig({ delayMs: 0, failureRate: 0 })
-  renderApp(createSeedApplicants(2))
-  const row = (await screen.findAllByRole('row'))[1]
-  fireEvent.click(within(row).getByRole('button', { name: /지원자 상세 보기:/ }))
-  await screen.findByRole('dialog')
-  const menu = within(row).getByRole('button', { name: /더 보기/ })
-  menu.focus()
-  fireEvent.keyDown(menu, { key: 'Enter' })
-  fireEvent.click(await screen.findByRole('menuitem', { name: /상세 보기/ }))
-  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
-  await new Promise((resolve) => setTimeout(resolve, 100))
-  expect(document.activeElement).toBe(menu)
+  fireEvent.keyDown(document.activeElement!, { key: 'Escape' })
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  expect(document.activeElement).toBe(row)
 })
 
 test('hides the positions badge while positions load and after they fail, and shows it after a retry succeeds', async () => {

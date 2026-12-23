@@ -1,7 +1,12 @@
-import type { Applicant, ApplicantStage } from './applicant.types'
-import { getLocalDateString } from './stages'
+import { LIFECYCLE_LABELS, type Applicant, type ApplicantStage } from './applicant.types'
+import { getLocalDateString, isTerminalStage } from './stages'
 import {
+  formatWorkspaceDate,
+  formatWorkspaceDueDate,
+  getWorkDueDates,
+  hasActiveSchedule,
   isActiveEvaluation,
+  isOverdue,
   isPendingFollowUp,
   isPendingOfferResponse,
   isPendingStart,
@@ -28,11 +33,11 @@ export interface ApplicantWork {
   dueDate?: string
 }
 
-/** A view recommendation only: mutations still enforce existing domain policies. */
+/** A view recommendation only: mutations still enforce existing domain policies. Null when nothing is pending. */
 export function getApplicantWork(
   applicant: Applicant,
   today = getLocalDateString(),
-): ApplicantWork {
+): ApplicantWork | null {
   if (applicant.talentPool && applicant.reconnectDate && applicant.reconnectDate <= today)
     return {
       label: '재연락 기록',
@@ -154,11 +159,57 @@ export function getApplicantWork(
       dueDate: applicant.dueDate,
       reason: '현재 전형의 업무를 확인한 뒤 다음 단계 진행을 검토하세요.',
     }
+  return null
+}
+
+/** The next action line of the detail and the archive list. An ended stage gets none unless `includeEnded`: only the detail keeps a closed applicant's open work. */
+export function getApplicantWorkLine(
+  applicant: Applicant,
+  today = getLocalDateString(),
+  includeEnded = false,
+) {
+  const work =
+    !includeEnded && isTerminalStage(applicant.stage) ? null : getApplicantWork(applicant, today)
+  if (!work) return null
+  const late = isOverdue(applicant, today)
+  const interview =
+    hasActiveSchedule(applicant) && applicant.schedule
+      ? `${formatWorkspaceDate(applicant.schedule.date)} ${applicant.schedule.startTime} · ${
+          applicant.schedule.format === 'VIDEO' ? '화상 면접' : '대면 면접'
+        }`
+      : ''
+  const dates = getWorkDueDates(applicant)
+  // A late applicant shows the oldest missed date, which need not be this work's own.
+  const due = late ? dates[0] : (work.dueDate ?? dates[0])
+  // 면접 일정 확인 is due on the interview day, so the interview time stands in for the date.
+  const replaced = Boolean(interview) && !late && work.label === '면접 일정 확인'
   return {
-    label: '지원 기록 확인',
-    target: '지원 상태 관리',
-    reason: '종료된 지원자의 정보와 후속 기록을 확인하세요.',
+    work,
+    late,
+    due: replaced
+      ? interview
+      : due
+        ? formatWorkspaceDueDate(due, isRecruiting(applicant), today)
+        : '',
+    /** The upcoming interview when `due` does not already show it. */
+    schedule: replaced ? '' : interview,
   }
+}
+
+/** The 지원 상태 value of the detail: no 진행 for an ended or archived applicant, no empty reason. */
+export function getLifecycleLine(applicant: Applicant) {
+  const lifecycle = applicant.lifecycle ?? 'ACTIVE'
+  return [
+    applicant.archivedAt ? '보관됨' : '',
+    lifecycle !== 'ACTIVE'
+      ? LIFECYCLE_LABELS[lifecycle]
+      : isRecruiting(applicant)
+        ? LIFECYCLE_LABELS.ACTIVE
+        : '',
+    applicant.lifecycleReason ?? '',
+  ]
+    .filter(Boolean)
+    .join(' · ')
 }
 
 const STAGE_OPERATIONS: Record<ApplicantStage, readonly string[]> = {
@@ -169,23 +220,24 @@ const STAGE_OPERATIONS: Record<ApplicantStage, readonly string[]> = {
   REJECTED: ['연락 기록', '보관·복원'],
 }
 
-const SUPPORT_TITLES = [
-  '포지션 배정 변경',
-  '지원 정보 편집',
-  '지원 상태 관리',
-  '보관·복원',
-  '지원 건 삭제',
-]
+export type OperationSection = 'info' | 'evaluation' | 'schedule' | 'record'
+const OPERATION_SECTIONS: Record<string, OperationSection> = {
+  '포지션 배정 변경': 'info',
+  '지원 정보 편집': 'info',
+  '담당 업무 편집': 'info',
+  '지원 상태 관리': 'info',
+  '보관·복원': 'info',
+  '지원 건 삭제': 'info',
+  '평가 계획·재평가': 'evaluation',
+  '면접 일정 관리': 'schedule',
+}
 
-/** Which detail tab holds a form; 보관·복원 moves to the work tab for stages that list it up front. */
-export function getOperationPane(applicant: Applicant, title: string): 'work' | 'support' {
-  const listedUpFront = STAGE_OPERATIONS[applicant.stage].includes(title)
-  return SUPPORT_TITLES.includes(title) && !(title === '보관·복원' && listedUpFront)
-    ? 'support'
-    : 'work'
+/** The detail section that holds a form shown up front; the remaining forms belong to 기록. */
+export function getOperationSection(title: string): OperationSection {
+  return OPERATION_SECTIONS[title] ?? 'record'
 }
 
 /** Titles of the operation forms shown up front; the work's own form always counts. */
-export function getPrimaryOperationTitles(applicant: Applicant, work: ApplicantWork) {
-  return new Set<string>([...STAGE_OPERATIONS[applicant.stage], work.target])
+export function getPrimaryOperationTitles(applicant: Applicant, work: ApplicantWork | null) {
+  return new Set<string>([...STAGE_OPERATIONS[applicant.stage], ...(work ? [work.target] : [])])
 }
