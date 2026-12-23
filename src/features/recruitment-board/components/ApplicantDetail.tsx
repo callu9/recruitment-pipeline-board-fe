@@ -3,11 +3,12 @@ import {
   getLifecycleLine,
   type ApplicantWorkTarget,
 } from '../model/applicantWork'
-import { ChevronDownIcon } from 'lucide-react'
+import { ChevronDownIcon, EllipsisIcon, MailIcon, PhoneIcon, XIcon } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { ApplicantOperations } from './ApplicantOperations'
 import { personKey, getEvaluationCriteria, type ApplicantOperation } from '../model/operations'
+import { getRejection, shortDate } from '../model/applicantSelectors'
 import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from 'react'
 import styles from '../../../App.module.css'
 import {
@@ -28,6 +29,29 @@ import {
 } from '../model/workspaceSelectors'
 import { FeedbackForm } from './FeedbackForm'
 import { dateLabel, fullDateLabel, stageLabel, stageLabelForEvaluation } from '../model/viewLabels'
+
+// The steps of the hiring line; an applicant who was rejected gets one line instead.
+const STEPS = [
+  ['DOCUMENT_REVIEW', '서류'],
+  ['INTERVIEW', '면접'],
+  ['OFFER', '처우'],
+  ['HIRED', '입사'],
+] as const
+const CLOSE = '[aria-label="상세 패널 닫기"]'
+
+/** What Tab can reach in the panel right now: nothing hidden or inside a closed details. */
+function getFocusable(dialog: HTMLElement) {
+  return [
+    // One :is() rather than a selector list: jsdom returns a list's matches grouped by selector, not in page order.
+    ...dialog.querySelectorAll<HTMLElement>(
+      ':is(a[href],button:not(:disabled),input:not(:disabled),select:not(:disabled),textarea:not(:disabled),summary,[tabindex="0"])',
+    ),
+  ].filter((item) =>
+    item.checkVisibility
+      ? item.checkVisibility()
+      : !item.closest('[hidden], details:not([open]) > :not(summary)'),
+  )
+}
 
 export function ApplicantDetail({
   initialTarget,
@@ -75,6 +99,10 @@ export function ApplicantDetail({
   // Only an applicant still in recruiting moves on; the forward stage is preselected.
   const nextStages = isRecruiting(applicant) ? getAllowedNextStages(applicant.stage) : []
   const [chosenStage, setChosenStage] = useState<ApplicantStage | null>(null)
+  const [othersOpen, setOthersOpen] = useState(false)
+  const step = STEPS.findIndex(([code]) => code === applicant.stage)
+  const rejection = getRejection(applicant)
+  const timeline = applicant.timeline ?? []
   const targetStage = chosenStage && nextStages.includes(chosenStage) ? chosenStage : nextStages[0]
   // The evaluation shortcut opens the earliest active pending evaluation, whatever the overall next action is.
   const currentEvaluationId = getCurrentPendingEvaluation(applicant)?.id
@@ -102,6 +130,9 @@ export function ApplicantDetail({
       return
     }
     if (section instanceof HTMLDetailsElement) section.open = true
+    // The contact form sits inside the collapsed records.
+    const records = section?.parentElement?.closest('details')
+    if (records) records.open = true
     const control = section?.querySelector<HTMLElement>(
       'input:not(:disabled),select:not(:disabled),textarea:not(:disabled),button:not(:disabled)',
     )
@@ -116,7 +147,7 @@ export function ApplicantDetail({
     // Modal: focus stays inside and the page behind is inert until the panel closes.
     if (!dialog.open) dialog.showModal()
     dialog.addEventListener('close', close)
-    dialog.querySelector<HTMLButtonElement>('button')?.focus()
+    dialog.querySelector<HTMLElement>(CLOSE)?.focus()
     if (initialTarget) focusWork(initialTarget)
     return () => dialog.removeEventListener('close', close)
   }, [initialTarget])
@@ -127,9 +158,15 @@ export function ApplicantDetail({
     const last = lastFocus.current
     ;(last?.isConnected && !last.matches(':disabled')
       ? last
-      : dialog.querySelector<HTMLElement>('button')
+      : dialog.querySelector<HTMLElement>(CLOSE)
     )?.focus({ preventScroll: true })
   }, [isPending])
+  // The move row leaves with an ended stage, while its save is still pending, and takes the focus with it.
+  const hasMoveRow = Boolean(targetStage)
+  useLayoutEffect(() => {
+    if (!hasMoveRow && document.activeElement === document.body)
+      dialogRef.current?.querySelector<HTMLElement>(CLOSE)?.focus({ preventScroll: true })
+  }, [hasMoveRow])
   function canLeave() {
     return (
       !dialogRef.current?.querySelector('[data-draft-error="true"]') ||
@@ -161,7 +198,7 @@ export function ApplicantDetail({
   }
   const info = (
     <>
-      <h3>지원 정보</h3>
+      <h3 id={`${titleId}-info`}>지원 정보</h3>
       <dl className={styles.detailList}>
         <div>
           <dt>담당자</dt>
@@ -345,7 +382,6 @@ export function ApplicantDetail({
   )
   const record = (
     <>
-      <h3>기록</h3>
       <p>{applicant.note || '등록된 메모가 없습니다.'}</p>
       {applicant.rejectionReason && (
         <p className={styles.note}>
@@ -374,6 +410,8 @@ export function ApplicantDetail({
       ref={dialogRef}
       className={styles.detailPanel}
       aria-labelledby={titleId}
+      // Focusable itself, so a click on plain text keeps the keyboard inside the panel.
+      tabIndex={-1}
       onCancel={(event) => {
         event.preventDefault()
         close()
@@ -382,6 +420,15 @@ export function ApplicantDetail({
         if (event.key === 'Escape' && !event.defaultPrevented) {
           event.preventDefault()
           close()
+        }
+        if (event.key !== 'Tab') return
+        // A modal dialog lets Tab leave for the browser's own controls; keep it going round the panel.
+        const items = getFocusable(event.currentTarget)
+        const edge = event.shiftKey ? items[0] : items.at(-1)
+        const active = document.activeElement
+        if (active === edge || (event.shiftKey && active === event.currentTarget)) {
+          event.preventDefault()
+          ;(event.shiftKey ? items.at(-1) : items[0])?.focus()
         }
       }}
       onFocus={(event) => {
@@ -395,62 +442,6 @@ export function ApplicantDetail({
         if (pressedBackdrop.current && onBackdrop(event)) close()
       }}
     >
-      <div className={styles.detailHeader}>
-        <div>
-          <h2 id={titleId}>{applicant.name}</h2>
-          <p>
-            {applicant.role} · {stageLabel(applicant.stage)}
-          </p>
-        </div>
-        <Button type="button" variant="ghost" aria-label="상세 패널 닫기" onClick={close}>
-          닫기
-        </Button>
-      </div>
-      {targetStage && (
-        <div
-          className={styles.moveRow}
-          role="group"
-          aria-label="현재 채용 단계"
-          aria-busy={isPending}
-        >
-          <NativeSelect
-            aria-label="이동할 단계"
-            value={targetStage}
-            disabled={isPending}
-            onChange={(event) => setChosenStage(event.target.value as ApplicantStage)}
-          >
-            {nextStages.map((stage) => (
-              <NativeSelectOption key={stage} value={stage}>
-                {stageLabel(stage)}
-              </NativeSelectOption>
-            ))}
-          </NativeSelect>
-          <Button
-            type="button"
-            disabled={isPending}
-            onClick={(event) => onMove(targetStage, event.currentTarget)}
-          >
-            {isPending ? '저장 중' : '이동'}
-          </Button>
-        </div>
-      )}
-      {next && (
-        <>
-          <h3>다음 할 일</h3>
-          <div className={styles.workLine}>
-            <Button
-              type="button"
-              variant="outline"
-              disabled={isPending}
-              onClick={() => requestAnimationFrame(() => focusWork(next.work.target))}
-            >
-              {next.work.label}
-            </Button>
-            {next.due && <span className={next.late ? styles.late : styles.muted}>{next.due}</span>}
-          </div>
-          <p className={styles.muted}>{next.work.reason}</p>
-        </>
-      )}
       <ApplicantOperations
         today={today}
         positions={positions}
@@ -458,21 +449,187 @@ export function ApplicantDetail({
         actor={actor}
         pending={isPending}
         save={onOperation}
-        sections={{ info, evaluation, schedule, record }}
-      />
-      <h3>이력</h3>
-      <ol className={styles.timeline}>
-        {(applicant.timeline ?? []).map((event) => (
-          <li key={event.id}>
-            <span>{fullDateLabel(event.at)}</span>
-            {event.label}
-            {event.rejectionReason && ` · 사유: ${event.rejectionReason}`}
-            {event.rejectionMemo && ` · ${event.rejectionMemo}`}
-            {event.actor && ` · 처리자: ${event.actor}`}
-            {event.reason && ` · ${event.reason}`}
-          </li>
-        ))}
-      </ol>
+        othersOpen={othersOpen}
+        sections={{ evaluation, schedule }}
+      >
+        {(forms, records, hasOthers) => (
+          <>
+            <div className={styles.detailTop}>
+              <div className={styles.detailTitle}>
+                <div>
+                  <h2 id={titleId}>{applicant.name}</h2>
+                  <p>
+                    <b>{position?.title ?? applicant.role}</b>
+                    {position && (
+                      <>
+                        <span>{position.department}</span>
+                        <span>
+                          최종합격{' '}
+                          {
+                            applications.filter(
+                              (item) => item.positionId === position.id && item.stage === 'HIRED',
+                            ).length
+                          }{' '}
+                          / 목표 {position.requiredCount}
+                        </span>
+                      </>
+                    )}
+                    <span>{shortDate(applicant.appliedAt)} 지원</span>
+                  </p>
+                </div>
+                {applicant.email && (
+                  <Button asChild variant="ghost" size="icon">
+                    <a href={`mailto:${applicant.email}`} aria-label="이메일" title={applicant.email}>
+                      <MailIcon aria-hidden="true" />
+                    </a>
+                  </Button>
+                )}
+                {applicant.phone && (
+                  <Button asChild variant="ghost" size="icon">
+                    <a href={`tel:${applicant.phone}`} aria-label="전화" title={applicant.phone}>
+                      <PhoneIcon aria-hidden="true" />
+                    </a>
+                  </Button>
+                )}
+                {hasOthers && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    aria-label="다른 작업"
+                    title="다른 작업"
+                    aria-expanded={othersOpen}
+                    data-others-toggle
+                    onClick={() => {
+                      setOthersOpen(!othersOpen)
+                      // The other forms open at the end of the left column, usually below the fold.
+                      if (!othersOpen)
+                        requestAnimationFrame(() =>
+                          dialogRef.current
+                            ?.querySelector('[data-operation-group="other"]')
+                            ?.scrollIntoView?.({ block: 'nearest' }),
+                        )
+                    }}
+                  >
+                    <EllipsisIcon aria-hidden="true" />
+                  </Button>
+                )}
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  aria-label="상세 패널 닫기"
+                  title="닫기"
+                  onClick={close}
+                >
+                  <XIcon aria-hidden="true" />
+                </Button>
+              </div>
+              {applicant.stage === 'REJECTED' ? (
+                <p className={styles.detailEnd}>
+                  {rejection.stage
+                    ? `${STEPS.find(([code]) => code === rejection.stage)?.[1] ?? stageLabel(rejection.stage)}에서 불합격`
+                    : '불합격'}
+                  <span>
+                    {rejection.at && ` · ${shortDate(rejection.at)}`}
+                    {rejection.reason && ` · ${rejection.reason}`}
+                  </span>
+                </p>
+              ) : (
+                <ol className={styles.steps} aria-label="전형">
+                  {STEPS.map(([code, label], index) => (
+                    <li
+                      key={code}
+                      data-step={index < step ? 'done' : index === step ? 'now' : undefined}
+                      aria-current={index === step ? 'step' : undefined}
+                    >
+                      {label}
+                    </li>
+                  ))}
+                </ol>
+              )}
+            </div>
+            <div className={styles.detailBody}>
+              <div className={styles.detailMain}>
+                {next && (
+                  <>
+                    <h3>다음 할 일</h3>
+                    <div className={styles.workLine}>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        disabled={isPending}
+                        onClick={() => requestAnimationFrame(() => focusWork(next.work.target))}
+                      >
+                        {next.work.label}
+                      </Button>
+                      {next.due && (
+                        <span className={next.late ? styles.late : styles.muted}>{next.due}</span>
+                      )}
+                    </div>
+                    <p className={styles.muted}>{next.work.reason}</p>
+                  </>
+                )}
+                {forms}
+              </div>
+              <aside className={styles.detailSide} aria-labelledby={`${titleId}-info`}>
+                {info}
+              </aside>
+            </div>
+            <details className={styles.detailRecords}>
+              <summary>
+                기록 {timeline.length}
+                <ChevronDownIcon aria-hidden="true" />
+              </summary>
+              <div>
+                {record}
+                {records}
+                <h3>이력</h3>
+                <ol className={styles.timeline}>
+                  {timeline.map((event) => (
+                    <li key={event.id}>
+                      <span>{fullDateLabel(event.at)}</span>
+                      {event.label}
+                      {event.rejectionReason && ` · 사유: ${event.rejectionReason}`}
+                      {event.rejectionMemo && ` · ${event.rejectionMemo}`}
+                      {event.actor && ` · 처리자: ${event.actor}`}
+                      {event.reason && ` · ${event.reason}`}
+                    </li>
+                  ))}
+                </ol>
+              </div>
+            </details>
+            {targetStage && (
+              <div
+                className={styles.detailFoot}
+                role="group"
+                aria-label="현재 채용 단계"
+                aria-busy={isPending}
+              >
+                <NativeSelect
+                  aria-label="이동할 단계"
+                  value={targetStage}
+                  disabled={isPending}
+                  onChange={(event) => setChosenStage(event.target.value as ApplicantStage)}
+                >
+                  {nextStages.map((stage) => (
+                    <NativeSelectOption key={stage} value={stage}>
+                      {stageLabel(stage)}
+                    </NativeSelectOption>
+                  ))}
+                </NativeSelect>
+                <Button
+                  type="button"
+                  disabled={isPending}
+                  onClick={(event) => onMove(targetStage, event.currentTarget)}
+                >
+                  {isPending ? '저장 중' : '이동'}
+                </Button>
+              </div>
+            )}
+          </>
+        )}
+      </ApplicantOperations>
     </dialog>
   )
 }

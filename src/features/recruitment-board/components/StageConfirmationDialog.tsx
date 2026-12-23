@@ -150,7 +150,7 @@ export function StageConfirmationDialog({
         )}
         <p className={styles.muted}>
           {confirmation.correction
-            ? '수정 내역은 타임라인에 남습니다.'
+            ? '수정 내역은 기록에 남습니다.'
             : '최종합격·불합격은 단계 수정으로만 되돌릴 수 있습니다.'}
         </p>
         <div className={styles.dialogActions}>

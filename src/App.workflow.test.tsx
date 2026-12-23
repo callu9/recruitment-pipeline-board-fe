@@ -296,6 +296,8 @@ test('surfaces the shared API guard when withdrawing an actually employed applic
       employment: { plannedStartDate: today, actualStartDate: today },
     },
   ])
+  // An ended column is folded until 종료 포함 is on.
+  window.history.replaceState(null, '', '?closed=1')
   await start()
   openDetail()
   const form = openForm('지원 상태 관리')
@@ -420,10 +422,10 @@ test('shows inactive interviews as history rather than the current row schedule'
   saveApplicants([
     { ...applicant, stage: 'OFFER', schedule: { ...applicant.schedule!, active: false } },
   ])
-  window.history.replaceState(null, '', '?layout=table')
+  window.history.replaceState(null, '', '?layout=table&mine=0')
   await start()
   const row = within(screen.getByRole('table', { name: '지원자 목록' })).getAllByRole('row')[1]!
-  expect(within(row).getAllByRole('cell')[3]).not.toHaveTextContent('면접')
+  expect(within(row).getAllByRole('cell')[1]).not.toHaveTextContent('면접')
   fireEvent.click(row)
   expect(screen.getByText('이전 면접 일정')).toBeInTheDocument()
 })
@@ -467,7 +469,7 @@ test('restores applicant trigger focus when browser back closes detail', async (
 
 test('waits for query data before clamping a page restored from URL', async () => {
   saveApplicants(createSeedApplicants(45))
-  window.history.replaceState(null, '', '?layout=table&stage=ALL&page=2&size=20')
+  window.history.replaceState(null, '', '?layout=table&mine=0&closed=1&page=2&size=20')
   await start()
   expect(screen.getByRole('status', { name: '지원자 페이지 상태' })).toHaveTextContent(
     '2 / 3 페이지',
@@ -552,7 +554,9 @@ test('shows due urgency only for active applicants', async () => {
   const applicant = loadApplicants()[0]
   saveApplicants([{ ...applicant, dueDate: today, evaluations: [] }])
   await start()
-  expect(screen.getByRole('button', { name: /지원자 상세 보기:/ })).toHaveTextContent('오늘 마감')
+  expect(screen.getByRole('button', { name: /지원자 상세 보기:/ })).toHaveTextContent(
+    '전형 진행 검토 오늘',
+  )
 })
 
 test('opens the incomplete work from the next action and keeps the board behind the modal panel', async () => {
@@ -753,7 +757,7 @@ test('PR review R2: leaving positions asks before discarding a position draft th
 })
 test('PR review R2: visiting an empty archive does not reset the applicants page', async () => {
   saveApplicants(createSeedApplicants(45))
-  window.history.replaceState(null, '', '?layout=table&stage=ALL&page=2&size=20')
+  window.history.replaceState(null, '', '?layout=table&mine=0&closed=1&page=2&size=20')
   await start()
   const nav = within(screen.getByRole('navigation', { name: '주 메뉴' }))
   fireEvent.click(nav.getByRole('button', { name: /^보관·인재풀/ }))
@@ -847,6 +851,8 @@ test('Form sync D2: a late contact save for one applicant does not disturb the c
     { ...a!, contacts: [contact(`contact-${a!.id}-1`, '2026-10-10')] },
     { ...b!, contacts: [contact(`contact-${b!.id}-1`, '2026-10-20')] },
   ])
+  // The second applicant belongs to another owner.
+  window.history.replaceState(null, '', '?mine=0')
   await start()
   fireEvent.click(screen.getByRole('button', { name: new RegExp(`지원자 상세 보기: ${a!.name}`) }))
   let form = openForm('연락 기록')

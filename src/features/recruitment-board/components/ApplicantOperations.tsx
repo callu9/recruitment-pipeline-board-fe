@@ -365,17 +365,24 @@ export function ApplicantOperations({
   positions,
   today,
   sections,
+  othersOpen: othersOpenProp,
+  children,
 }: {
   today?: string
   /** What the detail panel shows in each section, ahead of that section's forms. */
   sections?: Partial<Record<OperationSection, ReactNode>>
+  /** The detail panel has the "다른 작업" toggle in its header, so it owns this state. */
+  othersOpen?: boolean
+  /** The detail panel places the forms and the stored records itself; without it everything renders in one run. */
+  children?: (forms: ReactNode, records: ReactNode, hasOthers: boolean) => ReactNode
   positions: Position[]
   applicant: Applicant
   actor: ApplicantOwner
   pending: boolean
   save: (operation: ApplicantOperation, actor: ApplicantOwner) => Promise<string | null>
 }) {
-  const [othersOpen, setOthersOpen] = useState(false)
+  const [ownOthersOpen, setOthersOpen] = useState(false)
+  const othersOpen = othersOpenProp ?? ownOthersOpen
   const primaryTitles = getPrimaryOperationTitles(applicant, getApplicantWork(applicant, today))
   const primaryItems: Record<OperationSection, ReactNode[]> = {
     info: [],
@@ -384,6 +391,9 @@ export function ApplicantOperations({
     record: [],
   }
   const otherItems: ReactNode[] = []
+  // The panel writes a contact where it lists the stored ones: in its collapsed records.
+  const contactInRecords = Boolean(children)
+  let contactForm: ReactNode = null
   // scope separates remounts and drafts when the same form edits a different record (e.g. another position's assignment).
   const form = (
     title: string,
@@ -415,8 +425,9 @@ export function ApplicantOperations({
       </div>
     )
     // Same-parent keys let a form move between the sections and the other group without remounting its draft.
-    if (primary) primaryItems[getOperationSection(title)].push(item)
-    else otherItems.push(item)
+    if (!primary) otherItems.push(item)
+    else if (contactInRecords && title === '연락 기록') contactForm = item
+    else primaryItems[getOperationSection(title)].push(item)
     return null
   }
   const client = useQueryClient()
@@ -1122,6 +1133,24 @@ export function ApplicantOperations({
       )}
     </>
   )
+  // One array, so a form keeps its draft when a save moves it between the stage's forms and the other ones.
+  if (children)
+    return children(
+      [
+        <Fragment key="evaluation">{sections?.evaluation}</Fragment>,
+        ...primaryItems.evaluation,
+        <Fragment key="schedule">{sections?.schedule}</Fragment>,
+        ...primaryItems.schedule,
+        ...primaryItems.info,
+        ...primaryItems.record,
+        ...otherItems,
+      ],
+      <>
+        {records}
+        {contactForm}
+      </>,
+      otherItems.length > 0,
+    )
   return (
     <>
       {[

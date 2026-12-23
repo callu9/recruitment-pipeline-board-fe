@@ -2,6 +2,7 @@ import { expect, test } from 'vitest'
 import { getApplicantWork } from './applicantWork'
 import { createSeedApplicants, SEED_POSITIONS } from '../../../mocks/seedApplicants'
 import {
+  EMPTY_FILTERS,
   filterWorkspaceApplicants,
   paginateApplicants,
   sortWorkspaceApplicants,
@@ -12,7 +13,6 @@ import {
   getTodayInterviews,
   getUnscheduledApplicants,
   getWorkspaceWeekDays,
-  getWorkspaceHeaderLabel,
   getLocalDateString,
 } from './workspaceSelectors'
 
@@ -34,6 +34,7 @@ test('filters workspace rows by owner, stage, schedule, and overdue status', () 
   const filtered = filterWorkspaceApplicants(
     applicants,
     {
+      ...EMPTY_FILTERS,
       name: '',
       role: 'ALL',
       owner: '김하나',
@@ -67,7 +68,6 @@ test('derives stage counts and today/unscheduled queues from applicant data', ()
 
 test('uses the local current date by default while accepting a deterministic date in transforms', () => {
   expect(getLocalDateString(new Date(2026, 8, 8))).toBe('2026-09-08')
-  expect(getWorkspaceHeaderLabel('2026-09-08')).toBe('9월 8일 (화)')
   expect(getWorkspaceWeekDays('2026-12-28')).toEqual([
     '2026-12-28',
     '2026-12-29',

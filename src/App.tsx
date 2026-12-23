@@ -14,6 +14,13 @@ import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useSta
 import styles from './App.module.css'
 import { toast } from 'sonner'
 import { ApplicantsView } from './features/recruitment-board/components/ApplicantsView'
+import { ArchiveView } from './features/recruitment-board/components/ArchiveView'
+import {
+  filterPipelineApplicants,
+  getListApplicants,
+  getPositionStrip,
+  getSelectedPositionId,
+} from './features/recruitment-board/model/applicantSelectors'
 import { useApplicantsQuery } from './features/recruitment-board/api/useApplicantsQuery'
 import { useMoveApplicantStage } from './features/recruitment-board/api/useMoveApplicantStage'
 import { usePositionsQuery } from './features/recruitment-board/api/usePositionsQuery'
@@ -37,7 +44,6 @@ import {
   getMissingEvaluations,
   getTodayActionableApplicants,
   getTodayInterviews,
-  getWorkspaceHeaderLabel,
   isRecruiting,
   type WorkspaceFilters,
 } from './features/recruitment-board/model/workspaceSelectors'
@@ -182,29 +188,28 @@ function App() {
   const visibleApplicants = applicants.filter((applicant) =>
     view === 'archive' ? isArchiveOrTalentPool(applicant) : !applicant.archivedAt,
   )
+  // The applicants tab: one position, the acting user's applicants by default, most urgent first.
+  const positionId = getSelectedPositionId(filters, positions)
+  const pipelineApplicants =
+    view === 'archive'
+      ? []
+      : filterPipelineApplicants(visibleApplicants, filters, positionId, actor, today)
   const pagination = paginateApplicants(
-    sortWorkspaceApplicants(
-      filterWorkspaceApplicants(
-        visibleApplicants,
-        // The archive holds ended records, so the list's "in recruiting" default reads as every stage there.
-        view === 'archive' && filters.stage === 'ACTIVE' ? { ...filters, stage: 'ALL' } : filters,
-        today,
-      ),
-      sort,
-      today,
-    ),
-    page,
-    pageSize,
-  )
-  // The board shows every stage as a column, so the stage filter and pagination do not apply.
-  const boardApplicants =
-    view !== 'archive' && layout === 'board'
+    view === 'archive'
       ? sortWorkspaceApplicants(
-          filterWorkspaceApplicants(visibleApplicants, { ...filters, stage: 'ALL' }, today),
+          filterWorkspaceApplicants(
+            visibleApplicants,
+            // The archive holds ended records, so the "in recruiting" default reads as every stage there.
+            filters.stage === 'ACTIVE' ? { ...filters, stage: 'ALL' } : filters,
+            today,
+          ),
           sort,
           today,
         )
-      : []
+      : getListApplicants(pipelineApplicants, filters),
+    page,
+    pageSize,
+  )
   // The archive shares the page state with applicants, so only the applicants list may clamp it.
   useLayoutEffect(() => {
     if (view !== 'archive' && !applicantsPending && !applicantsError && page !== pagination.page)
@@ -291,7 +296,8 @@ function App() {
   function confirmMove(targetStage: ApplicantStage, details: MoveDetails) {
     if (!confirmation) return
     const { applicant, trigger } = confirmation
-    restoreTrigger.current = { trigger }
+    // A card moved from the board is a new element in its new column; find it by applicant.
+    restoreTrigger.current = { trigger, applicantId: applicant.id }
     setConfirmation(null)
     move(applicant.id, targetStage, { ...details, actor })
   }
@@ -321,7 +327,8 @@ function App() {
     if (!canLeaveWorkspaceDraft()) return
     navigate({
       view: 'applicants',
-      filters: { ...EMPTY_FILTERS, positionId },
+      // The positions tab counts every owner's applicants, so the board it opens shows them all.
+      filters: { ...EMPTY_FILTERS, positionId, mine: false },
       page: 1,
       selectedId: null,
     })
@@ -364,7 +371,7 @@ function App() {
   return (
     <main className={styles.shell}>
       <header className={styles.appHeader}>
-        <h1 className={styles.workspaceTitle}>채용 관리</h1>
+        <h1 className="sr-only text-sm">채용 관리</h1>
         <nav className={styles.mainTabs} aria-label="주 메뉴" ref={tabsRef}>
           {tabs.map((tab) => (
             <button
@@ -386,31 +393,40 @@ function App() {
             </button>
           ))}
         </nav>
-        <div className={styles.headerMeta}>
-          <span>{getWorkspaceHeaderLabel(today)}</span>
-          <label>
-            사용자
-            <NativeSelect
-              value={actor}
-              onChange={(event) => setActor(event.target.value as ApplicantOwner)}
-            >
-              {APPLICANT_OWNERS.map((owner) => (
-                <NativeSelectOption key={owner}>{owner}</NativeSelectOption>
-              ))}
-            </NativeSelect>
-          </label>
-        </div>
+        <label className={styles.actor}>
+          <span className="sr-only">사용자</span>
+          <NativeSelect
+            value={actor}
+            onChange={(event) => setActor(event.target.value as ApplicantOwner)}
+          >
+            {APPLICANT_OWNERS.map((owner) => (
+              <NativeSelectOption key={owner}>{owner}</NativeSelectOption>
+            ))}
+          </NativeSelect>
+        </label>
       </header>
       <div className={styles.workspaceBody}>
-        {applicantsLoading && (
-          <div className={styles.loadingState} aria-busy="true" role="status">
-            <h2>지원자 정보를 불러오는 중입니다.</h2>
-          </div>
-        )}
+        {applicantsLoading &&
+          (view === 'applicants' ? (
+            // Gray blocks where the columns and cards will be.
+            <div className={styles.skeleton} aria-busy="true" role="status">
+              <h2 className="sr-only text-sm">지원자 정보를 불러오는 중입니다.</h2>
+              {[3, 2, 2, 0, 0].map((cards, column) => (
+                <div key={column}>
+                  {Array.from({ length: cards }, (_, card) => (
+                    <span key={card} />
+                  ))}
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className={styles.loadingState} aria-busy="true" role="status">
+              <h2>지원자 정보를 불러오는 중입니다.</h2>
+            </div>
+          ))}
         {applicantsFailed && (
-          <div className={styles.errorState} role="alert" aria-busy={retryingApplicants}>
-            <h2>지원자 정보를 불러오지 못했습니다.</h2>
-            <p>잠시 후 다시 시도해 주세요.</p>
+          <div className={styles.loadError} role="alert" aria-busy={retryingApplicants}>
+            <h2>불러오기 실패</h2>
             <Button
               variant="outline"
               type="button"
@@ -448,37 +464,42 @@ function App() {
             mode="positions"
           />
         )}
-        {readyView === 'applicants' && applicants.length === 0 && (
-          <div className={styles.emptyState}>
-            <h1>등록된 지원자가 없습니다.</h1>
-            <Button
-              type="button"
-              onClick={(event) => {
-                intakeTrigger.current = event.currentTarget
-                setIntakeOpen(true)
-              }}
-            >
-              지원 접수
-            </Button>
-            <p>지원 접수 또는 가져오기로 채용 운영을 시작하세요.</p>
-          </div>
-        )}
-        {((readyView === 'applicants' && applicants.length > 0) || readyView === 'archive') && (
+        {readyView === 'applicants' && (
           <ApplicantsView
-            onIntake={
-              readyView === 'applicants'
-                ? (trigger) => {
-                    intakeTrigger.current = trigger
-                    setIntakeOpen(true)
-                  }
-                : undefined
-            }
-            emptyContext={readyView === 'archive' ? 'archive' : 'applicants'}
+            onIntake={(trigger) => {
+              intakeTrigger.current = trigger
+              setIntakeOpen(true)
+            }}
             applicants={visibleApplicants}
+            boardApplicants={pipelineApplicants}
             pagination={pagination}
             layout={layout}
             onLayoutChange={setLayout}
-            boardApplicants={boardApplicants}
+            pageSize={pageSize}
+            onPageChange={setPage}
+            onPageSizeChange={updatePageSize}
+            headingRef={applicantsHeading}
+            hasOpenDialog={Boolean(selectedApplicant || confirmation)}
+            filters={filters}
+            setFilters={updateFilters}
+            positionId={positionId}
+            // 합격 n/m counts every applicant of the position, as the positions tab does.
+            strip={getPositionStrip(positions, applicants, positionId)}
+            actor={actor}
+            onSelect={selectApplicant}
+            onMove={requestMove}
+            selectedId={selectedId}
+            pendingIds={busyApplicantIds}
+            positions={positions}
+            positionsError={positionsError}
+            refetchPositions={refetchPositions}
+            today={today}
+          />
+        )}
+        {readyView === 'archive' && (
+          <ArchiveView
+            applicants={visibleApplicants}
+            pagination={pagination}
             pageSize={pageSize}
             sort={sort}
             onSortChange={updateSort}

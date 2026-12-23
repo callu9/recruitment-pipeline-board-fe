@@ -1,55 +1,105 @@
 @import 'tailwindcss';
+@import 'pretendard/dist/web/variable/pretendardvariable-dynamic-subset.css';
 
 :root {
+  /* shadcn variables, mapped to the tokens below. */
   --background: var(--color-surface);
   --foreground: var(--color-text);
   --popover: var(--color-surface);
   --popover-foreground: var(--color-text);
-  --primary: var(--color-text);
-  --primary-foreground: #fff;
-  --secondary: var(--color-control-hover);
+  --primary: var(--color-brand);
+  --primary-hover: var(--color-brand-hover);
+  --primary-foreground: var(--color-surface);
+  --secondary: var(--color-lane);
   --secondary-foreground: var(--color-text);
-  --muted: var(--color-control-hover);
+  --muted: var(--color-lane);
   --muted-foreground: var(--color-text-muted);
-  --accent: var(--color-control-hover);
+  --accent: var(--color-lane);
   --accent-foreground: var(--color-text);
-  --destructive: #b42318;
+  --destructive: var(--color-danger);
   --border: var(--color-border);
   --input: var(--color-border-strong);
-  --ring: var(--color-focus);
+  --ring: var(--color-brand);
   --radius: 0.625rem;
 
-  /* Neutral palette: colour is kept for late or failed states (--destructive) and the focus ring. */
-  --color-canvas: #f5f5f3;
-  --color-surface: #fff;
-  --color-text: #1b1b19;
-  /* 4.5:1 or more on the canvas, the surface and the hover fill. */
-  --color-text-muted: #6b6b65;
-  --color-border: #e7e6e1;
-  --color-border-strong: #c9c8c1;
-  --color-control-hover: #efeeea;
-  --color-focus: #2f5bd7;
-  --color-backdrop: rgb(27 27 25 / 18%);
-  --font-family-sans: system-ui, sans-serif;
+  /* Type: four sizes with their line heights, three weights. */
+  --font-family-sans:
+    'Pretendard Variable', Pretendard, -apple-system, BlinkMacSystemFont, system-ui,
+    'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;
+  --font-size-xs: 0.75rem;
+  --line-height-xs: 1rem;
   --font-size-sm: 0.875rem;
+  --line-height-sm: 1.25rem;
+  --font-size-md: 1rem;
+  --line-height-md: 1.5rem;
+  --font-size-lg: 1.25rem;
+  --line-height-lg: 1.75rem;
+  --font-weight-regular: 400;
+  --font-weight-medium: 500;
   --font-weight-semibold: 600;
+  /* The other tabs still set their own sizes, so the inherited line height stays unitless. */
   --line-height-base: 1.5;
+
+  /* Spacing: 4, 8, 12, 16, 24, 32, 48. */
   --space-1: 0.25rem;
   --space-2: 0.5rem;
   --space-3: 0.75rem;
   --space-4: 1rem;
   --space-5: 1.5rem;
   --space-6: 2rem;
-  --radius-sm: 0.5rem;
-  --radius-md: 0.75rem;
-  --border-default: 1px solid var(--color-border);
-  --focus-ring: 0 0 0 3px rgb(47 91 215 / 24%);
-  --shadow-sheet: -0.5rem 0 1.5rem rgb(27 27 25 / 8%);
-  --shadow-dialog: 0 1.125rem 3.75rem rgb(27 27 25 / 16%);
+  --space-7: 3rem;
+
+  /* Heights: status band, small button, button and input, table row. */
+  --height-xs: 1.5rem;
+  --height-sm: 1.75rem;
+  --height-md: 2rem;
+  --height-row: 2.5rem;
+
+  /* Corners: band, button and card, column and panel. */
+  --radius-sm: 0.375rem;
+  --radius-md: 0.5rem;
+  --radius-lg: 0.625rem;
+
+  /* Neutrals. Body and muted text keep 4.5:1 or more on the canvas, the surface and the lane. */
+  --color-canvas: #fafafa;
+  --color-surface: #ffffff;
+  --color-lane: #f4f4f5;
+  --color-border: #e4e4e7;
+  --color-border-strong: #d4d4d8;
+  --color-text: #18181b;
+  --color-text-muted: #52525b;
+  --color-text-label: #71717a;
+  /* One accent: selection, the current step, the main button, the focus ring. */
+  --color-brand: #4f46e5;
+  --color-brand-hover: #4338ca;
+  --color-brand-bg: #eef2ff;
+  --color-brand-text: #4338ca;
+  /* Red is for late, unmet and failed; amber is for today only. */
+  --color-late-bg: #fef2f2;
+  --color-late-text: #b91c1c;
+  --color-today-bg: #fffbeb;
+  --color-today-text: #92400e;
+  --color-danger: #dc2626;
+  --color-ok: #059669;
+  --color-control-hover: var(--color-lane);
+  --color-focus: var(--color-brand);
+  --color-backdrop: rgb(24 24 27 / 0.3);
+
+  --shadow-card: 0 1px 2px rgb(24 24 27 / 0.04);
+  --shadow-card-hover: 0 2px 8px rgb(24 24 27 / 0.08);
+  --shadow-float: 0 8px 24px rgb(24 24 27 / 0.08);
+
+  /* Motion: cards rise in 300ms, the panel slides in 260ms, floating boxes pop in 160ms. */
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --duration-card: 300ms;
+  --duration-panel: 260ms;
+  --duration-float: 160ms;
+
   color: var(--color-text);
   font-family: var(--font-family-sans);
   line-height: var(--line-height-base);
   background: var(--color-canvas);
+  -webkit-font-smoothing: antialiased;
 }
 
 body {
@@ -63,6 +113,7 @@ body {
   --color-popover-foreground: var(--popover-foreground);
   --color-foreground: var(--foreground);
   --color-primary: var(--primary);
+  --color-primary-hover: var(--primary-hover);
   --color-primary-foreground: var(--primary-foreground);
   --color-secondary: var(--secondary);
   --color-secondary-foreground: var(--secondary-foreground);
@@ -85,18 +136,19 @@ body {
   /* Retain headings and native dialog placement that preflight resets. */
   h1 {
     font-size: 2em;
-    font-weight: bold;
   }
   h2 {
     font-size: 1.5em;
-    font-weight: bold;
   }
   h3 {
     font-size: 1.17em;
-    font-weight: bold;
   }
+  h1,
+  h2,
+  h3,
+  b,
   strong {
-    font-weight: bold;
+    font-weight: var(--font-weight-semibold);
   }
   dialog {
     margin: auto;
@@ -109,4 +161,18 @@ body {
   --normal-text: var(--foreground);
   --normal-border: var(--border);
   --border-radius: var(--radius);
+}
+
+/* Same content with nothing moving: no entrance, no slide, no press shift. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after,
+  ::backdrop {
+    animation: none !important;
+    transition: none !important;
+  }
+  [data-slot='button']:active {
+    translate: none;
+  }
 }

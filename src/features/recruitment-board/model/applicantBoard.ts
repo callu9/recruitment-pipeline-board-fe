@@ -1,7 +1,8 @@
 import type { Applicant, ApplicantStage } from './applicant.types'
 import { STAGES } from './stages'
 
-export const BOARD_PAGE_SIZE = 50
+/** A column shows this many cards first and as many again each time more are asked for. */
+export const BOARD_PAGE_SIZE = 6
 
 /** Groups applicants by stage, keeping the incoming order inside each column. */
 export function groupApplicantsByStage(applicants: Applicant[]) {

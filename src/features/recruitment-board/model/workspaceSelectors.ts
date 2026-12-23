@@ -13,15 +13,6 @@ function localDateValue(value: Date) {
 
 export { getLocalDateString }
 
-export function getWorkspaceHeaderLabel(today = getLocalDateString()) {
-  const [year, month, date] = today.split('-').map(Number)
-  return new Intl.DateTimeFormat('ko-KR', {
-    month: 'long',
-    day: 'numeric',
-    weekday: 'short',
-  }).format(new Date(year, month - 1, date))
-}
-
 export function getWorkspaceWeekDays(today = getLocalDateString()) {
   const [year, month, date] = today.split('-').map(Number)
   const start = new Date(year, month - 1, date)
@@ -41,6 +32,12 @@ export interface WorkspaceFilters {
   noSchedule: boolean
   overdue: boolean
   positionId: string
+  /** The applicants tab only: applicants owned by the acting user. On by default. */
+  mine: boolean
+  /** The applicants tab only: late or due today. */
+  urgent: boolean
+  /** The applicants tab only: the list also shows ended applicants and the board opens the ended columns. */
+  closed: boolean
 }
 
 export const EMPTY_FILTERS: WorkspaceFilters = {
@@ -51,6 +48,9 @@ export const EMPTY_FILTERS: WorkspaceFilters = {
   noSchedule: false,
   overdue: false,
   positionId: '',
+  mine: true,
+  urgent: false,
+  closed: false,
 }
 
 export type ApplicantPageSize = 20 | 50 | 100
