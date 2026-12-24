@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import type { Applicant } from '../features/recruitment-board/model/applicant.types'
+import { getLocalDateString } from '../features/recruitment-board/model/stages'
 import { resetMockApiTestConfig, setMockApiTestConfig } from './mockConfig'
 import {
   POSITIONS_STORAGE_KEY,
@@ -101,8 +102,8 @@ describe('loadApplicants', () => {
     localStorage.setItem('recruitment-pipeline-board:applicants:v1', oldApplicants)
     localStorage.setItem('recruitment-pipeline-board:positions:v1', oldPositions)
 
-    expect(STORAGE_KEY).toBe('recruitment-pipeline-board:applicants:v2')
-    expect(POSITIONS_STORAGE_KEY).toBe('recruitment-pipeline-board:positions:v2')
+    expect(STORAGE_KEY).toBe('recruitment-pipeline-board:applicants:v3')
+    expect(POSITIONS_STORAGE_KEY).toBe('recruitment-pipeline-board:positions:v3')
     expect(loadApplicants()).toEqual(createSeedApplicants())
     expect(loadPositions()).toEqual(SEED_POSITIONS)
     expect(localStorage.getItem('recruitment-pipeline-board:applicants:v1')).toBe(oldApplicants)
@@ -177,13 +178,27 @@ describe('updateApplicantEvaluation', () => {
       evaluation!.id,
       {
         reviewer: '이서준',
-        score: 91,
-        comment: '기술 선택의 근거가 명확합니다.',
+        judgements: [{ requirement: 'TypeScript', verdict: 'MET', note: '이력서 · TypeScript' }],
+        result: 'PASS',
       },
       '2026-09-08',
     )
 
-    expect(updated.evaluations?.[0]).toMatchObject({ status: 'SUBMITTED', score: 91 })
+    expect(updated.evaluations?.[0]).toMatchObject({
+      status: 'SUBMITTED',
+      result: 'PASS',
+      judgements: [{ requirement: 'TypeScript', verdict: 'MET', note: '이력서 · TypeScript' }],
+    })
     expect(loadApplicants()[1]).toEqual(applicants[1])
+
+    // A save from the app is stamped with its moment on the history line and with its day on the evaluation.
+    const line = updateApplicantEvaluation(applicants[0]!.id, evaluation!.id, {
+      reviewer: '이서준',
+      judgements: [],
+      result: 'PASS',
+      correctionReason: '근거 보완',
+    }).timeline!.at(-1)!
+    expect(line.at).toMatch(/^\d{4}-\d{2}-\d{2}T/)
+    expect(loadApplicants()[0]!.evaluations![0]!.submittedAt).toBe(getLocalDateString(line.at))
   })
 })

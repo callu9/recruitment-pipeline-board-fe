@@ -28,7 +28,7 @@ test('PR review P2: creating a position before the list loaded does not cache a 
 test('PR review R3: a restored edit target waits for the position list before saving', async () => {
   setMockApiTestConfig({ delayMs: 0, failureRate: 0 })
   sessionStorage.setItem(
-    'recruitment-operation-draft:v2:position:포지션 개설·수정',
+    'recruitment-operation-draft:v3:position:포지션 개설·수정',
     JSON.stringify({ id: SEED_POSITIONS[0]!.id, title: '수정 중' }),
   )
   const client = new QueryClient()
@@ -55,7 +55,7 @@ test('PR review R3: a restored edit target waits for the position list before sa
   sessionStorage.clear()
 })
 test('PR review R5: editing other fields before the list loads keeps the restored edit target in the draft', async () => {
-  const key = 'recruitment-operation-draft:v2:position:포지션 개설·수정'
+  const key = 'recruitment-operation-draft:v3:position:포지션 개설·수정'
   sessionStorage.setItem(key, JSON.stringify({ id: SEED_POSITIONS[0]!.id, title: '수정 중' }))
   render(
     <QueryClientProvider client={new QueryClient()}>
@@ -201,17 +201,28 @@ test('Form sync: editing an existing position saves the selected record', async 
     target: { value: SEED_POSITIONS[0]!.id },
   })
   expect(within(form).getByLabelText('포지션명')).toHaveValue(SEED_POSITIONS[0]!.title)
-  fireEvent.change(within(form).getByLabelText(/평가 기준/), { target: { value: '문제 해결' } })
+  // The requirements of the picked position are listed one per line.
+  expect(within(form).getByLabelText('필수 요건')).toHaveValue(
+    SEED_POSITIONS[0]!.requirements!.must.join('\n'),
+  )
+  expect(within(form).getByLabelText('우대 요건')).toHaveValue(
+    SEED_POSITIONS[0]!.requirements!.nice.join('\n'),
+  )
+  fireEvent.change(within(form).getByLabelText('필수 요건'), {
+    target: { value: ' 문제 해결\n\n협업\n문제 해결 ' },
+  })
+  fireEvent.change(within(form).getByLabelText('우대 요건'), { target: { value: '협업\n멘토링' } })
   fireEvent.submit(form)
   await waitFor(() => expect(within(form).getByRole('status')).toHaveTextContent('저장했습니다'))
+  // Blank lines and repeats are dropped, and a name in both lists stays a must.
   expect(
     (client.getQueryData(positionsQueryKey) as typeof SEED_POSITIONS).find(
       ({ id }) => id === SEED_POSITIONS[0]!.id,
-    )?.evaluationCriteria,
-  ).toBe('문제 해결')
+    )?.requirements,
+  ).toEqual({ must: ['문제 해결', '협업'], nice: ['멘토링'] })
 })
 test('Form sync R2: input typed while the edit target is still loading survives the list arriving', async () => {
-  const key = 'recruitment-operation-draft:v2:position:포지션 개설·수정'
+  const key = 'recruitment-operation-draft:v3:position:포지션 개설·수정'
   sessionStorage.setItem(key, JSON.stringify({ id: SEED_POSITIONS[0]!.id, title: '초안 제목' }))
   const client = new QueryClient()
   const view = (positions: typeof SEED_POSITIONS) => (
@@ -240,7 +251,7 @@ test('Form sync R2: input typed while the edit target is still loading survives 
   expect(within(form).getByLabelText('포지션명')).toHaveValue('초안 제목')
 })
 test('Form sync R10: an intake draft keeps its position until the position list arrives', async () => {
-  const key = 'recruitment-operation-draft:v2:intake:지원 접수'
+  const key = 'recruitment-operation-draft:v3:intake:지원 접수'
   sessionStorage.setItem(
     key,
     JSON.stringify({ name: '초안 지원자', positionId: SEED_POSITIONS[0]!.id }),

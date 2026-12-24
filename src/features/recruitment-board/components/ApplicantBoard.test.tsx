@@ -42,8 +42,8 @@ const renderBoard = (
         ...item.evaluations![0],
         type: 'SCREEN' as const,
         status: 'SUBMITTED' as const,
-        score: 80,
-        comment: '검증된 평가',
+        result: 'PASS' as const,
+        judgements: [],
       },
     ],
   }))
@@ -79,7 +79,7 @@ afterEach(() => {
   window.history.replaceState(null, '', '/')
 })
 
-test('opens on the board with the acting user\'s cards, folded ended columns, and switches to the list', async () => {
+test("opens on the board with the acting user's cards, folded ended columns, and switches to the list", async () => {
   const [first, second] = renderBoard(2, '/')
   // 내 담당만 is on by default: the header user is 김하나, who owns the first applicant only.
   await screen.findByRole('region', { name: '서류검토 1명' })
@@ -103,7 +103,7 @@ test('opens on the board with the acting user\'s cards, folded ended columns, an
   // Name, team · position, applied date and the status band; the stage is the column.
   expect(item.textContent).toMatch(
     new RegExp(
-      `^${first.name}Product · 프론트엔드 개발자 ${shortDate(first.appliedAt).replace('.', '\\.')} 지원 전형 진행 검토`,
+      `^${first.name}웹플랫폼팀 · 프론트엔드 개발자 ${shortDate(first.appliedAt).replace('.', '\\.')} 지원 전형 진행 검토`,
     ),
   )
   expect(item).not.toHaveTextContent(first.owner!)
@@ -203,9 +203,11 @@ test('moves a card optimistically from its detail, keeps it after success, and r
     .closest('li')!
   expect(column('서류검토 1명')).toBeInTheDocument()
   expect(moved).toHaveAttribute('aria-busy', 'true')
-  const moveRow = within(within(detail).getByRole('group', { name: '현재 채용 단계' }))
-  expect(moveRow.getByRole('button', { name: '저장 중' })).toBeDisabled()
-  expect(moveRow.getByLabelText('이동할 단계')).toBeDisabled()
+  // The panel follows the card into 면접: the evaluation the move opened has the foot, and waits for the save too.
+  expect(within(detail).queryByRole('group', { name: '현재 채용 단계' })).not.toBeInTheDocument()
+  const result = within(detail).getByRole('radiogroup', { name: '평가 결과' })
+  expect(within(result.parentElement!).getByRole('button', { name: '저장 중' })).toBeDisabled()
+  for (const radio of within(result).getAllByRole('radio')) expect(radio).toBeDisabled()
 
   release()
   await screen.findByText(/님을 .+으로 이동했습니다\./)
@@ -264,10 +266,11 @@ test('a card moves from its own form: the select takes focus, the save shows on 
   const select = screen.getByRole('combobox', { name: `${first.name} 이동할 단계` })
   expect(select).toHaveFocus()
   expect(select).toHaveValue('INTERVIEW')
-  expect(within(select).getAllByRole('option').map((option) => option.textContent)).toEqual([
-    '면접',
-    '불합격',
-  ])
+  expect(
+    within(select)
+      .getAllByRole('option')
+      .map((option) => option.textContent),
+  ).toEqual(['면접', '불합격'])
   // Only one card has its form open.
   fireEvent.click(moveIcon(second))
   expect(screen.queryByRole('combobox', { name: `${first.name} 이동할 단계` })).toBeNull()
@@ -464,19 +467,21 @@ test('a position cell filters the board, shows the hired count of its goal, and 
   const cell = within(strip).getByRole('button', { name: /프론트엔드 개발자/ })
   // The old English role name stands for the one position of that role.
   expect(cell).toHaveAttribute('aria-pressed', 'true')
-  expect(cell).toHaveAccessibleName('프론트엔드 개발자 Product 합격 0/3')
+  expect(cell).toHaveAccessibleName('프론트엔드 개발자 웹플랫폼팀 합격 0/3')
   // With a position picked the card shows the years of experience instead of repeating it.
-  expect(card(frontend[0]).closest('li')).toHaveTextContent(
-    `경력 ${frontend[0].experienceYears}년`,
-  )
+  expect(card(frontend[0]).closest('li')).toHaveTextContent(`경력 ${frontend[0].experienceYears}년`)
   expect(card(frontend[0]).closest('li')).not.toHaveTextContent('프론트엔드 개발자')
   // Only positions still hiring have a cell.
-  expect(within(strip).getAllByRole('button').map((item) => item.textContent)).toEqual([
+  expect(
+    within(strip)
+      .getAllByRole('button')
+      .map((item) => item.textContent),
+  ).toEqual([
     '전체 포지션 진행 12',
-    '프론트엔드 개발자 Product 합격 0/3',
-    '백엔드 개발자 Platform 합격 0/2',
-    '프로덕트 디자이너 Design 합격 0/1',
-    '데이터 분석가 Data 합격 0/1',
+    '프론트엔드 개발자 웹플랫폼팀 합격 0/3',
+    '백엔드 개발자 플랫폼팀 합격 0/2',
+    '프로덕트 디자이너 디자인팀 합격 0/1',
+    '데이터 분석가 데이터팀 합격 0/1',
   ])
 
   const all = within(strip).getByRole('button', { name: /전체 포지션/ })
@@ -514,9 +519,7 @@ test('합격 n/m counts the applicants of the position who are in the hired stag
       '합격 2/3',
     ),
   )
-  expect(within(strip).getByRole('button', { name: /백엔드 개발자/ })).toHaveTextContent(
-    '합격 0/2',
-  )
+  expect(within(strip).getByRole('button', { name: /백엔드 개발자/ })).toHaveTextContent('합격 0/2')
   expect(within(strip).getByRole('button', { name: /전체 포지션/ })).toHaveTextContent('진행 10')
   expect(screen.getByRole('button', { name: '최종합격 2명' })).toBeInTheDocument()
 })
@@ -530,13 +533,11 @@ test('below 760px the position is a select and the stages are tabs over one colu
   const applicants = renderBoard(8, '/?mine=0&layout=table')
   const tabs = await screen.findByRole('group', { name: '단계' })
   await waitFor(() => expect(within(tabs).getByRole('button', { name: '서류검토 8' })).toBeTruthy())
-  expect(within(tabs).getAllByRole('button').map((item) => item.textContent!.trim())).toEqual([
-    '서류검토 8',
-    '면접 0',
-    '처우협의 0',
-    '최종합격 0',
-    '불합격 0',
-  ])
+  expect(
+    within(tabs)
+      .getAllByRole('button')
+      .map((item) => item.textContent!.trim()),
+  ).toEqual(['서류검토 8', '면접 0', '처우협의 0', '최종합격 0', '불합격 0'])
   expect(within(tabs).getByRole('button', { name: '서류검토 8' })).toHaveAttribute(
     'aria-pressed',
     'true',
@@ -546,12 +547,16 @@ test('below 760px the position is a select and the stages are tabs over one colu
   expect(screen.queryByRole('group', { name: '보기 방식' })).not.toBeInTheDocument()
   expect(screen.queryByRole('table')).not.toBeInTheDocument()
   const position = screen.getByRole('combobox', { name: '포지션' })
-  expect(within(position).getAllByRole('option').map((option) => option.textContent)).toEqual([
+  expect(
+    within(position)
+      .getAllByRole('option')
+      .map((option) => option.textContent),
+  ).toEqual([
     '전체 포지션',
-    '프론트엔드 개발자 · Product · 합격 0/3',
-    '백엔드 개발자 · Platform · 합격 0/2',
-    '프로덕트 디자이너 · Design · 합격 0/1',
-    '데이터 분석가 · Data · 합격 0/1',
+    '프론트엔드 개발자 · 웹플랫폼팀 · 합격 0/3',
+    '백엔드 개발자 · 플랫폼팀 · 합격 0/2',
+    '프로덕트 디자이너 · 디자인팀 · 합격 0/1',
+    '데이터 분석가 · 데이터팀 · 합격 0/1',
   ])
   const stage = screen.getByRole('region', { name: '서류검토 8명' })
   expect(within(stage).getAllByRole('listitem')).toHaveLength(6)
@@ -586,13 +591,11 @@ test('PR #40 R2: below 760px a name search with no match in the chosen stage sho
 
   // The reviewer's case: the only match is in a stage the user did not choose.
   search(rejected.name)
-  expect(within(tabs).getAllByRole('button').map((item) => item.textContent!.trim())).toEqual([
-    '서류검토 0',
-    '면접 0',
-    '처우협의 0',
-    '최종합격 0',
-    '불합격 1',
-  ])
+  expect(
+    within(tabs)
+      .getAllByRole('button')
+      .map((item) => item.textContent!.trim()),
+  ).toEqual(['서류검토 0', '면접 0', '처우협의 0', '최종합격 0', '불합격 1'])
   expect(pressed()).toEqual(['불합격 1'])
   expect(
     within(screen.getByRole('region', { name: '불합격 1명' })).getByRole('button', {

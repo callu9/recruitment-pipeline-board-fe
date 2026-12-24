@@ -49,20 +49,29 @@ const start = async () => {
 }
 // The board is the first view; a card opens the detail panel.
 const openDetail = () => fireEvent.click(screen.getByRole('button', { name: /지원자 상세 보기:/ }))
-// Stage moves start in the panel, with the forward stage preselected.
-const move = () =>
+const pickMenu = (name: string) => {
+  fireEvent.click(screen.getByRole('button', { name: '다른 작업' }))
+  fireEvent.click(screen.getByRole('button', { name }))
+}
+// Stage moves start in the panel's foot, with the forward stage preselected. While an evaluation waits in the stage the foot is its result and save, and ⋯ → 단계 이동 brings the move row.
+const move = () => {
+  if (!screen.queryByRole('group', { name: '현재 채용 단계' })) pickMenu('단계 이동')
   fireEvent.click(
     within(screen.getByRole('group', { name: '현재 채용 단계' })).getByRole('button', {
       name: '이동',
     }),
   )
+}
+// 연락 기록 is in the panel already; a form of the stage opens from its button in the block and the rest from the ⋯ menu, one at a time.
 const openForm = (name: string) => {
   if (name === '지원 접수' || name === '지원 일괄 가져오기') {
     if (!screen.queryByRole('dialog', { name: '지원 접수 및 가져오기' }))
       fireEvent.click(screen.getByRole('button', { name: '지원 접수' }))
+  } else if (!screen.queryByRole('form', { name })) {
+    const button = screen.queryByRole('button', { name })
+    if (button) fireEvent.click(button)
+    else pickMenu(name)
   }
-  const toggle = screen.queryByRole('button', { name: '다른 작업' })
-  if (toggle?.getAttribute('aria-expanded') === 'false') fireEvent.click(toggle)
   const summary = screen.getByText(name, { selector: 'summary' })
   summary.parentElement!.setAttribute('open', '')
   return within(summary.parentElement!).getByRole('form', { name })
@@ -71,6 +80,15 @@ const change = (form: HTMLElement, label: string, value: string) =>
   fireEvent.change(within(form).getByLabelText(label), { target: { value } })
 const save = (form: HTMLElement, name: string) =>
   fireEvent.click(within(form).getByRole('button', { name: `${name} 저장` }))
+// The evaluation form: a verdict and a ground per requirement. Its result and 평가 저장 are the foot of the panel, outside the form's own box.
+const feedbackForm = () => screen.getByRole('form', { name: '서류검토 피드백' })
+const verdict = (form: HTMLElement, requirement: string, name: string) =>
+  within(within(form).getByRole('radiogroup', { name: requirement })).getByRole('radio', { name })
+const panelOf = (form: HTMLElement) => form.closest('dialog') as HTMLElement
+const pickResult = (form: HTMLElement, name: string) =>
+  fireEvent.click(within(panelOf(form)).getByRole('radio', { name }))
+const saveFeedback = (form: HTMLElement) =>
+  fireEvent.click(within(panelOf(form)).getByRole('button', { name: '평가 저장' }))
 
 test('requires rationale for missing evaluation and persists the confirmed transition', async () => {
   await start()
@@ -94,37 +112,51 @@ test('requires rationale for missing evaluation and persists the confirmed trans
 test('restores unsubmitted feedback when closing and reopening detail', async () => {
   await start()
   openDetail()
-  const form = screen.getByRole('form', { name: '서류검토 피드백' })
-  change(form, '점수', '92')
-  change(form, '코멘트', '초안 유지')
+  const form = feedbackForm()
+  fireEvent.click(verdict(form, 'TypeScript', '충족'))
+  change(form, 'TypeScript 근거', '초안 유지')
+  pickResult(form, '보류')
+  change(panelOf(form), '다음에 확인할 것', '과제 결과 확인')
   fireEvent.click(screen.getByRole('button', { name: '상세 패널 닫기' }))
   openDetail()
-  const reopened = screen.getByRole('form', { name: '서류검토 피드백' })
-  expect(within(reopened).getByLabelText('점수')).toHaveValue(92)
-  expect(within(reopened).getByLabelText('코멘트')).toHaveValue('초안 유지')
+  const reopened = feedbackForm()
+  expect(verdict(reopened, 'TypeScript', '충족')).toBeChecked()
+  expect(within(reopened).getByLabelText('TypeScript 근거')).toHaveValue('초안 유지')
+  expect(within(panelOf(reopened)).getByRole('radio', { name: '보류' })).toBeChecked()
+  expect(within(panelOf(reopened)).getByLabelText('다음에 확인할 것')).toHaveValue('과제 결과 확인')
   expect(loadApplicants()[0].evaluations?.[0].status).toBe('PENDING')
 })
 test('PR #40 R2: an evaluation draft saved before the reseed is not restored, and one saved since still is', async () => {
   const evaluationId = loadApplicants()[0].evaluations![0].id
   // The key as it was written before the storage version became part of it. A stage move names the evaluation after the applicant ID, so a reseed hands the same key to another person.
   const before = `recruitment-feedback-draft:${evaluationId}`
-  sessionStorage.setItem(before, JSON.stringify({ score: '11', comment: 'v1 미저장 평가 초안' }))
+  const draft = (note: string) =>
+    JSON.stringify({ result: 'FAIL', rows: { TypeScript: { verdict: 'UNMET', note } } })
+  sessionStorage.setItem(before, draft('v1 미저장 평가 초안'))
   await start()
   openDetail()
-  const form = screen.getByRole('form', { name: '서류검토 피드백' })
-  expect(within(form).getByLabelText('점수')).toHaveValue(null)
-  expect(within(form).getByLabelText('코멘트')).toHaveValue('')
+  const form = feedbackForm()
+  expect(within(panelOf(form)).getByRole('radio', { name: '불합격' })).not.toBeChecked()
+  expect(verdict(form, 'TypeScript', '미충족')).not.toBeChecked()
+  expect(within(form).getByLabelText('TypeScript 근거')).toHaveValue('')
   fireEvent.click(screen.getByRole('button', { name: '상세 패널 닫기' }))
-  const since = `recruitment-feedback-draft:v2:${evaluationId}`
-  sessionStorage.setItem(since, JSON.stringify({ score: '77', comment: '지금 쓰던 초안' }))
+  const since = `recruitment-feedback-draft:v3:${evaluationId}`
+  sessionStorage.setItem(since, draft('지금 쓰던 초안'))
   openDetail()
-  const reopened = screen.getByRole('form', { name: '서류검토 피드백' })
-  expect(within(reopened).getByLabelText('점수')).toHaveValue(77)
-  expect(within(reopened).getByLabelText('코멘트')).toHaveValue('지금 쓰던 초안')
+  const reopened = feedbackForm()
+  expect(within(panelOf(reopened)).getByRole('radio', { name: '불합격' })).toBeChecked()
+  expect(verdict(reopened, 'TypeScript', '미충족')).toBeChecked()
+  expect(within(reopened).getByLabelText('TypeScript 근거')).toHaveValue('지금 쓰던 초안')
   // A confirmed save removes the draft it was written from, under the same key.
-  fireEvent.click(within(reopened).getByRole('button', { name: '피드백 저장' }))
+  saveFeedback(reopened)
   await waitFor(() => expect(sessionStorage.getItem(since)).toBeNull())
-  expect(loadApplicants()[0].evaluations?.[0]).toMatchObject({ status: 'SUBMITTED', score: 77 })
+  expect(loadApplicants()[0].evaluations?.[0]).toMatchObject({
+    status: 'SUBMITTED',
+    result: 'FAIL',
+    judgements: expect.arrayContaining([
+      { requirement: 'TypeScript', verdict: 'UNMET', note: '지금 쓰던 초안' },
+    ]),
+  })
 })
 test('keeps detail open when draft storage fails and discard is declined', async () => {
   await start()
@@ -134,12 +166,12 @@ test('keeps detail open when draft storage fails and discard is declined', async
   })
   const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
   try {
-    change(screen.getByRole('form', { name: '서류검토 피드백' }), '코멘트', '보호할 입력')
+    change(feedbackForm(), 'TypeScript 근거', '보호할 입력')
     expect(screen.getByRole('alert')).toHaveTextContent('임시 저장에 실패')
     fireEvent.click(screen.getByRole('button', { name: '상세 패널 닫기' }))
     expect(confirm).toHaveBeenCalled()
     expect(screen.getByRole('dialog')).toBeInTheDocument()
-    expect(screen.getByLabelText('코멘트')).toHaveValue('보호할 입력')
+    expect(screen.getByLabelText('TypeScript 근거')).toHaveValue('보호할 입력')
   } finally {
     storage.mockRestore()
     confirm.mockRestore()
@@ -148,32 +180,35 @@ test('keeps detail open when draft storage fails and discard is declined', async
 test('keeps a confirmed save successful when clearing the draft fails', async () => {
   await start()
   openDetail()
-  const form = screen.getByRole('form', { name: '서류검토 피드백' })
-  change(form, '점수', '89')
-  change(form, '코멘트', '확정 저장')
+  const form = feedbackForm()
+  change(form, 'TypeScript 근거', '확정 저장')
+  pickResult(form, '합격')
   const cleanup = vi.spyOn(Storage.prototype, 'removeItem').mockImplementation(() => {
     throw new DOMException('blocked', 'SecurityError')
   })
   try {
-    fireEvent.click(within(form).getByRole('button', { name: '피드백 저장' }))
+    saveFeedback(form)
     await waitFor(() =>
       expect(loadApplicants()[0].evaluations?.[0]).toMatchObject({
         status: 'SUBMITTED',
-        score: 89,
+        result: 'PASS',
       }),
     )
-    await screen.findByText('확정 저장', { selector: 'p' })
+    // The saved ground now reads in the requirement block.
+    await screen.findByText('확정 저장', { selector: 'span' })
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   } finally {
     cleanup.mockRestore()
   }
 })
 test('keeps schedule inputs on failure, retries and reloads saved schedule', async () => {
+  saveApplicants([{ ...loadApplicants()[0], stage: 'INTERVIEW' }])
   const mounted = await start()
   openDetail()
   let form = openForm('면접 일정 관리')
   change(form, '면접 날짜', '2026-12-01')
   change(form, '면접관', '박민지')
+  change(form, '장소 또는 링크', 'https://example.com/meet/1201')
   setMockApiTestConfig({ delayMs: 0, failureRate: 1 })
   save(form, '면접 일정 관리')
   expect(await within(form).findByRole('alert')).toHaveTextContent('저장하지 못했습니다')
@@ -182,13 +217,22 @@ test('keeps schedule inputs on failure, retries and reloads saved schedule', asy
   openDetail()
   form = openForm('면접 일정 관리')
   expect(within(form).getByLabelText('면접 날짜')).toHaveValue('2026-12-01')
+  expect(within(form).getByLabelText('장소 또는 링크')).toHaveValue('https://example.com/meet/1201')
   setMockApiTestConfig({ delayMs: 0, failureRate: 0 })
   save(form, '면접 일정 관리')
   await within(form).findByRole('status')
-  expect(loadApplicants()[0].schedule).toMatchObject({ date: '2026-12-01', interviewer: '박민지' })
+  expect(loadApplicants()[0].schedule).toMatchObject({
+    date: '2026-12-01',
+    interviewer: '박민지',
+    location: 'https://example.com/meet/1201',
+  })
   mounted.unmount()
   await start() // URL selection restores the open detail after reload.
   expect(screen.getByRole('dialog')).toHaveTextContent('2026.12.01')
+  // A place that is a link opens in a new tab under its own name.
+  const link = screen.getByRole('link', { name: '참여 링크' })
+  expect(link).toHaveAttribute('href', 'https://example.com/meet/1201')
+  expect(link).toHaveAttribute('target', '_blank')
 })
 test('creates a real application through the intake form and exposes it in the query-backed table', async () => {
   await start()
@@ -243,7 +287,10 @@ test('shows timestamp-based application dates as KST local dates in the detail',
     saveApplicants([{ ...loadApplicants()[0], appliedAt: '2026-10-07T15:30:00Z' }])
     await start()
     openDetail()
-    expect(screen.getByRole('dialog').querySelector('dl')).toHaveTextContent('지원일2026.10.08')
+    expect(
+      within(screen.getByRole('dialog')).getByRole('heading', { name: '김민지' })
+        .nextElementSibling,
+    ).toHaveTextContent('10.08 지원')
   } finally {
     vi.unstubAllEnvs()
   }
@@ -329,7 +376,7 @@ test('surfaces the shared API guard when withdrawing an actually employed applic
   expect(await within(form).findByRole('alert')).toHaveTextContent('실제 입사')
   expect(loadApplicants()[0].lifecycle).not.toBe('WITHDRAWN')
   expect(loadApplicants()[0].employment?.actualStartDate).toBe(today)
-  fireEvent.click(screen.getByRole('button', { name: '단계 수정' }))
+  pickMenu('단계 정정')
   expect(screen.queryByRole('dialog', { name: '단계 수정 확인' })).not.toBeInTheDocument()
   expect(
     await screen.findByText('실제 입사 후에는 전형 단계를 변경할 수 없습니다.'),
@@ -368,10 +415,8 @@ test.each([false, true])(
         dueDate: '2026-10-09',
       }),
     )
-    const feedbackForm = screen.getByRole('form', { name: '서류검토 피드백' })
-    change(feedbackForm, '점수', '85')
-    change(feedbackForm, '코멘트', '재개 후 평가 완료')
-    fireEvent.click(within(feedbackForm).getByRole('button', { name: '피드백 저장' }))
+    pickResult(feedbackForm(), '합격')
+    saveFeedback(feedbackForm())
     await waitFor(() => expect(loadApplicants()[0].evaluations![0].status).toBe('SUBMITTED'))
     fireEvent.click(screen.getByRole('button', { name: '상세 패널 닫기' }))
     expect(
@@ -439,7 +484,7 @@ test('applies calendar role owner and type filters to unscheduled interviews', a
   expect(screen.queryByRole('button', { name: /^일정 미정 상세 보기:/ })).not.toBeInTheDocument()
 })
 
-test('shows inactive interviews as history rather than the current row schedule', async () => {
+test('an inactive interview is not the current schedule, in the row or in the panel', async () => {
   const applicant = createSeedApplicants(2)[1]
   saveApplicants([
     { ...applicant, stage: 'OFFER', schedule: { ...applicant.schedule!, active: false } },
@@ -449,7 +494,11 @@ test('shows inactive interviews as history rather than the current row schedule'
   const row = within(screen.getByRole('table', { name: '지원자 목록' })).getAllByRole('row')[1]!
   expect(within(row).getAllByRole('cell')[1]).not.toHaveTextContent('면접')
   fireEvent.click(row)
-  expect(screen.getByText('이전 면접 일정')).toBeInTheDocument()
+  // The block of 처우협의 is the offer's; a past interview is a row of 기록.
+  const detail = screen.getByRole('dialog', { name: applicant.name })
+  expect(within(detail).queryByText('일시', { selector: 'dt' })).not.toBeInTheDocument()
+  expect(within(detail).queryByText('면접관', { selector: 'dt' })).not.toBeInTheDocument()
+  expect(within(detail).getByRole('button', { name: '오퍼 관리' })).toBeInTheDocument()
 })
 
 test('restores URL filters and selection on initial load', async () => {
@@ -521,7 +570,7 @@ test('keeps the previous history entry after declining back with an unsaved draf
   })
   const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
   try {
-    change(screen.getByRole('form', { name: '서류검토 피드백' }), '코멘트', '보호할 초안')
+    change(feedbackForm(), 'TypeScript 근거', '보호할 초안')
     window.history.back()
     await waitFor(() => expect(confirm).toHaveBeenCalledTimes(1))
     expect(screen.getByRole('dialog')).toBeInTheDocument()
@@ -581,7 +630,7 @@ test('shows due urgency only for active applicants', async () => {
   )
 })
 
-test('opens the incomplete work from the next action and keeps the board behind the modal panel', async () => {
+test('opens the form of the work to do from its button in the block and keeps the board behind the modal panel', async () => {
   saveApplicants([{ ...loadApplicants()[0], stage: 'INTERVIEW', schedule: null }])
   const showModal = vi.spyOn(HTMLDialogElement.prototype, 'showModal')
   try {
@@ -590,26 +639,28 @@ test('opens the incomplete work from the next action and keeps the board behind 
     const detail = screen.getByRole('dialog', { name: '김민지' })
     expect(showModal.mock.contexts).toContain(detail)
     expect(screen.getByRole('region', { name: '면접 1명' })).toBeInTheDocument()
-    fireEvent.click(within(detail).getByRole('button', { name: '면접 일정 등록' }))
+    expect(within(detail).getAllByRole('heading', { level: 3 })[0]).toHaveTextContent(
+      '면접 일정 등록',
+    )
+    fireEvent.click(within(detail).getByRole('button', { name: '면접 일정 관리' }))
     await waitFor(() => expect(screen.getByLabelText('면접 날짜')).toHaveFocus())
-    expect(within(detail).getByRole('button', { name: '단계 수정' })).toBeInTheDocument()
     expect(within(detail).getByLabelText('이동할 단계')).toHaveValue('OFFER')
   } finally {
     showModal.mockRestore()
   }
 })
-test('keeps feedback draft beside the support forms, with no tabs to switch', async () => {
+test('keeps feedback draft while a form from the ⋯ menu opens, with no tabs to switch', async () => {
   await start()
   openDetail()
-  const feedback = () => screen.getByRole('form', { name: '서류검토 피드백' })
-  change(feedback(), '코멘트', '탭 이동 초안')
+  change(feedbackForm(), 'TypeScript 근거', '탭 이동 초안')
   expect(screen.queryByRole('tab')).not.toBeInTheDocument()
-  expect(screen.getByRole('button', { name: '단계 수정' })).toBeInTheDocument()
   const toggle = screen.getByRole('button', { name: '다른 작업' })
   fireEvent.click(toggle)
   expect(toggle).toHaveAttribute('aria-expanded', 'true')
-  fireEvent.click(toggle)
-  expect(within(feedback()).getByLabelText('코멘트')).toHaveValue('탭 이동 초안')
+  fireEvent.click(screen.getByRole('button', { name: '지원 정보 편집' }))
+  expect(toggle).toHaveAttribute('aria-expanded', 'false')
+  expect(screen.getByRole('form', { name: '지원 정보 편집' })).toBeInTheDocument()
+  expect(within(feedbackForm()).getByLabelText('TypeScript 근거')).toHaveValue('탭 이동 초안')
 })
 test('opens intake beside the title and restores trigger focus and unsaved input', async () => {
   await start()
@@ -645,11 +696,11 @@ test('prevents switching applicant when a draft cannot be stored', async () => {
   })
   const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
   try {
-    change(screen.getByRole('form', { name: '서류검토 피드백' }), '코멘트', '유실 금지')
+    change(feedbackForm(), 'TypeScript 근거', '유실 금지')
     openRelated('이하은')
     expect(confirm).toHaveBeenCalled()
     expect(screen.getByRole('dialog', { name: '김민지' })).toBeInTheDocument()
-    expect(screen.getByLabelText('코멘트')).toHaveValue('유실 금지')
+    expect(screen.getByLabelText('TypeScript 근거')).toHaveValue('유실 금지')
   } finally {
     storage.mockRestore()
     confirm.mockRestore()
@@ -660,10 +711,8 @@ test('keeps the toaster in the live detail after switching to a related applicat
   saveSamePerson()
   await start()
   fireEvent.click(screen.getByRole('button', { name: /지원자 상세 보기: 김민지/ }))
-  const feedback = screen.getByRole('form', { name: '서류검토 피드백' })
-  change(feedback, '점수', '86')
-  change(feedback, '코멘트', '알림 유지 검증')
-  fireEvent.click(within(feedback).getByRole('button', { name: '피드백 저장' }))
+  pickResult(feedbackForm(), '합격')
+  saveFeedback(feedbackForm())
   await screen.findByText('김민지님의 피드백을 저장했습니다.')
   const host = document.querySelector('[data-sonner-toaster]')
   expect(host).not.toBeNull()
@@ -679,7 +728,7 @@ test('a detail opened straight from its address holds the toaster too', async ()
     screen.getByRole('region', { name: /^작업 알림/ }),
   )
 })
-test('focuses the current pending evaluation when a historical pending form precedes it', async () => {
+test('the evaluation form belongs to the current pending evaluation, not a retired one before it', async () => {
   const base = loadApplicants()[0]
   saveApplicants([
     {
@@ -692,13 +741,16 @@ test('focuses the current pending evaluation when a historical pending form prec
   ])
   await start()
   openDetail()
-  fireEvent.click(
-    within(screen.getByRole('dialog', { name: '김민지' })).getByRole('button', {
-      name: '평가 작성',
-    }),
+  // One form only: the retired evaluation has none.
+  const form = feedbackForm()
+  pickResult(form, '합격')
+  saveFeedback(form)
+  await waitFor(() =>
+    expect(loadApplicants()[0].evaluations).toMatchObject([
+      { id: 'old', status: 'PENDING' },
+      { id: 'current', status: 'SUBMITTED' },
+    ]),
   )
-  const forms = screen.getAllByRole('form', { name: '서류검토 피드백' })
-  await waitFor(() => expect(forms[1]).toContainElement(document.activeElement as HTMLElement))
 })
 
 test('preserves intake pending guard across closing and reopening the modal', async () => {
@@ -736,10 +788,10 @@ test('preserves intake pending guard across closing and reopening the modal', as
   }
 })
 
-test('PR review R2: feedback form follows a reviewer reassigned by the evaluation plan', async () => {
+test('PR review R2: an evaluation is saved under the one working now, whoever the plan named', async () => {
   await start()
   openDetail()
-  const plan = screen.getByRole('form', { name: '평가 계획·재평가' })
+  const plan = openForm('평가 계획·재평가')
   change(plan, '계획 평가자', '박민지')
   change(plan, '평가 기한', '2026-10-20')
   change(plan, '평가 계획 사유', '담당 변경')
@@ -751,10 +803,15 @@ test('PR review R2: feedback form follows a reviewer reassigned by the evaluatio
       ),
     { timeout: 4000 },
   )
+  // The form has no reviewer to pick.
+  expect(within(feedbackForm()).queryByLabelText('평가자')).not.toBeInTheDocument()
+  pickResult(feedbackForm(), '합격')
+  saveFeedback(feedbackForm())
   await waitFor(() =>
-    expect(
-      within(screen.getByRole('form', { name: '서류검토 피드백' })).getByLabelText('평가자'),
-    ).toHaveValue('박민지'),
+    expect(loadApplicants()[0].evaluations?.[0]).toMatchObject({
+      status: 'SUBMITTED',
+      reviewer: '김하나',
+    }),
   )
 })
 test('PR review R2: leaving positions asks before discarding a position draft that could not be stored', async () => {
@@ -796,27 +853,22 @@ test('PR review R2: visiting an empty archive does not reset the applicants page
     '2 / 3 페이지',
   )
 })
-test('PR review R3: a reopened feedback draft does not restore a reviewer replaced by the evaluation plan', async () => {
+test('PR review R3: an evaluation draft survives a change of the evaluation plan and a reopen', async () => {
   await start()
   openDetail()
-  change(screen.getByRole('form', { name: '서류검토 피드백' }), '점수', '77')
-  const plan = screen.getByRole('form', { name: '평가 계획·재평가' })
+  change(feedbackForm(), 'TypeScript 근거', '계획 변경 전 초안')
+  const plan = openForm('평가 계획·재평가')
   change(plan, '계획 평가자', '박민지')
   change(plan, '평가 기한', '2026-10-20')
   change(plan, '평가 계획 사유', '담당 변경')
   save(plan, '평가 계획·재평가')
-  await waitFor(
-    () =>
-      expect(
-        within(screen.getByRole('form', { name: '서류검토 피드백' })).getByLabelText('평가자'),
-      ).toHaveValue('박민지'),
-    { timeout: 4000 },
-  )
+  await waitFor(() => expect(loadApplicants()[0].evaluations?.[0].reviewer).toBe('박민지'), {
+    timeout: 4000,
+  })
+  expect(within(feedbackForm()).getByLabelText('TypeScript 근거')).toHaveValue('계획 변경 전 초안')
   fireEvent.click(screen.getByRole('button', { name: '상세 패널 닫기' }))
   openDetail()
-  const reopened = screen.getByRole('form', { name: '서류검토 피드백' })
-  expect(within(reopened).getByLabelText('평가자')).toHaveValue('박민지')
-  expect(within(reopened).getByLabelText('점수')).toHaveValue(77)
+  expect(within(feedbackForm()).getByLabelText('TypeScript 근거')).toHaveValue('계획 변경 전 초안')
 })
 test('PR review R3: a late delete response closes only the deleted applicant detail', async () => {
   const [a, b, c] = createSeedApplicants(3, '2026-10-07')
@@ -941,6 +993,8 @@ test('Form sync R2: completing a contact-linked task that disappears returns the
       expect(loadApplicants()[0].followUps?.some(({ id }) => id.startsWith('contact-'))).toBe(true),
     { timeout: 4000 },
   )
+  // The planned contact is overdue, so its task is the work to do; opened from its button in the block, the form stays after the task is done.
+  expect(await screen.findByRole('heading', { name: /^후속 업무 처리/ })).toBeInTheDocument()
   const taskForm = openForm('후속 업무 관리')
   const contactTask = loadApplicants()[0].followUps!.find(({ id }) => id.startsWith('contact-'))!
   await waitFor(() =>
@@ -1113,11 +1167,11 @@ test('Form sync R11: feedback waits for position criteria when the position list
   )
   await start()
   openDetail()
-  const form = screen.getByRole('form', { name: '서류검토 피드백' })
+  const form = feedbackForm()
   expect(within(form).getByRole('alert')).toHaveTextContent(
     '포지션 평가 기준을 확인하지 못했습니다',
   )
-  expect(within(form).getByRole('button', { name: '피드백 저장' })).toBeDisabled()
+  expect(within(panelOf(form)).getByRole('button', { name: '평가 저장' })).toBeDisabled()
 })
 test('Form sync R11: the evaluation queue shows the pending evaluation due date', async () => {
   const today = getLocalDateString()

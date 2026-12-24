@@ -26,9 +26,9 @@ npm run build
 지원자와 포지션은 브라우저 `localStorage`에 저장된다. 개발자 도구 콘솔에서 아래 키를 지우고 새로고침하면 시드 데이터가 다시 만들어진다(`src/mocks/mockDb.ts`). 이 방법은 지원자·포지션 데이터만 되돌린다. 입력 중이던 평가·운영 폼 초안은 그 탭의 `sessionStorage`에 남아 있어 같은 시드 ID의 폼에 다시 채워진다(`FeedbackForm.tsx:32`, `ApplicantOperations.tsx:84`). 초안까지 지우려면 탭을 닫거나 아래 마지막 명령으로 이 앱의 초안 키(`recruitment-feedback-draft:`, `recruitment-operation-draft:`로 시작)만 지운다. 코드로 확인했고 브라우저에서 실행하지는 않았다(`미검증`).
 
 ```js
-localStorage.removeItem('recruitment-pipeline-board:applicants:v2')
-localStorage.removeItem('recruitment-pipeline-board:applicants:v2:1000') // 1,000건 모드
-localStorage.removeItem('recruitment-pipeline-board:positions:v2')
+localStorage.removeItem('recruitment-pipeline-board:applicants:v3')
+localStorage.removeItem('recruitment-pipeline-board:applicants:v3:1000') // 1,000건 모드
+localStorage.removeItem('recruitment-pipeline-board:positions:v3')
 Object.keys(sessionStorage)
   .filter((k) => k.startsWith('recruitment-feedback-draft:') || k.startsWith('recruitment-operation-draft:'))
   .forEach((k) => sessionStorage.removeItem(k)) // 입력 중이던 폼 초안만
@@ -72,7 +72,7 @@ Object.keys(sessionStorage)
 
 - 지연: 요청마다 200~800ms(`src/mocks/mockConfig.ts`의 `MIN_DELAY_MS`, `MAX_DELAY_MS`).
 - 실패율: 기본 0.15(`DEFAULT_FAILURE_RATE`). 실패한 단계 변경은 지원자 데이터에 저장되지 않는다(실패를 정한 뒤에야 저장한다, `src/mocks/handlers.ts:160-170`). 다만 포지션 데이터가 아직 없으면 요청을 확인하는 중에 포지션 시드가 먼저 저장될 수 있다(`mockDb.ts:205`).
-- 저장: 성공한 변경은 `localStorage`에 쓴다. 지원자는 `recruitment-pipeline-board:applicants:v2`(1,000건 모드는 `:1000`을 붙인 키), 포지션은 `recruitment-pipeline-board:positions:v2`이다. 포지션 키는 1,000건 모드도 같다.
+- 저장: 성공한 변경은 `localStorage`에 쓴다. 지원자는 `recruitment-pipeline-board:applicants:v3`(1,000건 모드는 `:1000`을 붙인 키), 포지션은 `recruitment-pipeline-board:positions:v3`이다. 포지션 키는 1,000건 모드도 같다.
 - 단계 이동 규칙(`model/stages.ts`): 서류검토 → 면접·불합격, 면접 → 처우협의·불합격, 처우협의 → 최종합격·불합격. 최종합격과 불합격은 끝난 상태다. 보통은 다음 단계 버튼(예: `면접 진행`)이나 행 메뉴의 `불합격 처리`로 옮긴다. 이동이 허용되는 경우에는 경고가 없는 보통 이동이 바로 시작되고, 최종합격·불합격으로 옮길 때, 미작성 평가 같은 경고가 있을 때, 단계를 정정할 때는 확인 창이 열린다. 허용되지 않는 이동(예: 실제 입사한 지원자의 단계 정정)은 확인 창 없이 오류 알림만 띄운다(`src/App.tsx:245-267`, `App.workflow.test.tsx` "requires rationale for missing evaluation and persists the confirmed transition").
 - 실패를 강제로 재현하려면 `.env.local`(저장소에 올라가지 않는다)에 `VITE_MOCK_FAILURE_RATE`를 적고 개발 서버를 다시 시작한다. `0`은 항상 성공, `1`은 항상 실패다. 0~1 밖의 값은 범위로 잘리고 숫자가 아니면 기본값 0.15를 쓴다(`resolveFailureRate`).
 - 시드 데이터는 처음 만들 때의 오늘 날짜를 기준으로 계산한다(`src/mocks/seedApplicants.ts`). 지원일은 오늘로부터 7~56일 전, 면접은 오늘 또는 1~7일 뒤, 평가 기한은 2일 전 또는 1~12일 뒤, 포지션 마감은 대부분 10~45일 뒤이고 한 곳은 10일 전이다. 한 번 저장된 뒤에는 날짜가 바뀌지 않는다. 기본 시드는 지원자 30명(`DEFAULT_APPLICANT_SEED_SIZE`)이다.

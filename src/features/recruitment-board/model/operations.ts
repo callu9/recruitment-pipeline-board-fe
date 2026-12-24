@@ -1,12 +1,15 @@
 import {
   APPLICANT_OWNERS,
+  EVALUATION_RESULTS,
   SCHEDULE_STATUS_LABELS,
   LIFECYCLE_LABELS,
   OFFER_STATUS_LABELS,
+  VERDICTS,
   type Applicant,
   type ApplicantOwner,
   type ApplicantStage,
   type ApplicantIntake,
+  type EvaluationResult,
   type InterviewSchedule,
   type Position,
   type ApplicantTimelineEvent,
@@ -23,7 +26,7 @@ import {
 } from './stages'
 
 // One version for the stored mock data and the form drafts: a reseed gives an existing applicant ID, and the evaluation ID a stage move derives from it, to another person, so all of them must stop reading what was saved before it.
-export const STORAGE_VERSION = 'v2'
+export const STORAGE_VERSION = 'v3'
 export const operationDraftKey = (id: string, title = '') =>
   `recruitment-operation-draft:${STORAGE_VERSION}:${id}:${title}`
 export const feedbackDraftKey = (evaluationId: string) =>
@@ -39,6 +42,9 @@ export type ApplicantOperation =
       resumeUrl: string
       portfolioUrl: string
       source: string
+      currentCompany?: string
+      desiredSalary?: number
+      availableFrom?: string
     }
   | {
       kind: 'evaluation-plan'
@@ -137,6 +143,19 @@ export function applyApplicantOperation(
         resumeUrl: operation.resumeUrl.trim(),
         portfolioUrl: operation.portfolioUrl.trim(),
         source: operation.source.trim(),
+        // Left out, a fact stays as it is; sent empty (0 for the salary), it is cleared.
+        currentCompany:
+          operation.currentCompany === undefined
+            ? applicant.currentCompany
+            : operation.currentCompany.trim() || undefined,
+        desiredSalary:
+          operation.desiredSalary === undefined
+            ? applicant.desiredSalary
+            : operation.desiredSalary || undefined,
+        availableFrom:
+          operation.availableFrom === undefined
+            ? applicant.availableFrom
+            : operation.availableFrom || undefined,
       },
       '지원 정보·자료 수정',
     )
@@ -149,28 +168,33 @@ export function applyApplicantOperation(
       typeof operation.note !== 'string'
     )
       throw new Error('담당 업무 입력을 확인해 주세요.')
-    return log(
-      {
-        ...applicant,
-        owner: operation.owner,
-        dueDate: operation.dueDate,
-        nextAction: operation.nextAction.trim(),
-        notes: [
-          ...(applicant.notes ?? []),
-          ...(operation.note.trim()
-            ? [
-                {
-                  id: `note-${applicant.id}-${(applicant.notes ?? []).length + 1}`,
-                  author: actor,
-                  createdAt: at,
-                  text: operation.note.trim(),
-                },
-              ]
-            : []),
-        ],
-      },
-      '담당자·업무 변경',
-    )
+    const note = operation.note.trim()
+    const updated = {
+      ...applicant,
+      owner: operation.owner,
+      dueDate: operation.dueDate,
+      nextAction: operation.nextAction.trim(),
+      notes: [
+        ...(applicant.notes ?? []),
+        ...(note
+          ? [
+              {
+                id: `note-${applicant.id}-${(applicant.notes ?? []).length + 1}`,
+                author: actor,
+                createdAt: at,
+                text: note,
+              },
+            ]
+          : []),
+      ],
+    }
+    // A memo alone is its own record: no owner or work change happened to log.
+    const memoOnly =
+      note &&
+      updated.owner === applicant.owner &&
+      updated.dueDate === (applicant.dueDate ?? '') &&
+      updated.nextAction === (applicant.nextAction ?? '')
+    return memoOnly ? updated : log(updated, '담당자·업무 변경')
   }
   if (operation.kind === 'evaluation-plan') {
     requiredText(operation.reason, '평가 계획 변경 사유')
@@ -557,6 +581,7 @@ export function applyApplicantOperation(
   requiredText(schedule.interviewer, '면접관')
   if (
     !['VIDEO', 'ONSITE'].includes(schedule.format) ||
+    (schedule.location !== undefined && typeof schedule.location !== 'string') ||
     (schedule.status &&
       !['PLANNED', 'CONFIRMED', 'COMPLETED', 'POSTPONED', 'CANCELLED', 'NO_SHOW'].includes(
         schedule.status,
@@ -576,6 +601,7 @@ export function applyApplicantOperation(
     startTime: schedule.startTime,
     endTime: schedule.endTime,
     format: schedule.format,
+    location: schedule.location?.trim() || undefined,
     interviewer: schedule.interviewer.trim(),
     status: schedule.status ?? ('PLANNED' as const),
     round,
@@ -680,33 +706,35 @@ export function withCurrentAssignmentChecks(
       }
     : applicant
 }
-export function getEvaluationCriteria(position?: Position) {
-  return [
-    ...new Set(
-      (position?.evaluationCriteria ?? '')
-        .split('\n')
-        .map((line) => line.trim())
-        .filter(Boolean),
-    ),
-  ]
+/** A position's requirements as an evaluation reads them: trimmed, without blank or repeated names. A name in both lists counts as a must. */
+export function getRequirements(position?: Pick<Position, 'requirements'>) {
+  const taken = new Set<string>()
+  const clean = (list: unknown) =>
+    (Array.isArray(list) ? list : [])
+      .map((item) => (typeof item === 'string' ? item.trim() : ''))
+      .filter((item) => item && !taken.has(item) && taken.add(item))
+  return { must: clean(position?.requirements?.must), nice: clean(position?.requirements?.nice) }
 }
-export function getCriteriaScoreIssue(criteria: string[], scores: unknown): string | null {
-  if (scores === undefined)
-    return criteria.length ? '포지션 평가 기준별 점수를 입력해 주세요.' : null
-  if (
-    !Array.isArray(scores) ||
-    scores.length !== criteria.length ||
-    new Set(scores.map((item) => item?.criterion)).size !== criteria.length ||
-    !scores.every(
+/** Whether an evaluation can be saved: one of the three results, every requirement judged exactly once, and what is left to check when the result is HOLD. */
+export function isValidEvaluation(
+  requirements: string[],
+  value: { judgements?: unknown; result?: unknown; nextCheck?: unknown },
+) {
+  const { judgements, result, nextCheck } = value
+  return (
+    EVALUATION_RESULTS.includes(result as EvaluationResult) &&
+    Array.isArray(judgements) &&
+    judgements.length === requirements.length &&
+    new Set(judgements.map((item) => item?.requirement)).size === requirements.length &&
+    judgements.every(
       (item) =>
-        criteria.includes(item?.criterion) &&
-        Number.isInteger(item?.score) &&
-        item.score >= 1 &&
-        item.score <= 5,
-    )
+        requirements.includes(item?.requirement) &&
+        VERDICTS.includes(item?.verdict) &&
+        (item.note === undefined || typeof item.note === 'string'),
+    ) &&
+    (nextCheck === undefined || typeof nextCheck === 'string') &&
+    (result !== 'HOLD' || Boolean((nextCheck as string | undefined)?.trim()))
   )
-    return '포지션 평가 기준마다 1–5점을 한 번씩 입력해 주세요.'
-  return null
 }
 
 export function getTransitionIssues(
@@ -735,6 +763,8 @@ export function getTransitionIssues(
     warnings.push('필요한 면접 회차의 평가가 완료되지 않았습니다.')
   if (
     target !== 'REJECTED' &&
+    // 처우협의 has no evaluation to finish.
+    STAGE_EVALUATION_TYPES[applicant.stage] &&
     (getCurrentStageEvaluation(applicant)?.status !== 'SUBMITTED' ||
       applicant.evaluations?.some(
         (evaluation) =>
@@ -768,6 +798,9 @@ export function validateProfile(value: {
   resumeUrl?: string
   portfolioUrl?: string
   source: string
+  currentCompany?: string
+  desiredSalary?: number
+  availableFrom?: string
 }) {
   requiredText(value.name, '이름')
   requiredText(value.email, '이메일')
@@ -787,6 +820,15 @@ export function validateProfile(value: {
     if (!['https:', 'http:'].includes(url.protocol))
       throw new Error('자료 링크는 https/http 주소로 입력해 주세요.')
   }
+  if (
+    (value.currentCompany !== undefined && typeof value.currentCompany !== 'string') ||
+    (value.desiredSalary !== undefined &&
+      (!Number.isInteger(value.desiredSalary) || value.desiredSalary < 0)) ||
+    (value.availableFrom !== undefined &&
+      value.availableFrom !== '' &&
+      !validDate(value.availableFrom))
+  )
+    throw new Error('입력을 확인해 주세요.')
 }
 export function personKey(applicant: Pick<Applicant, 'email' | 'personId'>) {
   return applicant.personId ?? `email:${applicant.email.trim().toLowerCase()}`
@@ -860,7 +902,7 @@ export function createApplication(
         at,
         actor,
         toStage: 'DOCUMENT_REVIEW',
-        label: `지원서 접수 · ${input.source.trim()}${linked ? ` · 이전 지원 ${linked.id}` : ''}`,
+        label: `지원 · ${input.source.trim()}${linked ? ` · 이전 지원 ${linked.id}` : ''}`,
       },
     ],
   }
@@ -884,7 +926,14 @@ export function validatePosition(position: Position) {
       position.requiredInterviewRounds > 20)
   )
     throw new Error('면접 회차는 1–20으로 입력해 주세요.')
-  for (const value of [position.description, position.evaluationCriteria, position.assignment])
+  for (const value of [position.description, position.assignment])
     if (value !== undefined && typeof value !== 'string')
       throw new Error('포지션 설명을 확인해 주세요.')
+  const isList = (value: unknown) =>
+    Array.isArray(value) && value.every((item) => typeof item === 'string')
+  if (
+    position.requirements !== undefined &&
+    !(isList(position.requirements?.must) && isList(position.requirements?.nice))
+  )
+    throw new Error('포지션 설명을 확인해 주세요.')
 }

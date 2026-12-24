@@ -1,6 +1,6 @@
 import {
-  getCriteriaScoreIssue,
-  getEvaluationCriteria,
+  getRequirements,
+  isValidEvaluation,
   getTransitionIssues,
 } from '../features/recruitment-board/model/operations'
 import { http, HttpResponse } from 'msw'
@@ -67,12 +67,6 @@ function isFeedbackRequest(value: unknown): value is SubmitApplicantFeedbackRequ
   const body = value as Record<string, unknown>
   return (
     APPLICANT_OWNERS.includes(body.reviewer as ApplicantOwner) &&
-    typeof body.score === 'number' &&
-    Number.isFinite(body.score) &&
-    body.score >= 0 &&
-    body.score <= 100 &&
-    typeof body.comment === 'string' &&
-    Boolean(body.comment.trim()) &&
     (body.correctionReason === undefined || typeof body.correctionReason === 'string')
   )
 }
@@ -213,11 +207,12 @@ export const handlers = [
       if (!evaluation) return error(404, 'NOT_FOUND', '평가를 찾을 수 없습니다.')
       if (evaluation.status === 'SUBMITTED' && !body.correctionReason?.trim())
         return error(409, 'INVALID_EVALUATION', '제출 평가 정정에는 사유가 필요합니다.')
-      const criteriaIssue = getCriteriaScoreIssue(
-        getEvaluationCriteria(loadPositions().find(({ id }) => id === applicant.positionId)),
-        body.criteriaScores,
+      // The result and the judgements are checked against the requirements of the applicant's position.
+      const { must, nice } = getRequirements(
+        loadPositions().find(({ id }) => id === applicant.positionId),
       )
-      if (criteriaIssue) return error(400, 'INVALID_BODY', criteriaIssue)
+      if (!isValidEvaluation([...must, ...nice], body))
+        return error(400, 'INVALID_BODY', '피드백 입력이 올바르지 않습니다.')
       if (shouldMockApiFail()) return error(503, 'MOCK_FAILURE', '피드백을 저장하지 못했습니다.')
 
       try {

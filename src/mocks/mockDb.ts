@@ -2,6 +2,7 @@ import {
   applyApplicantOperation,
   createApplication,
   findEmailConflict,
+  getRequirements,
   STORAGE_VERSION,
   validatePosition,
   type ApplicantOperation,
@@ -162,13 +163,13 @@ export function updateApplicantEvaluation(
   applicantId: string,
   evaluationId: string,
   values: SubmitApplicantFeedbackRequest,
-  submittedAt = getLocalDateString(),
+  at = new Date().toISOString(),
 ): Applicant {
   const applicants = loadApplicants()
   const applicant = applicants.find(({ id }) => id === applicantId)
   if (!applicant) throw new Error(`Applicant not found: ${applicantId}`)
 
-  const updatedApplicant = submitApplicantEvaluation(applicant, evaluationId, values, submittedAt)
+  const updatedApplicant = submitApplicantEvaluation(applicant, evaluationId, values, at)
   saveApplicants(
     applicants.map((current) => (current.id === applicantId ? updatedApplicant : current)),
   )
@@ -263,7 +264,11 @@ export function savePosition(input: Position) {
   validatePosition(input)
   if (!APPLICANT_ROLES.includes(input.role)) throw new Error('직무를 확인해 주세요.')
   const positions = loadPositions()
-  const position = { ...input, id: input.id || crypto.randomUUID() }
+  const position = {
+    ...input,
+    id: input.id || crypto.randomUUID(),
+    requirements: getRequirements(input),
+  }
   localStorage.setItem(
     POSITIONS_STORAGE_KEY,
     JSON.stringify(

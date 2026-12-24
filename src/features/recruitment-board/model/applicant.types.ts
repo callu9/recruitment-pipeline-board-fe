@@ -14,8 +14,14 @@ export type ApplicantRole = (typeof APPLICANT_ROLES)[number]
 export const APPLICANT_OWNERS = ['김하나', '이서준', '박민지', '최유진'] as const
 export type ApplicantOwner = (typeof APPLICANT_OWNERS)[number]
 
-export const EVALUATION_TYPES = ['SCREEN', 'INTERVIEW', 'FINAL'] as const
-export type EvaluationType = (typeof EVALUATION_TYPES)[number]
+export type EvaluationType = 'SCREEN' | 'INTERVIEW'
+
+/** Whether the applicant meets one requirement of the position. */
+export const VERDICTS = ['MET', 'UNMET', 'UNKNOWN'] as const
+export type Verdict = (typeof VERDICTS)[number]
+/** What an evaluation concludes. HOLD keeps the applicant in the stage with something left to check. */
+export const EVALUATION_RESULTS = ['PASS', 'HOLD', 'FAIL'] as const
+export type EvaluationResult = (typeof EVALUATION_RESULTS)[number]
 
 export type EvaluationStatus = 'PENDING' | 'SUBMITTED'
 
@@ -24,6 +30,8 @@ export interface InterviewSchedule {
   startTime: string
   endTime: string
   format: 'VIDEO' | 'ONSITE'
+  /** The room, or the link of a video interview. */
+  location?: string
   interviewer: string
   status?: 'PLANNED' | 'CONFIRMED' | 'COMPLETED' | 'POSTPONED' | 'CANCELLED' | 'NO_SHOW'
   active?: boolean
@@ -31,9 +39,10 @@ export interface InterviewSchedule {
   history?: InterviewSchedule[]
 }
 
-export interface CriterionScore {
-  criterion: string
-  score: number
+export interface RequirementJudgement {
+  requirement: string
+  verdict: Verdict
+  note?: string
 }
 
 export interface ApplicantEvaluation {
@@ -42,20 +51,22 @@ export interface ApplicantEvaluation {
   status: EvaluationStatus
   dueDate: string
   reviewer: ApplicantOwner
-  score?: number
-  comment?: string
+  /** One per requirement of the position, once submitted. */
+  judgements?: RequirementJudgement[]
+  result?: EvaluationResult
+  /** What is left to check; set when the result is HOLD. */
+  nextCheck?: string
   submittedAt?: string
   active?: boolean
   resumeOnReactivation?: boolean
   round?: number
-  criteriaScores?: CriterionScore[]
   revisions?: Array<{
     reviewer: ApplicantOwner
-    score?: number
-    comment?: string
+    judgements?: RequirementJudgement[]
+    result?: EvaluationResult
+    nextCheck?: string
     submittedAt?: string
     reason?: string
-    criteriaScores?: CriterionScore[]
   }>
 }
 
@@ -78,6 +89,8 @@ export interface ApplicantTimelineEvent {
   actor?: ApplicantOwner
   reason?: string
   lifecycle?: NonNullable<Applicant['lifecycle']>
+  /** The evaluation whose save wrote this line. */
+  evaluationId?: string
 }
 
 export interface Position {
@@ -89,7 +102,8 @@ export interface Position {
   deadline: string
   status: 'OPEN' | 'PAUSED' | 'CLOSED'
   description?: string
-  evaluationCriteria?: string
+  /** What the position asks of an applicant; each evaluation judges every one of them. */
+  requirements?: { must: string[]; nice: string[] }
   assignment?: string
   requiredInterviewRounds?: number
 }
@@ -158,6 +172,11 @@ export interface Applicant {
   source?: string
   resumeUrl?: string
   portfolioUrl?: string
+  currentCompany?: string
+  /** In units of 10,000 won. */
+  desiredSalary?: number
+  /** The earliest date the applicant can start. */
+  availableFrom?: string
   followUps?: Array<{ id: string; label: string; dueDate: string; done: boolean; active?: boolean }>
 }
 
@@ -173,11 +192,11 @@ export interface MoveApplicantStageRequest {
 
 export interface SubmitApplicantFeedbackRequest {
   reviewer: ApplicantOwner
-  score: number
-  comment: string
+  judgements: RequirementJudgement[]
+  result: EvaluationResult
+  nextCheck?: string
   correctionReason?: string
   actor?: ApplicantOwner
-  criteriaScores?: CriterionScore[]
 }
 
 export interface ApiErrorBody {
@@ -208,6 +227,8 @@ export const SCHEDULE_STATUS_LABELS = {
   CANCELLED: '취소',
   NO_SHOW: '노쇼',
 } as const
+export const VERDICT_LABELS = { MET: '충족', UNMET: '미충족', UNKNOWN: '미확인' } as const
+export const EVALUATION_RESULT_LABELS = { PASS: '합격', HOLD: '보류', FAIL: '불합격' } as const
 export const LIFECYCLE_LABELS = {
   ACTIVE: '진행',
   ON_HOLD: '보류',

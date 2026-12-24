@@ -108,11 +108,31 @@ test('creates typed calendar events and position counts without mutating source 
   const events = getCalendarEvents(applicants)
   const summaries = getPositionSummaries(SEED_POSITIONS, applicants)
 
+  // The seeded offers and planned start dates are on the calendar too.
   expect(new Set(events.map((event) => event.type))).toEqual(
-    new Set(['INTERVIEW', 'EVALUATION', 'OFFER']),
+    new Set(['INTERVIEW', 'EVALUATION', 'OFFER', 'START_DATE']),
   )
   expect(summaries.every((position) => position.applicantCount >= position.hiredCount)).toBe(true)
   expect(applicants[0]?.stage).toBe('DOCUMENT_REVIEW')
+})
+
+test('an offer is on the calendar once: by its response date once sent, by the stage due date before', () => {
+  const offerStage = createSeedApplicants(30, '2026-09-07').filter(({ stage }) => stage === 'OFFER')
+  const offers = (applicant: (typeof offerStage)[number]) =>
+    getCalendarEvents([applicant]).filter(({ type }) => type === 'OFFER')
+  const sent = offerStage.find(({ offer }) => offer?.status === 'SENT')!
+  expect(offers(sent)).toEqual([
+    expect.objectContaining({
+      id: `offer-response-${sent.id}`,
+      date: sent.offer!.responseDueDate,
+    }),
+  ])
+  // Even when the stage due date is another day.
+  expect(offers({ ...sent, dueDate: '2026-09-08' })).toHaveLength(1)
+  const draft = offerStage.find(({ offer }) => offer?.status === 'DRAFT')!
+  expect(offers(draft)).toEqual([
+    expect.objectContaining({ id: `${draft.id}-offer`, date: draft.dueDate }),
+  ])
 })
 
 test.each([0, 1, 20, 21, 240])(

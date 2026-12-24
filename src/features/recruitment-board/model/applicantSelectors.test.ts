@@ -1,18 +1,23 @@
 import { expect, test } from 'vitest'
 import { createSeedApplicants, SEED_POSITIONS } from '../../../mocks/seedApplicants'
-import type { Applicant } from './applicant.types'
+import type { Applicant, SubmitApplicantFeedbackRequest } from './applicant.types'
 import {
   filterApplicants,
   filterPipelineApplicants,
   getApplicantRoles,
   getApplicantStatus,
+  getLatestJudgements,
   getListApplicants,
   getPositionStrip,
+  getRecordRows,
   getRejection,
   getSelectedPositionId,
+  getStageBlock,
   groupApplicantsByStage,
   sortByUrgency,
 } from './applicantSelectors'
+import { applyApplicantOperation, type ApplicantOperation } from './operations'
+import { applyStageTransition, submitApplicantEvaluation } from './stages'
 
 const applicants: Applicant[] = [
   {
@@ -97,9 +102,9 @@ test('filters and groups 1,000 applicants without losing or duplicating results'
   const grouped = groupApplicantsByStage(filtered)
 
   expect(filtered.length).toBeGreaterThan(0)
-  expect(
-    filtered.every(({ name, role }) => name.includes('김') && role === '백엔드 개발자'),
-  ).toBe(true)
+  expect(filtered.every(({ name, role }) => name.includes('김') && role === '백엔드 개발자')).toBe(
+    true,
+  )
   expect(
     Object.values(grouped)
       .flat()
@@ -139,7 +144,11 @@ test('status band: days late in red, today in amber with the interview time, a d
     tone: 'late',
     rank: 3,
   })
-  expect(getApplicantStatus(dueToday, TODAY)).toMatchObject({ when: '오늘', tone: 'today', rank: 1 })
+  expect(getApplicantStatus(dueToday, TODAY)).toMatchObject({
+    when: '오늘',
+    tone: 'today',
+    rank: 1,
+  })
   expect(getApplicantStatus(interviewToday, TODAY)).toEqual({
     label: '면접 일정 확인',
     when: '오늘 14:00',
@@ -150,6 +159,198 @@ test('status band: days late in red, today in amber with the interview time, a d
   expect(getApplicantStatus(person('no-date'), TODAY)).toMatchObject({ when: '', tone: 'plain' })
   // An ended stage has nothing to do, whatever dates it still carries.
   expect(getApplicantStatus(hired, TODAY)).toBeNull()
+})
+
+const evaluation = (extra: Partial<NonNullable<Applicant['evaluations']>[number]> = {}) => ({
+  id: 'evaluation',
+  type: 'SCREEN' as const,
+  status: 'PENDING' as const,
+  dueDate: '2026-10-05',
+  reviewer: '김하나' as const,
+  ...extra,
+})
+const written = { status: 'SUBMITTED' as const, submittedAt: '2026-10-06T09:00:00.000Z' }
+
+test('stage block, 서류: the evaluation to write, what a 보류 left to check, or the title alone', () => {
+  const waiting = person('waiting', { evaluations: [evaluation()] })
+  expect(getStageBlock(waiting, false, TODAY)).toEqual({
+    // The title and the due date are the card's.
+    status: getApplicantStatus(waiting, TODAY),
+    rows: [],
+    tasks: [],
+    actions: ['평가 계획·재평가'],
+  })
+  expect(getStageBlock(waiting, false, TODAY).status).toMatchObject({
+    label: '평가 작성',
+    when: '2일 지연',
+    tone: 'late',
+  })
+  // A position with an assignment adds its form.
+  expect(getStageBlock(waiting, true, TODAY).actions).toEqual(['평가 계획·재평가', '과제 관리'])
+
+  const held = person('held', {
+    evaluations: [evaluation({ ...written, result: 'HOLD', nextCheck: '과제 결과 확인' })],
+  })
+  expect(getStageBlock(held, true, TODAY)).toMatchObject({
+    status: { label: '전형 진행 검토' },
+    rows: [{ label: '확인할 것', value: '과제 결과 확인' }],
+    actions: ['다시 평가', '평가 계획·재평가', '과제 관리'],
+  })
+  // A re-evaluation waiting after the 보류 is what the block is about again.
+  expect(
+    getStageBlock(
+      { ...held, evaluations: [...held.evaluations!, evaluation({ id: 'again' })] },
+      false,
+      TODAY,
+    ),
+  ).toMatchObject({ status: { label: '평가 작성' }, rows: [], actions: ['평가 계획·재평가'] })
+
+  const passed = person('passed', { evaluations: [evaluation({ ...written, result: 'PASS' })] })
+  expect(getStageBlock(passed, false, TODAY)).toMatchObject({
+    rows: [],
+    actions: ['평가 계획·재평가', '평가 수정'],
+  })
+})
+
+test('stage block, 면접: the interview with its place or link, whatever the evaluation waits for', () => {
+  const schedule = { ...interviewToday.schedule!, date: '2026-10-09' }
+  const interview = (extra: Partial<Applicant> = {}) =>
+    person('interview', { stage: 'INTERVIEW', schedule, ...extra })
+  const rows = (location?: string, format: 'VIDEO' | 'ONSITE' = 'VIDEO') =>
+    getStageBlock(interview({ schedule: { ...schedule, format, location } }), false, TODAY).rows
+  expect(rows('https://example.com/meet/1')).toEqual([
+    { label: '일시', value: '2026.10.09 14:00–15:00 · 예정' },
+    { label: '방식', value: '화상', link: 'https://example.com/meet/1' },
+    { label: '면접관', value: '박민지' },
+  ])
+  expect(rows('본사 3층 회의실 A', 'ONSITE')[1]).toEqual({
+    label: '방식',
+    value: '대면 · 본사 3층 회의실 A',
+    link: undefined,
+  })
+  expect(rows()[1]).toEqual({ label: '방식', value: '화상', link: undefined })
+
+  const pass = evaluation({ ...written, type: 'INTERVIEW', result: 'PASS' })
+  expect(getStageBlock(interview({ evaluations: [pass] }), false, TODAY).actions).toEqual([
+    '면접 일정 관리',
+    '평가 계획·재평가',
+    '평가 수정',
+  ])
+  // The interview stays in the block while its evaluation waits, and under what a 보류 left to check.
+  const waiting = getStageBlock(
+    interview({ evaluations: [evaluation({ type: 'INTERVIEW' })] }),
+    false,
+    TODAY,
+  )
+  expect(waiting.rows.map(({ label }) => label)).toEqual(['일시', '방식', '면접관'])
+  expect(waiting.actions).toEqual(['면접 일정 관리', '평가 계획·재평가'])
+  const held = getStageBlock(
+    interview({
+      schedule: { ...schedule, status: 'COMPLETED' },
+      evaluations: [{ ...pass, result: 'HOLD', nextCheck: '2차 면접에서 설계 경험 확인' }],
+    }),
+    false,
+    TODAY,
+  )
+  expect(held.rows.map(({ label }) => label)).toEqual(['확인할 것', '일시', '방식', '면접관'])
+  expect(held.rows[1]!.value).toBe('2026.10.09 14:00–15:00 · 실시')
+  expect(held.actions).toEqual(['다시 평가', '면접 일정 관리', '평가 계획·재평가'])
+  // No interview registered, or one that ended with an earlier stay in the stage: only the button.
+  for (const none of [null, { ...schedule, active: false }])
+    expect(getStageBlock(interview({ schedule: none }), false, TODAY)).toMatchObject({
+      status: { label: '면접 일정 등록' },
+      rows: [],
+      actions: ['면접 일정 관리', '평가 계획·재평가'],
+    })
+})
+
+test('stage block, 처우협의 and 최종합격: the offer, then the start dates', () => {
+  const offer = {
+    conditions: '연봉 5,800만 원',
+    proposedAt: '2026-10-05',
+    responseDueDate: '2026-10-12',
+    status: 'SENT' as const,
+    reason: '',
+  }
+  const employment = { plannedStartDate: '2026-11-02', actualStartDate: '' }
+  const offered = person('offered', { stage: 'OFFER', offer })
+  expect(getStageBlock(offered, false, TODAY)).toEqual({
+    status: { label: '오퍼 응답 확인', when: '10.12', tone: 'plain', rank: 0 },
+    rows: [
+      { label: '제안', value: '연봉 5,800만 원' },
+      { label: '회신 기한', value: '2026.10.12' },
+      { label: '응답', value: '제안 완료' },
+    ],
+    tasks: [],
+    actions: ['오퍼 관리', '입사 관리'],
+  })
+  expect(getStageBlock({ ...offered, employment }, false, TODAY).rows.at(-1)).toEqual({
+    label: '입사',
+    value: '2026.11.02',
+  })
+  // Nothing recorded yet, or an offer that ended with an earlier stay in the stage: the buttons alone.
+  for (const none of [undefined, { ...offer, active: false }])
+    expect(getStageBlock({ ...offered, offer: none }, false, TODAY)).toMatchObject({
+      status: { label: '오퍼 준비' },
+      rows: [],
+      actions: ['오퍼 관리', '입사 관리'],
+    })
+
+  const hiredNow = person('hired-now', {
+    stage: 'HIRED',
+    offer: { ...offer, status: 'ACCEPTED' },
+    employment,
+  })
+  // The card of an ended stage has no band; the block still names its open work.
+  expect(getApplicantStatus(hiredNow, TODAY)).toBeNull()
+  expect(getStageBlock(hiredNow, false, TODAY)).toEqual({
+    status: { label: '입사 확인', when: '11.02', tone: 'plain', rank: 0 },
+    rows: [{ label: '입사 예정일', value: '2026.11.02' }],
+    tasks: [],
+    actions: ['입사 관리', '후속 업무 관리'],
+  })
+  expect(
+    getStageBlock(
+      { ...hiredNow, employment: { ...employment, actualStartDate: '2026-11-02' } },
+      false,
+      '2026-11-03',
+    ),
+  ).toMatchObject({
+    status: null,
+    rows: [
+      { label: '입사 예정일', value: '2026.11.02' },
+      { label: '실제 입사일', value: '2026.11.02' },
+    ],
+  })
+})
+
+test('stage block: open follow-up tasks are listed and the form of the work to do now comes first, whatever the stage', () => {
+  const tasks = [
+    { id: 'task-2', label: '입사 서류 안내', dueDate: '2026-10-09', done: false },
+    { id: 'task-1', label: '결과 통보', dueDate: '2026-10-06', done: false },
+    { id: 'task-0', label: '처우 확인', dueDate: '2026-10-01', done: true },
+  ]
+  // A rejected applicant has no block at all unless work is left.
+  const rejected = person('rejected', { stage: 'REJECTED' })
+  expect(getStageBlock(rejected, false, TODAY)).toEqual({
+    status: null,
+    rows: [],
+    tasks: [],
+    actions: [],
+  })
+  expect(getStageBlock({ ...rejected, followUps: tasks }, false, TODAY)).toEqual({
+    status: { label: '후속 업무 처리', when: '1일 지연', tone: 'late', rank: 2 },
+    rows: [],
+    tasks: ['결과 통보 · 2026.10.06', '입사 서류 안내 · 2026.10.09'],
+    actions: ['후속 업무 관리'],
+  })
+  // 서류 with its evaluation waiting: the task that is due is the work, so its form leads.
+  expect(
+    getStageBlock(person('busy', { evaluations: [evaluation()], followUps: tasks }), false, TODAY),
+  ).toMatchObject({
+    status: { label: '후속 업무 처리' },
+    actions: ['후속 업무 관리', '평가 계획·재평가'],
+  })
 })
 
 test('PR #40 R2: an open date of today makes the band urgent even when the shown work is dated later', () => {
@@ -217,12 +418,15 @@ test('list rows: ended applicants appear only when asked for or searched by name
 
 test('an old role link opens the position of that role only when there is exactly one', () => {
   const frontend = SEED_POSITIONS.find(({ role }) => role === '프론트엔드 개발자')!
-  expect(
-    getSelectedPositionId({ positionId: '', role: '프론트엔드 개발자' }, SEED_POSITIONS),
-  ).toBe(frontend.id)
+  expect(getSelectedPositionId({ positionId: '', role: '프론트엔드 개발자' }, SEED_POSITIONS)).toBe(
+    frontend.id,
+  )
   expect(getSelectedPositionId({ positionId: '', role: 'ALL' }, SEED_POSITIONS)).toBe('')
   expect(
-    getSelectedPositionId({ positionId: 'position-backend', role: '프론트엔드 개발자' }, SEED_POSITIONS),
+    getSelectedPositionId(
+      { positionId: 'position-backend', role: '프론트엔드 개발자' },
+      SEED_POSITIONS,
+    ),
   ).toBe('position-backend')
   // Two positions of one role: the link cannot choose between them.
   expect(
@@ -282,4 +486,796 @@ test('rejection line: the stage the applicant was in, the date and the reason', 
     at: undefined,
     reason: undefined,
   })
+})
+
+test('record rows: history, memos and contacts in one list, newest first, the later-written first on a tie', () => {
+  const rows = getRecordRows(
+    person('records', {
+      stage: 'REJECTED',
+      timeline: [
+        { id: 't1', at: '2026-10-01', label: '지원 · 직접 지원', actor: '김하나' },
+        {
+          id: 't2',
+          at: '2026-10-05T09:00:00.000Z',
+          label: '서류검토 → 불합격',
+          actor: '이서준',
+          rejectionReason: '직무 적합도 부족',
+          rejectionMemo: '경력 2년',
+          reason: '평가 없이 진행',
+        },
+      ],
+      notes: [
+        { id: 'n1', author: '김하나', createdAt: '2026-10-01', text: '이력서 확인 완료' },
+        { id: 'n2', author: '박민지', createdAt: '2026-10-05T09:00:00.000Z', text: '결과 안내함' },
+      ],
+      contacts: [
+        {
+          id: 'c1',
+          channel: '전화',
+          content: '일정 안내',
+          date: '2026-10-03',
+          status: 'DONE',
+          reply: '',
+          actor: '최유진',
+        },
+        {
+          id: 'c2',
+          channel: '이메일',
+          content: '결과 통보',
+          date: '2026-10-07',
+          status: 'PLANNED',
+          reply: '확인',
+          actor: '김하나',
+        },
+      ],
+    }),
+  )
+  expect(rows.map(({ id, text, author }) => [id, text, author])).toEqual([
+    ['c2', '이메일 · 예정 · 결과 통보 · 응답 확인', '김하나'],
+    ['n2', '메모 · 결과 안내함', '박민지'],
+    ['t2', '서류검토 → 불합격 · 직무 적합도 부족 · 경력 2년 · 평가 없이 진행', '이서준'],
+    ['c1', '전화 · 실행 완료 · 일정 안내 · 응답 대기', '최유진'],
+    ['n1', '메모 · 이력서 확인 완료', '김하나'],
+    ['t1', '지원 · 직접 지원', '김하나'],
+  ])
+  expect(getRecordRows(person('empty', { timeline: undefined, notes: undefined }))).toEqual([])
+})
+
+test('review 1, record rows: every submitted evaluation is one row that carries it, in place of the history lines of its saves', () => {
+  const evaluation = {
+    reviewer: '김하나' as const,
+    dueDate: '2026-10-01',
+    status: 'SUBMITTED' as const,
+  }
+  const applicant = person('evaluated', {
+    stage: 'INTERVIEW',
+    timeline: [
+      { id: 't1', at: '2026-10-01', label: '지원 · 직접 지원', actor: '김하나' },
+      { id: 't2', at: '2026-10-03', label: '서류검토 → 면접', actor: '김하나' },
+      { id: 't3', at: '2026-10-05', label: '면접 피드백 작성 · 보류 · 과제 확인', actor: '이서준' },
+      {
+        id: 't4',
+        at: '2026-10-06',
+        label: '면접 피드백 수정 · 합격',
+        actor: '박민지',
+        reason: '과제 통과',
+      },
+      { id: 't5', at: '2026-10-06', label: '면접 피드백 작성 · 합격', actor: '최유진' },
+    ],
+    evaluations: [
+      // Seeded: no history line was written for it. It was passed on the day of the move, so it sits under the move.
+      { ...evaluation, id: 'screen', type: 'SCREEN', submittedAt: '2026-10-03', result: 'PASS' },
+      // Written, then corrected: the line of the correction is this row, and the line of the first save is no row of its own.
+      {
+        ...evaluation,
+        id: 'first',
+        type: 'INTERVIEW',
+        reviewer: '박민지',
+        submittedAt: '2026-10-06',
+        result: 'PASS',
+        revisions: [
+          {
+            reviewer: '이서준',
+            result: 'HOLD',
+            nextCheck: '과제 확인',
+            submittedAt: '2026-10-05',
+            reason: '과제 통과',
+          },
+        ],
+      },
+      // A second round written the same day with the same result: each evaluation takes one line.
+      {
+        ...evaluation,
+        id: 'second',
+        type: 'INTERVIEW',
+        round: 2,
+        reviewer: '최유진',
+        submittedAt: '2026-10-06',
+        result: 'PASS',
+      },
+      { ...evaluation, id: 'pending', type: 'INTERVIEW', round: 3, status: 'PENDING' },
+    ],
+  })
+  const rows = getRecordRows(applicant)
+  expect(
+    rows.map(({ id, text, author, evaluation }) => [id, text, author, evaluation?.id]),
+  ).toEqual([
+    ['second', '면접 2회차 · 합격', '최유진', 'second'],
+    ['first', '면접 1회차 · 합격', '박민지', 'first'],
+    ['t2', '서류검토 → 면접', '김하나', undefined],
+    ['screen', '서류검토 · 합격', '김하나', 'screen'],
+    ['t1', '지원 · 직접 지원', '김하나', undefined],
+  ])
+  expect(rows.map(({ at }) => at)).toEqual([
+    '2026-10-06',
+    '2026-10-06',
+    '2026-10-03',
+    '2026-10-03',
+    '2026-10-01',
+  ])
+})
+
+test('review 2, record rows: an evaluation stays one row however often it is corrected, and no save of it is a row of its own', () => {
+  const pending = { status: 'PENDING' as const, reviewer: '김하나' as const, dueDate: '2026-10-08' }
+  const applied = { id: 't1', at: '2026-10-01', label: '지원 · 직접 지원', actor: '김하나' as const }
+  const save = (
+    applicant: Applicant,
+    id: string,
+    at: string,
+    values: Pick<SubmitApplicantFeedbackRequest, 'result' | 'nextCheck' | 'correctionReason'>,
+  ) =>
+    submitApplicantEvaluation(applicant, id, { reviewer: '김하나', judgements: [], ...values }, at)
+  const rows = (applicant: Applicant) =>
+    getRecordRows(applicant).map(({ at, text, evaluation }) => [
+      at,
+      text,
+      evaluation?.revisions?.length,
+    ])
+
+  // One evaluation, written and then corrected twice: the list is as long after each save.
+  let one = person('corrected', {
+    timeline: [applied],
+    evaluations: [{ ...pending, id: 'screen', type: 'SCREEN' }],
+  })
+  one = save(one, 'screen', '2026-10-05', { result: 'HOLD', nextCheck: '과제 확인' })
+  expect(rows(one)).toEqual([
+    ['2026-10-05', '서류검토 · 보류', undefined],
+    ['2026-10-01', '지원 · 직접 지원', undefined],
+  ])
+  one = save(one, 'screen', '2026-10-06', { result: 'PASS', correctionReason: '과제 통과' })
+  expect(rows(one)).toEqual([
+    ['2026-10-06', '서류검토 · 합격', 1],
+    ['2026-10-01', '지원 · 직접 지원', undefined],
+  ])
+  // The second correction says the same as the first, the same day.
+  one = save(one, 'screen', '2026-10-06', { result: 'PASS', correctionReason: '과제 통과' })
+  expect(rows(one)).toEqual([
+    ['2026-10-06', '서류검토 · 합격', 2],
+    ['2026-10-01', '지원 · 직접 지원', undefined],
+  ])
+  // What it said before each correction is read inside the row.
+  expect(
+    getRecordRows(one)[0]!.evaluation!.revisions!.map(({ result, nextCheck, reason }) => [
+      result,
+      nextCheck,
+      reason,
+    ]),
+  ).toEqual([
+    ['HOLD', '과제 확인', '과제 통과'],
+    ['PASS', undefined, '과제 통과'],
+  ])
+
+  // Two interview rounds written the same day with the same result, each corrected once: two rows, and the line of a memo between the saves stays.
+  const rounds = (firstReason: string, secondReason: string) => {
+    let two = person('rounds', {
+      stage: 'INTERVIEW',
+      timeline: [applied],
+      evaluations: [
+        { ...pending, id: 'first', type: 'INTERVIEW', round: 1 },
+        { ...pending, id: 'second', type: 'INTERVIEW', round: 2 },
+      ],
+    })
+    two = save(two, 'first', '2026-10-06', { result: 'PASS' })
+    two = save(two, 'second', '2026-10-06', { result: 'PASS' })
+    two = {
+      ...two,
+      timeline: [...two.timeline!, { id: 'work', at: '2026-10-06', label: '담당자·업무 변경' }],
+    }
+    // The second round is corrected before the first.
+    two = save(two, 'second', '2026-10-06', { result: 'PASS', correctionReason: secondReason })
+    return save(two, 'first', '2026-10-06', { result: 'PASS', correctionReason: firstReason })
+  }
+  expect(rows(rounds('1회차 근거 보완', '2회차 근거 보완'))).toEqual([
+    // Corrected last, so first.
+    ['2026-10-06', '면접 1회차 · 합격', 1],
+    ['2026-10-06', '면접 2회차 · 합격', 1],
+    ['2026-10-06', '담당자·업무 변경', undefined],
+    ['2026-10-01', '지원 · 직접 지원', undefined],
+  ])
+  // Corrected with the same words the same day: each line names the evaluation it saved, so the rows are in the same order.
+  expect(rows(rounds('근거 보완', '근거 보완'))).toEqual([
+    ['2026-10-06', '면접 1회차 · 합격', 1],
+    ['2026-10-06', '면접 2회차 · 합격', 1],
+    ['2026-10-06', '담당자·업무 변경', undefined],
+    ['2026-10-01', '지원 · 직접 지원', undefined],
+  ])
+})
+
+test('review 3, record rows: an evaluation takes the lines its own saves wrote, so its row is where its last save is, whatever another round saved the same day', () => {
+  const day = '2026-10-06'
+  const pending = { status: 'PENDING' as const, reviewer: '김하나' as const, dueDate: '2026-10-08' }
+  const applied = { id: 't1', at: '2026-10-01', label: '지원 · 직접 지원', actor: '김하나' as const }
+  const save = (
+    applicant: Applicant,
+    id: string,
+    values: Pick<SubmitApplicantFeedbackRequest, 'result' | 'nextCheck' | 'correctionReason'>,
+  ) =>
+    submitApplicantEvaluation(applicant, id, { reviewer: '김하나', judgements: [], ...values }, day)
+  // A line of something else, written between two saves.
+  const noted = (applicant: Applicant): Applicant => ({
+    ...applicant,
+    timeline: [
+      ...applicant.timeline!,
+      { id: `work-${applicant.timeline!.length}`, at: day, label: '담당자·업무 변경' },
+    ],
+  })
+  const rows = (applicant: Applicant) =>
+    getRecordRows(applicant).map(({ text, evaluation }) => [text, evaluation?.revisions?.length])
+  const written = () => {
+    const two = person('rounds', {
+      stage: 'INTERVIEW',
+      timeline: [applied],
+      evaluations: [
+        { ...pending, id: 'first', type: 'INTERVIEW', round: 1 },
+        { ...pending, id: 'second', type: 'INTERVIEW', round: 2 },
+      ],
+    })
+    return save(save(two, 'first', { result: 'PASS' }), 'second', {
+      result: 'HOLD',
+      nextCheck: '과제 확인',
+    })
+  }
+
+  // The second round's earlier correction says what the first round's last one will say, for the same reason, the same day; the work changed between the two rounds' last saves.
+  let crossed = save(written(), 'second', { result: 'PASS', correctionReason: '근거 보완' })
+  crossed = save(crossed, 'second', { result: 'FAIL', correctionReason: '재검토' })
+  crossed = save(noted(crossed), 'first', { result: 'PASS', correctionReason: '근거 보완' })
+  expect(rows(crossed)).toEqual([
+    ['면접 1회차 · 합격', 1],
+    ['담당자·업무 변경', undefined],
+    ['면접 2회차 · 불합격', 2],
+    ['지원 · 직접 지원', undefined],
+  ])
+
+  // Both rounds corrected the same day to the same result and thing to check, for the same reason.
+  const alike = { result: 'HOLD', nextCheck: '레퍼런스 확인', correctionReason: '근거 보완' } as const
+  const same = save(noted(save(written(), 'second', alike)), 'first', alike)
+  expect(rows(same)).toEqual([
+    ['면접 1회차 · 보류', 1],
+    ['담당자·업무 변경', undefined],
+    ['면접 2회차 · 보류', 1],
+    ['지원 · 직접 지원', undefined],
+  ])
+
+  // In the app every line carries the moment it was written, a save's too (its evaluation keeps the day): the rows of one day are in the order things happened, whatever is between them.
+  const moment = (time: string) => `${day}T${time}:00`
+  const saveAt = (
+    applicant: Applicant,
+    time: string,
+    id: string,
+    values: Parameters<typeof save>[2],
+  ) =>
+    submitApplicantEvaluation(
+      applicant,
+      id,
+      { reviewer: '김하나', judgements: [], ...values },
+      moment(time),
+    )
+  let live = person('rounds', {
+    stage: 'INTERVIEW',
+    timeline: [applied, { id: 'plan', at: moment('09:00'), label: '면접 준비 요청' }],
+    notes: [{ id: 'note', author: '김하나', createdAt: moment('09:20'), text: '과제 확인함' }],
+    evaluations: [
+      { ...pending, id: 'first', type: 'INTERVIEW', round: 1 },
+      { ...pending, id: 'second', type: 'INTERVIEW', round: 2 },
+    ],
+  })
+  live = saveAt(live, '09:10', 'second', { result: 'HOLD', nextCheck: '과제 확인' })
+  live = saveAt(live, '09:30', 'second', { result: 'PASS', correctionReason: '근거 보완' })
+  live = {
+    ...live,
+    timeline: [...live.timeline!, { id: 'work', at: moment('09:40'), label: '담당자·업무 변경' }],
+  }
+  live = saveAt(live, '09:50', 'first', { result: 'PASS' })
+  expect(getRecordRows(live).map(({ at, text }) => [at, text])).toEqual([
+    [moment('09:50'), '면접 1회차 · 합격'],
+    [moment('09:40'), '담당자·업무 변경'],
+    [moment('09:30'), '면접 2회차 · 합격'],
+    [moment('09:20'), '메모 · 과제 확인함'],
+    [moment('09:00'), '면접 준비 요청'],
+    ['2026-10-01', '지원 · 직접 지원'],
+  ])
+  expect(live.evaluations!.map(({ submittedAt }) => submittedAt)).toEqual([day, day])
+
+  // That is known from the line itself: a save names its evaluation on the line it writes.
+  expect(crossed.timeline!.map(({ evaluationId }) => evaluationId)).toEqual([
+    undefined,
+    'first',
+    'second',
+    'second',
+    'second',
+    undefined,
+    'first',
+  ])
+
+  // Lines that name no evaluation (written before a save did) are still told by what they say: every evaluation is one row and no save or other record is lost, and only where two such lines say the same is the place of the two rows not known.
+  const unnamed = (applicant: Applicant): Applicant => ({
+    ...applicant,
+    timeline: applicant.timeline!.map(({ id, at, label, actor, reason }) => ({
+      id,
+      at,
+      label,
+      actor,
+      reason,
+    })),
+  })
+  for (const [applicant, expected] of [
+    [crossed, rows(crossed)],
+    [same, rows(same)],
+  ] as const)
+    expect(rows(unnamed(applicant)).map(String).sort()).toEqual(expected.map(String).sort())
+  // Lines of both kinds that say the same of the same day, one round corrected before the lines named their evaluation and the other after: the named line is its evaluation's alone, the save that has it takes no other, and the unnamed line of that evaluation's first save is still no row.
+  const pass = { result: 'PASS', correctionReason: '근거 보완' } as const
+  const mixed = (before: string, after: string) =>
+    rows(save(noted(unnamed(save(noted(written()), before, pass))), after, pass))
+  expect(mixed('second', 'first')).toEqual([
+    ['면접 1회차 · 합격', 1],
+    ['담당자·업무 변경', undefined],
+    ['면접 2회차 · 합격', 1],
+    ['담당자·업무 변경', undefined],
+    ['지원 · 직접 지원', undefined],
+  ])
+  expect(mixed('first', 'second')).toEqual([
+    ['면접 2회차 · 합격', 1],
+    ['담당자·업무 변경', undefined],
+    ['면접 1회차 · 합격', 1],
+    ['담당자·업무 변경', undefined],
+    ['지원 · 직접 지원', undefined],
+  ])
+})
+
+const record = (applicant: Applicant) =>
+  getRecordRows(applicant).map(({ at, text, author }) => [at, text, author])
+
+test('review 1, record rows: an interview, an offer, a start plan or a follow-up the block does not show is one row, in the words its list had', () => {
+  // Seeded: none of these was written in the history.
+  const schedule = {
+    date: '2026-10-05',
+    startTime: '10:00',
+    endTime: '11:00',
+    format: 'VIDEO' as const,
+    location: 'https://example.com/meet/1',
+    interviewer: '이서준',
+  }
+  const held = { ...schedule, status: 'COMPLETED' as const, active: false }
+  const offer = {
+    conditions: '연봉 6,000만 원',
+    proposedAt: '2026-10-06',
+    responseDueDate: '2026-10-13',
+    status: 'ACCEPTED' as const,
+    reason: '',
+  }
+  const employment = { plannedStartDate: '2026-11-02', actualStartDate: '' }
+  const interviewRow = [
+    '2026-10-05',
+    '이전 면접 일정: 1회차 · 2026.10.05 10:00–11:00 · 화상 면접 · 이서준 · 실시',
+    undefined,
+  ]
+  const shown = (applicant: Applicant) =>
+    getStageBlock(applicant, false, TODAY).rows.map(({ label }) => label)
+
+  // 면접: the block has the interview.
+  const interviewing = person('seed-interview', { stage: 'INTERVIEW', schedule })
+  expect(shown(interviewing)).toEqual(['일시', '방식', '면접관'])
+  expect(record(interviewing)).toEqual([])
+  // 처우협의: the block has the offer, so the interview is a row.
+  const offered = person('seed-offer', {
+    stage: 'OFFER',
+    schedule: held,
+    offer: { ...offer, status: 'SENT' },
+  })
+  expect(shown(offered)).toEqual(['제안', '회신 기한', '응답'])
+  expect(record(offered)).toEqual([interviewRow])
+  // 최종합격: the block has the start dates, so the offer is a row too.
+  const hired = person('seed-hired', { stage: 'HIRED', schedule: held, offer, employment })
+  expect(shown(hired)).toEqual(['입사 예정일'])
+  expect(record(hired)).toEqual([
+    ['2026-10-06', '오퍼: 연봉 6,000만 원 · 지원자 수락 · 응답 기한 2026-10-13', undefined],
+    interviewRow,
+  ])
+  // Ended: the block has none of them. Each one, and each earlier one it replaced, is a row; so is a follow-up that is over.
+  const ended = person('seed-ended', {
+    stage: 'REJECTED',
+    schedule: {
+      ...schedule,
+      date: '2026-10-08',
+      round: 2,
+      format: 'ONSITE',
+      location: '본사 3층',
+      interviewer: '박민지',
+      status: 'NO_SHOW',
+      active: false,
+      history: [held],
+    },
+    offer: {
+      ...offer,
+      status: 'DECLINED',
+      reason: '연봉 불일치',
+      active: false,
+      history: [
+        {
+          ...offer,
+          conditions: '연봉 5,500만 원',
+          proposedAt: '2026-10-04',
+          responseDueDate: '2026-10-10',
+          status: 'SENT',
+        },
+      ],
+    },
+    employment: {
+      plannedStartDate: '2026-11-09',
+      actualStartDate: '',
+      active: false,
+      history: [{ ...employment, actualStartDate: '2026-11-03' }],
+    },
+    followUps: [
+      { id: 'task-1', label: '서류 보관', dueDate: '2026-10-09', done: true },
+      { id: 'result-1', label: '결과 통보', dueDate: '2026-10-10', done: false, active: false },
+      { id: 'task-2', label: '안내 메일', dueDate: '2026-10-12', done: false },
+    ],
+  })
+  const block = getStageBlock(ended, false, TODAY)
+  expect(block.rows).toEqual([])
+  // A follow-up still open stays in the block.
+  expect(block.tasks).toEqual(['안내 메일 · 2026.10.12'])
+  expect(record(ended)).toEqual([
+    ['2026-11-09', '종료된 입사 계획 2026.11.09 · 실제 미입사', undefined],
+    ['2026-11-02', '이전 입사 계획 2026.11.02 · 실제 2026.11.03', undefined],
+    ['2026-10-10', '결과 통보 · 2026.10.10 · 종료된 업무 이력', undefined],
+    ['2026-10-09', '서류 보관 · 2026.10.09 · 완료', undefined],
+    [
+      '2026-10-08',
+      '이전 면접 일정: 2회차 · 2026.10.08 10:00–11:00 · 대면 면접 · 박민지 · 노쇼',
+      undefined,
+    ],
+    [
+      '2026-10-06',
+      '종료된 오퍼 이력: 연봉 6,000만 원 · 지원자 거절 · 응답 기한 2026-10-13 · 연봉 불일치',
+      undefined,
+    ],
+    [
+      '2026-10-05',
+      '일정 이력: 1회차 · 2026.10.05 10:00–11:00 · 화상 면접 · 이서준 · 실시',
+      undefined,
+    ],
+    ['2026-10-04', '이전 오퍼: 연봉 5,500만 원 · 제안 완료 · 응답 기한 2026-10-10', undefined],
+  ])
+  // Row keys are the id and the date.
+  const keys = getRecordRows(ended).map(({ id, at }) => `${id}:${at}`)
+  expect(new Set(keys).size).toBe(keys.length)
+})
+
+test('review 1, record rows: what was saved in the app is read on the history line of that save, which also carries what the line left out', () => {
+  const positions = [{ ...SEED_POSITIONS[0]!, id: 'position-frontend', assignment: '과제 A' }]
+  const save = (applicant: Applicant, operation: ApplicantOperation, at: string) =>
+    applyApplicantOperation(applicant, operation, '김하나', at, positions)
+  // Seeded at 면접 with an interview nobody wrote in the history, then worked on in the app up to 최종합격.
+  let applicant = person('edited', {
+    stage: 'INTERVIEW',
+    timeline: [{ id: 't1', at: '2026-10-01', label: '지원 · 직접 지원', actor: '김하나' }],
+    schedule: {
+      date: '2026-10-05',
+      startTime: '10:00',
+      endTime: '11:00',
+      format: 'VIDEO',
+      interviewer: '이서준',
+    },
+  })
+  applicant = save(
+    applicant,
+    { kind: 'assignment', assignment: '과제 A', dueDate: '2026-10-04', submitted: false },
+    '2026-10-02',
+  )
+  applicant = save(
+    applicant,
+    { kind: 'assignment', assignment: '과제 A', dueDate: '2026-10-04', submitted: true },
+    '2026-10-04',
+  )
+  applicant = save(
+    applicant,
+    {
+      kind: 'schedule',
+      schedule: {
+        date: '2026-10-08',
+        startTime: '14:00',
+        endTime: '15:00',
+        format: 'ONSITE',
+        location: '본사 3층',
+        interviewer: '박민지',
+        status: 'CONFIRMED',
+      },
+    },
+    '2026-10-06',
+  )
+  applicant = save(
+    applicant,
+    { kind: 'schedule', schedule: { ...applicant.schedule!, status: 'COMPLETED' } },
+    '2026-10-08',
+  )
+  applicant = applyStageTransition(applicant, 'OFFER', '2026-10-09', { actor: '김하나' })
+  const terms = { proposedAt: '2026-10-09', responseDueDate: '2026-10-16' }
+  applicant = save(
+    applicant,
+    { kind: 'offer', ...terms, conditions: ' 연봉 6,000만 원 ', status: 'SENT', reason: '' },
+    '2026-10-09',
+  )
+  applicant = save(
+    applicant,
+    {
+      kind: 'offer',
+      ...terms,
+      conditions: '연봉 6,200만 원',
+      status: 'ACCEPTED',
+      reason: '사이닝 보너스 합의',
+    },
+    '2026-10-12',
+  )
+  applicant = applyStageTransition(applicant, 'HIRED', '2026-10-12', { actor: '김하나' })
+  applicant = save(
+    applicant,
+    { kind: 'employment', plannedStartDate: '2026-11-02', actualStartDate: '' },
+    '2026-10-13',
+  )
+  applicant = save(
+    applicant,
+    { kind: 'employment', plannedStartDate: '2026-11-09', actualStartDate: '' },
+    '2026-10-14',
+  )
+  const task = (label: string) => applicant.followUps!.find((item) => item.label === label)!
+  applicant = save(applicant, { kind: 'task', ...task('결과 통보'), done: true }, '2026-10-14')
+  applicant = save(
+    applicant,
+    { kind: 'task', label: '서류 보관', dueDate: '2026-10-20', done: false },
+    '2026-10-14',
+  )
+  applicant = save(applicant, { kind: 'task', ...task('서류 보관'), done: true }, '2026-10-15')
+
+  expect(getStageBlock(applicant, true, '2026-10-15')).toMatchObject({
+    rows: [{ label: '입사 예정일', value: '2026.11.09' }],
+    tasks: ['입사 인계 · 2026.10.12'],
+  })
+  const rows = record(applicant)
+  expect(rows).toEqual([
+    ['2026-10-15', '후속 업무 완료 · 서류 보관 · 2026.10.20', '김하나'],
+    ['2026-10-14', '후속 업무 등록 · 서류 보관', '김하나'],
+    ['2026-10-14', '후속 업무 완료 · 결과 통보 · 2026.10.12', '김하나'],
+    ['2026-10-14', '입사 예정 2026-11-09 · 실제 미입사', '김하나'],
+    ['2026-10-13', '입사 예정 2026-11-02 · 실제 미입사', '김하나'],
+    ['2026-10-12', '처우협의 → 최종합격', '김하나'],
+    [
+      '2026-10-12',
+      '오퍼 지원자 수락 · 연봉 6,200만 원 · 응답 기한 2026-10-16 · 사이닝 보너스 합의',
+      '김하나',
+    ],
+    ['2026-10-09', '오퍼 제안 완료 · 연봉 6,000만 원 · 응답 기한 2026-10-16', '김하나'],
+    ['2026-10-09', '면접 → 처우협의', '김하나'],
+    ['2026-10-08', '면접 1회차 일정 실시 · 2026-10-08 14:00–15:00 · 대면 면접 · 박민지', '김하나'],
+    ['2026-10-06', '면접 1회차 일정 확정 · 2026-10-08 14:00–15:00 · 대면 면접 · 박민지', '김하나'],
+    // The seeded interview the first save replaced: no line was written for it.
+    [
+      '2026-10-05',
+      '일정 이력: 1회차 · 2026.10.05 10:00–11:00 · 화상 면접 · 이서준 · 예정',
+      undefined,
+    ],
+    // The line of the submitted assignment has its name, its due date and that it is done.
+    ['2026-10-04', '과제 제출 확인 · 과제 A · 기한 2026-10-04', '김하나'],
+    ['2026-10-02', '과제 안내·기한 등록 · 과제 A · 기한 2026-10-04', '김하나'],
+    ['2026-10-01', '지원 · 직접 지원', '김하나'],
+  ])
+
+  // Ended from there: the lines of the plan and the offer the end closed say so in the words their lists had, and the follow-up it closed is a row.
+  const ended = save(
+    applicant,
+    { kind: 'lifecycle', status: 'WITHDRAWN', reason: '개인 사정' },
+    '2026-10-16',
+  )
+  expect(getStageBlock(ended, true, '2026-10-16')).toMatchObject({
+    rows: [],
+    tasks: ['종료 확인 통보 · 2026.10.16'],
+  })
+  expect(record(ended)).toEqual([
+    ['2026-10-16', expect.stringMatching(/^지원 상태 철회/), '김하나'],
+    ...rows.slice(0, 3),
+    ['2026-10-14', '종료된 입사 계획 2026.11.09 · 실제 미입사', '김하나'],
+    ...rows.slice(4, 6),
+    [
+      '2026-10-12',
+      '종료된 오퍼 이력: 연봉 6,200만 원 · 지원자 수락 · 응답 기한 2026-10-16 · 사이닝 보너스 합의',
+      '김하나',
+    ],
+    // Without a line of its own it sits under the history of its day.
+    ['2026-10-12', '입사 인계 · 2026.10.12 · 종료된 업무 이력', undefined],
+    ...rows.slice(7),
+  ])
+
+  // An offer the applicant declined reads the same either way: by the offer form on the line of that save, with the reason once; by 지원 상태 관리, which writes no offer line, as a row.
+  const sent = save(
+    person('declined', { stage: 'OFFER', timeline: [] }),
+    { kind: 'offer', ...terms, conditions: '연봉 5,000만 원', status: 'SENT', reason: '' },
+    '2026-10-09',
+  )
+  expect(
+    record(
+      save(
+        sent,
+        { kind: 'offer', ...sent.offer!, status: 'DECLINED', reason: '연봉 불일치' },
+        '2026-10-11',
+      ),
+    ).map(([, text]) => text),
+  ).toEqual([
+    '종료된 오퍼 이력: 연봉 5,000만 원 · 지원자 거절 · 응답 기한 2026-10-16 · 연봉 불일치',
+    '오퍼 제안 완료 · 연봉 5,000만 원 · 응답 기한 2026-10-16',
+  ])
+  expect(
+    record(
+      save(
+        sent,
+        { kind: 'lifecycle', status: 'OFFER_DECLINED', reason: '타사 합격' },
+        '2026-10-11',
+      ),
+    ).map(([, text]) => text),
+  ).toEqual([
+    expect.stringMatching(/^지원 상태 오퍼 거절/),
+    '오퍼 제안 완료 · 연봉 5,000만 원 · 응답 기한 2026-10-16',
+    '종료된 오퍼 이력: 연봉 5,000만 원 · 지원자 거절 · 응답 기한 2026-10-16 · 타사 합격',
+  ])
+})
+
+test('review 2, record rows: the line of a save keeps its own words while the block shows that interview or offer, and says the rest once the block no longer does', () => {
+  const save = (applicant: Applicant, operation: ApplicantOperation, at: string) =>
+    applyApplicantOperation(applicant, operation, '김하나', at, SEED_POSITIONS)
+  const block = (applicant: Applicant) =>
+    getStageBlock(applicant, false, TODAY).rows.map(({ label, value }) => `${label} ${value}`)
+  const interview = {
+    date: '2026-10-08',
+    startTime: '14:00',
+    endTime: '15:00',
+    format: 'ONSITE' as const,
+    location: '본사 3층',
+    interviewer: '박민지',
+    status: 'CONFIRMED' as const,
+  }
+  let applicant = person('shown', { stage: 'INTERVIEW', timeline: [] })
+  applicant = save(applicant, { kind: 'schedule', schedule: interview }, '2026-10-06')
+  // The block has how and with whom, so the line is what the save wrote.
+  expect(block(applicant)).toEqual([
+    '일시 2026.10.08 14:00–15:00 · 확정',
+    '방식 대면 · 본사 3층',
+    '면접관 박민지',
+  ])
+  expect(record(applicant)).toEqual([
+    ['2026-10-06', '면접 1회차 일정 확정 · 2026-10-08 14:00–15:00', '김하나'],
+  ])
+  // Changed: the block shows the new one, and only the line of the one it replaced says the rest.
+  applicant = save(
+    applicant,
+    {
+      kind: 'schedule',
+      schedule: { ...interview, date: '2026-10-09', format: 'VIDEO', interviewer: '이서준' },
+    },
+    '2026-10-07',
+  )
+  expect(block(applicant)).toContain('면접관 이서준')
+  expect(record(applicant)).toEqual([
+    ['2026-10-07', '면접 1회차 일정 확정 · 2026-10-09 14:00–15:00', '김하나'],
+    ['2026-10-06', '면접 1회차 일정 확정 · 2026-10-08 14:00–15:00 · 대면 면접 · 박민지', '김하나'],
+  ])
+  // Moved on: the block shows the offer, so the line of the last interview says the rest too.
+  applicant = applyStageTransition(applicant, 'OFFER', '2026-10-09', { actor: '김하나' })
+  const terms = { proposedAt: '2026-10-09', responseDueDate: '2026-10-16' }
+  applicant = save(
+    applicant,
+    { kind: 'offer', ...terms, conditions: '연봉 6,000만 원', status: 'SENT', reason: '' },
+    '2026-10-09',
+  )
+  expect(block(applicant)).toEqual(['제안 연봉 6,000만 원', '회신 기한 2026.10.16', '응답 제안 완료'])
+  const offered = record(applicant)
+  expect(offered.slice(0, 3)).toEqual([
+    // The block has the reply deadline: the line is what the save wrote.
+    ['2026-10-09', '오퍼 제안 완료 · 연봉 6,000만 원 · ', '김하나'],
+    ['2026-10-09', '면접 → 처우협의', '김하나'],
+    ['2026-10-07', '면접 1회차 일정 확정 · 2026-10-09 14:00–15:00 · 화상 면접 · 이서준', '김하나'],
+  ])
+  // Replaced: the same for the offer.
+  applicant = save(
+    applicant,
+    { kind: 'offer', ...terms, conditions: '연봉 6,200만 원', status: 'ACCEPTED', reason: '합의' },
+    '2026-10-12',
+  )
+  expect(block(applicant)).toContain('제안 연봉 6,200만 원')
+  expect(record(applicant).slice(0, 2)).toEqual([
+    ['2026-10-12', '오퍼 지원자 수락 · 연봉 6,200만 원 · 합의', '김하나'],
+    ['2026-10-09', '오퍼 제안 완료 · 연봉 6,000만 원 · 응답 기한 2026-10-16', '김하나'],
+  ])
+  // 최종합격: the block shows the start date, and the line of the last offer says its deadline.
+  applicant = applyStageTransition(applicant, 'HIRED', '2026-10-12', { actor: '김하나' })
+  expect(record(applicant)[1]).toEqual([
+    '2026-10-12',
+    '오퍼 지원자 수락 · 연봉 6,200만 원 · 응답 기한 2026-10-16 · 합의',
+    '김하나',
+  ])
+  // No line was added or lost on the way.
+  expect(record(applicant)).toHaveLength(offered.length + 2)
+})
+
+test('latest judgements: the newest submitted verdict on each requirement, whichever stage gave it', () => {
+  const evaluation = { reviewer: '김하나' as const, dueDate: '2026-12-01' }
+  const applicant: Applicant = {
+    ...applicants[0]!,
+    evaluations: [
+      {
+        ...evaluation,
+        id: 'screen',
+        type: 'SCREEN',
+        status: 'SUBMITTED',
+        submittedAt: '2026-12-10',
+        result: 'PASS',
+        judgements: [
+          { requirement: 'React 3년 이상', verdict: 'MET', note: '경력 3년' },
+          { requirement: 'TypeScript', verdict: 'UNKNOWN' },
+          { requirement: '웹 접근성', verdict: 'UNKNOWN' },
+        ],
+      },
+      {
+        ...evaluation,
+        id: 'interview',
+        type: 'INTERVIEW',
+        status: 'SUBMITTED',
+        submittedAt: '2026-12-15T09:00:00.000Z',
+        result: 'HOLD',
+        nextCheck: '과제 결과 확인',
+        judgements: [{ requirement: 'TypeScript', verdict: 'UNMET', note: '타입 설계 답변 부족' }],
+      },
+      {
+        ...evaluation,
+        id: 'screen-again',
+        type: 'SCREEN',
+        status: 'SUBMITTED',
+        submittedAt: '2026-12-12',
+        result: 'PASS',
+        judgements: [
+          { requirement: 'TypeScript', verdict: 'MET', note: '이력서 · TypeScript' },
+          { requirement: '웹 접근성', verdict: 'MET', note: '포트폴리오' },
+        ],
+      },
+      {
+        ...evaluation,
+        id: 'pending',
+        type: 'INTERVIEW',
+        status: 'PENDING',
+        judgements: [{ requirement: 'React 3년 이상', verdict: 'UNMET' }],
+      },
+    ],
+  }
+  expect(getLatestJudgements(applicant)).toEqual({
+    'React 3년 이상': { requirement: 'React 3년 이상', verdict: 'MET', note: '경력 3년', type: 'SCREEN' },
+    TypeScript: {
+      requirement: 'TypeScript',
+      verdict: 'UNMET',
+      note: '타입 설계 답변 부족',
+      type: 'INTERVIEW',
+    },
+    '웹 접근성': { requirement: '웹 접근성', verdict: 'MET', note: '포트폴리오', type: 'SCREEN' },
+  })
+  expect(getLatestJudgements(applicants[0]!)).toEqual({})
 })

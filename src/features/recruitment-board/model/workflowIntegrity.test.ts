@@ -45,16 +45,20 @@ test('keeps submitted feedback version when correcting an earlier stage', () => 
   const first = submitApplicantEvaluation(
     source(),
     source().evaluations![0].id,
-    { reviewer: '김하나', score: 80, comment: '최초' },
+    { reviewer: '김하나', judgements: [], result: 'PASS' },
     '2026-10-07',
   )
   const corrected = submitApplicantEvaluation(
     first,
     first.evaluations![0].id,
-    { reviewer: '이서준', score: 60, comment: '정정' },
+    { reviewer: '이서준', judgements: [], result: 'FAIL', correctionReason: '정정' },
     '2026-10-08',
   )
-  expect(corrected.evaluations?.[0].revisions?.[0].comment).toBe('최초')
+  expect(corrected.evaluations?.[0].revisions?.[0]).toMatchObject({
+    reviewer: '김하나',
+    result: 'PASS',
+    reason: '정정',
+  })
 })
 
 test('does not ask to schedule an interview already completed', () => {

@@ -4,19 +4,12 @@ import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { EVALUATION_TYPE_LABELS, EVALUATION_STATUS_LABELS } from '../model/stages'
 import { Button } from '@/components/ui/button'
 import { ChevronDownIcon } from 'lucide-react'
-import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
-import {
-  getApplicantWork,
-  getOperationSection,
-  getPrimaryOperationTitles,
-  type OperationSection,
-} from '../model/applicantWork'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { applicantsQueryKey } from '../api/useApplicantsQuery'
 import {
   APPLICANT_OWNERS,
   SCHEDULE_STATUS_LABELS,
-  OFFER_STATUS_LABELS,
   type Applicant,
   type ApplicantOwner,
   type Position,
@@ -66,7 +59,10 @@ export function OperationForm<T>({
   clearAfterSave = [],
   selection,
   stored,
+  onOpen,
 }: {
+  /** The form was unfolded, by its own title or from outside. */
+  onOpen?: () => void
   id: string
   title: string
   pending: boolean
@@ -275,7 +271,13 @@ export function OperationForm<T>({
     }
   }
   return (
-    <details data-operation-title={title} className={styles.detailSection}>
+    <details
+      data-operation-title={title}
+      className={styles.detailSection}
+      onToggle={(event) => {
+        if (event.currentTarget.open) onOpen?.()
+      }}
+    >
       <summary className={styles.operationSummary}>
         {title}
         <ChevronDownIcon aria-hidden="true" />
@@ -363,36 +365,23 @@ export function ApplicantOperations({
   pending,
   save,
   positions,
-  today,
-  sections,
-  othersOpen: othersOpenProp,
+  open,
+  onOpen,
   children,
 }: {
-  today?: string
-  /** What the detail panel shows in each section, ahead of that section's forms. */
-  sections?: Partial<Record<OperationSection, ReactNode>>
-  /** The detail panel has the "다른 작업" toggle in its header, so it owns this state. */
-  othersOpen?: boolean
-  /** The detail panel places the forms and the stored records itself; without it everything renders in one run. */
-  children?: (forms: ReactNode, records: ReactNode, hasOthers: boolean) => ReactNode
+  /** The one form shown: picked from the block, the ⋯ menu or a shortcut. The others stay mounted but hidden, so a draft or a save in flight survives. */
+  open?: string | null
+  /** A form unfolded by its own title: the contact form in 기록 becomes the one open form this way. */
+  onOpen?: (title: string) => void
+  /** The detail panel places the forms and the contact form itself; without it they render in one run. */
+  children?: (forms: ReactNode, contactForm: ReactNode) => ReactNode
   positions: Position[]
   applicant: Applicant
   actor: ApplicantOwner
   pending: boolean
   save: (operation: ApplicantOperation, actor: ApplicantOwner) => Promise<string | null>
 }) {
-  const [ownOthersOpen, setOthersOpen] = useState(false)
-  const othersOpen = othersOpenProp ?? ownOthersOpen
-  const primaryTitles = getPrimaryOperationTitles(applicant, getApplicantWork(applicant, today))
-  const primaryItems: Record<OperationSection, ReactNode[]> = {
-    info: [],
-    evaluation: [],
-    schedule: [],
-    record: [],
-  }
-  const otherItems: ReactNode[] = []
-  // The panel writes a contact where it lists the stored ones: in its collapsed records.
-  const contactInRecords = Boolean(children)
+  // A contact is written where the panel lists the stored ones: in its collapsed records, at every stage.
   let contactForm: ReactNode = null
   // scope separates remounts and drafts when the same form edits a different record (e.g. another position's assignment).
   const form = (
@@ -403,13 +392,9 @@ export function ApplicantOperations({
     selection?: RecordSelection<ApplicantOperation>,
     stored?: Record<string, string>,
   ) => {
-    const primary = primaryTitles.has(title)
+    const contact = title === '연락 기록'
     const item = (
-      <div
-        key={`${title}:${scope ?? ''}`}
-        data-operation-group={primary ? undefined : 'other'}
-        hidden={!primary && !othersOpen}
-      >
+      <div key={`${title}:${scope ?? ''}`} hidden={!contact && open !== title}>
         <OperationForm
           clearAfterSave={title === '담당 업무 편집' ? ['note'] : undefined}
           id={scope ? `${applicant.id}:${scope}` : applicant.id}
@@ -419,15 +404,14 @@ export function ApplicantOperations({
           save={(operation) => save(operation, actor)}
           selection={selection}
           stored={stored}
+          onOpen={() => onOpen?.(title)}
         >
           {children}
         </OperationForm>
       </div>
     )
-    // Same-parent keys let a form move between the sections and the other group without remounting its draft.
-    if (!primary) otherItems.push(item)
-    else if (contactInRecords && title === '연락 기록') contactForm = item
-    else primaryItems[getOperationSection(title)].push(item)
+    if (!contact) return item
+    contactForm = item
     return null
   }
   const client = useQueryClient()
@@ -509,8 +493,7 @@ export function ApplicantOperations({
     id: assignmentId,
     label: assignmentLabel,
   } = getAssignmentStatus(applicant, positions) ?? {}
-  // The form() calls only register their form; what this fragment renders is the stored records.
-  const records = (
+  const forms = (
     <>
       {form(
         '포지션 배정 변경',
@@ -552,6 +535,9 @@ export function ApplicantOperations({
           resumeUrl: text(data, 'resumeUrl'),
           portfolioUrl: text(data, 'portfolioUrl'),
           source: text(data, 'source'),
+          currentCompany: text(data, 'currentCompany'),
+          desiredSalary: Number(text(data, 'desiredSalary')),
+          availableFrom: text(data, 'availableFrom'),
         }),
         <>
           <label>
@@ -578,6 +564,24 @@ export function ApplicantOperations({
             포트폴리오 링크
             <Input name="portfolioUrl" type="url" defaultValue={applicant.portfolioUrl} />
           </label>
+          <label>
+            현 직장
+            <Input name="currentCompany" defaultValue={applicant.currentCompany} />
+          </label>
+          <label>
+            희망 연봉
+            <Input
+              name="desiredSalary"
+              type="number"
+              min="0"
+              step="1"
+              defaultValue={applicant.desiredSalary}
+            />
+          </label>
+          <label>
+            입사 가능 시기
+            <Input name="availableFrom" type="date" defaultValue={applicant.availableFrom} />
+          </label>
         </>,
         undefined,
         undefined,
@@ -588,6 +592,9 @@ export function ApplicantOperations({
           source: applicant.source ?? '기존 접수',
           resumeUrl: applicant.resumeUrl ?? '',
           portfolioUrl: applicant.portfolioUrl ?? '',
+          currentCompany: applicant.currentCompany ?? '',
+          desiredSalary: String(applicant.desiredSalary ?? ''),
+          availableFrom: applicant.availableFrom ?? '',
         },
       )}
       {form(
@@ -638,6 +645,7 @@ export function ApplicantOperations({
             startTime: text(data, 'startTime'),
             endTime: text(data, 'endTime'),
             format: text(data, 'format') as 'VIDEO' | 'ONSITE',
+            location: text(data, 'location'),
             interviewer: text(data, 'interviewer'),
             status: text(data, 'status') as NonNullable<Applicant['schedule']>['status'],
             round: Number(text(data, 'round')),
@@ -672,6 +680,10 @@ export function ApplicantOperations({
               <NativeSelectOption value="VIDEO">화상</NativeSelectOption>
               <NativeSelectOption value="ONSITE">대면</NativeSelectOption>
             </NativeSelect>
+          </label>
+          <label>
+            장소 또는 링크
+            <Input name="location" defaultValue={applicant.schedule?.location} />
           </label>
           <label>
             면접관
@@ -710,6 +722,7 @@ export function ApplicantOperations({
           startTime: applicant.schedule?.startTime ?? '10:00',
           endTime: applicant.schedule?.endTime ?? '11:00',
           format: applicant.schedule?.format ?? 'VIDEO',
+          location: applicant.schedule?.location ?? '',
           interviewer: applicant.schedule?.interviewer ?? actor,
           round: String(applicant.schedule?.round ?? 1),
           status: applicant.schedule?.status ?? 'PLANNED',
@@ -823,13 +836,6 @@ export function ApplicantOperations({
         undefined,
         contactSelection,
       )}
-      {applicant.contacts?.map((contact) => (
-        <p key={contact.id}>
-          {formatWorkspaceDate(contact.date)} · {contact.channel} ·{' '}
-          {contact.status === 'DONE' ? '실행 완료' : '예정'} · {contact.content} · 응답{' '}
-          {contact.reply || '대기'}
-        </p>
-      ))}
       {form(
         '오퍼 관리',
         (data) => ({
@@ -887,20 +893,6 @@ export function ApplicantOperations({
           reason: applicant.offer?.reason ?? '',
         },
       )}
-      {applicant.offer && (
-        <p>
-          {applicant.offer.active === false ? '종료된 오퍼 이력' : '오퍼'}:{' '}
-          {applicant.offer.conditions} · {OFFER_STATUS_LABELS[applicant.offer.status]} · 응답 기한{' '}
-          {applicant.offer.responseDueDate}
-        </p>
-      )}
-      {applicant.offer?.history?.map((offer, index) => (
-        <p key={index}>
-          이전 오퍼: {offer.conditions} ·{' '}
-          {OFFER_STATUS_LABELS[offer.status as keyof typeof OFFER_STATUS_LABELS] ?? offer.status} ·{' '}
-          {offer.reason}
-        </p>
-      ))}
       {form(
         '지원 상태 관리',
         (data) => ({
@@ -969,21 +961,6 @@ export function ApplicantOperations({
           actualStartDate: applicant.employment?.actualStartDate ?? '',
         },
       )}
-      {applicant.employment && (
-        <p>
-          {applicant.employment.active === false ? '종료된 입사 계획' : '입사 예정'}{' '}
-          {formatWorkspaceDate(applicant.employment.plannedStartDate)} · 실제{' '}
-          {applicant.employment.actualStartDate
-            ? formatWorkspaceDate(applicant.employment.actualStartDate)
-            : '미입사'}
-        </p>
-      )}
-      {applicant.employment?.history?.map((record, index) => (
-        <p key={index}>
-          이전 입사 계획 {formatWorkspaceDate(record.plannedStartDate)} · 실제{' '}
-          {record.actualStartDate ? formatWorkspaceDate(record.actualStartDate) : '미입사'}
-        </p>
-      ))}
       {assignment &&
         form(
           '과제 관리',
@@ -1062,12 +1039,6 @@ export function ApplicantOperations({
         undefined,
         taskSelection,
       )}
-      {applicant.followUps?.map((task) => (
-        <p key={task.id}>
-          {task.label} · {formatWorkspaceDate(task.dueDate)} ·{' '}
-          {task.active === false ? '종료된 업무 이력' : task.done ? '완료' : '대기'}
-        </p>
-      ))}
       {form(
         '보관·복원',
         (data) => ({
@@ -1133,52 +1104,11 @@ export function ApplicantOperations({
       )}
     </>
   )
-  // One array, so a form keeps its draft when a save moves it between the stage's forms and the other ones.
-  if (children)
-    return children(
-      [
-        <Fragment key="evaluation">{sections?.evaluation}</Fragment>,
-        ...primaryItems.evaluation,
-        <Fragment key="schedule">{sections?.schedule}</Fragment>,
-        ...primaryItems.schedule,
-        ...primaryItems.info,
-        ...primaryItems.record,
-        ...otherItems,
-      ],
-      <>
-        {records}
-        {contactForm}
-      </>,
-      otherItems.length > 0,
-    )
+  if (children) return children(forms, contactForm)
   return (
     <>
-      {[
-        <Fragment key="info">{sections?.info}</Fragment>,
-        ...primaryItems.info,
-        <Fragment key="evaluation">{sections?.evaluation}</Fragment>,
-        ...primaryItems.evaluation,
-        <Fragment key="schedule">{sections?.schedule}</Fragment>,
-        ...primaryItems.schedule,
-        <Fragment key="record">{sections?.record}</Fragment>,
-        <Fragment key="records">{records}</Fragment>,
-        ...primaryItems.record,
-        otherItems.length > 0 && (
-          <Button
-            key="others-toggle"
-            type="button"
-            variant="ghost"
-            className="-ml-2.5 justify-self-start"
-            aria-expanded={othersOpen}
-            data-others-toggle
-            onClick={() => setOthersOpen(!othersOpen)}
-          >
-            다른 작업
-            <ChevronDownIcon aria-hidden="true" className={othersOpen ? 'rotate-180' : undefined} />
-          </Button>
-        ),
-        ...otherItems,
-      ]}
+      {forms}
+      {contactForm}
     </>
   )
 }

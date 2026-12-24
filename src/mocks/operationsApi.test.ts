@@ -10,7 +10,10 @@ import {
   getMissingEvaluations,
   getTodayActionableApplicants,
 } from '../features/recruitment-board/model/workspaceSelectors'
-import type { ApplicantOperation } from '../features/recruitment-board/model/operations'
+import {
+  getRequirements,
+  type ApplicantOperation,
+} from '../features/recruitment-board/model/operations'
 
 beforeEach(() => {
   localStorage.clear()
@@ -36,7 +39,11 @@ const move = (stage: Applicant['stage'], extra = {}) =>
     body: JSON.stringify({ stage, actor: '이서준', ...extra }),
   })
 const feedback = async (type: string) => {
-  const evaluation = loadApplicants()[0].evaluations!.findLast((item) => item.type === type)!
+  const [applicant] = loadApplicants()
+  const evaluation = applicant.evaluations!.findLast((item) => item.type === type)!
+  const { must, nice } = getRequirements(
+    SEED_POSITIONS.find(({ id }) => id === applicant.positionId),
+  )
   const result = await fetch(
     `http://localhost/api/applicants/applicant-001/evaluations/${evaluation.id}`,
     {
@@ -44,8 +51,8 @@ const feedback = async (type: string) => {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         reviewer: '김하나',
-        score: 80,
-        comment: '충분한 근거',
+        judgements: [...must, ...nice].map((requirement) => ({ requirement, verdict: 'MET' })),
+        result: 'PASS',
         actor: '이서준',
       }),
     },
@@ -88,7 +95,6 @@ test('runs evaluation, interview, offer acceptance, company approval, actual sta
   ).toBe(200)
   await feedback('INTERVIEW')
   expect((await move('OFFER')).status).toBe(200)
-  await feedback('FINAL')
   expect(
     (
       await patch({
@@ -391,7 +397,7 @@ test.each([false, true])(
     expect(loadApplicants()[0].evaluations![0]).toMatchObject({
       id,
       status: 'SUBMITTED',
-      comment: '충분한 근거',
+      result: 'PASS',
       active: false,
     })
   },

@@ -119,21 +119,76 @@ test('submits feedback without mutating the source applicant', () => {
     'screen-1',
     {
       reviewer: '이서준',
-      score: 85,
-      comment: '  고객 관점의 설명이 명확합니다.  ',
+      judgements: [
+        { requirement: 'React 3년 이상', verdict: 'MET', note: '  경력 3년  ' },
+        { requirement: 'TypeScript', verdict: 'UNKNOWN', note: ' ' },
+      ],
+      result: 'HOLD',
+      nextCheck: '  과제 결과 확인  ',
     },
     '2026-09-08',
   )
 
-  expect(updated.evaluations?.[0]).toMatchObject({
+  // A blank ground is not stored, and the record says what the evaluation concluded.
+  expect(updated.evaluations?.[0]).toEqual({
+    ...applicant.evaluations[0],
     status: 'SUBMITTED',
     reviewer: '이서준',
-    score: 85,
-    comment: '고객 관점의 설명이 명확합니다.',
+    judgements: [
+      { requirement: 'React 3년 이상', verdict: 'MET', note: '경력 3년' },
+      { requirement: 'TypeScript', verdict: 'UNKNOWN' },
+    ],
+    result: 'HOLD',
+    nextCheck: '과제 결과 확인',
     submittedAt: '2026-09-08',
+    revisions: undefined,
   })
-  expect(updated.timeline?.at(-1)?.label).toBe('서류검토 피드백 작성')
+  // The history line says so, and names the evaluation it was written for.
+  expect(updated.timeline?.at(-1)).toMatchObject({
+    label: '서류검토 피드백 작성 · 보류 · 과제 결과 확인',
+    evaluationId: 'screen-1',
+  })
   expect(applicant.evaluations[0]?.status).toBe('PENDING')
+
+  // Evaluating again keeps the first evaluation as a revision; what was left to check belongs to HOLD only.
+  const corrected = submitApplicantEvaluation(
+    updated,
+    'screen-1',
+    {
+      reviewer: '김하나',
+      judgements: [{ requirement: 'TypeScript', verdict: 'MET' }],
+      result: 'PASS',
+      nextCheck: '남기지 않는 값',
+      correctionReason: '과제 확인',
+    },
+    // The moment of the save, as the app gives it.
+    '2026-09-09T10:30:00',
+  )
+  expect(corrected.evaluations?.[0]).toMatchObject({
+    reviewer: '김하나',
+    judgements: [{ requirement: 'TypeScript', verdict: 'MET' }],
+    result: 'PASS',
+    nextCheck: undefined,
+    // The evaluation keeps the day.
+    submittedAt: '2026-09-09',
+    revisions: [
+      {
+        reviewer: '이서준',
+        judgements: updated.evaluations![0].judgements,
+        result: 'HOLD',
+        nextCheck: '과제 결과 확인',
+        submittedAt: '2026-09-08',
+        reason: '과제 확인',
+      },
+    ],
+  })
+  // Its line keeps the moment, so 기록 can tell it from what else was written that day.
+  expect(corrected.timeline?.at(-1)).toMatchObject({
+    at: '2026-09-09T10:30:00',
+    label: '서류검토 피드백 수정 · 합격',
+    reason: '과제 확인',
+    evaluationId: 'screen-1',
+  })
 })
 
 test('creates one pending evaluation when entering an active stage', () => {
@@ -163,8 +218,8 @@ test('creates one pending evaluation when entering an active stage', () => {
         status: 'SUBMITTED' as const,
         dueDate: '2026-09-08',
         reviewer: '김하나' as const,
-        score: 85,
-        comment: '진행 가능',
+        judgements: [],
+        result: 'PASS' as const,
         submittedAt: '2026-09-08',
       },
     ],
@@ -178,7 +233,7 @@ test('creates one pending evaluation when entering an active stage', () => {
   ])
 })
 
-test('does not reuse an interview schedule for an offer evaluation', () => {
+test('creates no evaluation when entering 처우협의', () => {
   const applicant = {
     id: 'applicant-1',
     name: '김민지',
@@ -204,9 +259,7 @@ test('does not reuse an interview schedule for an offer evaluation', () => {
 
   const updated = applyStageTransition(applicant, 'OFFER', '2026-09-08')
 
-  expect(updated.evaluations).toEqual([
-    expect.objectContaining({ type: 'FINAL', reviewer: '김하나', dueDate: '2026-09-08' }),
-  ])
+  expect(updated.evaluations).toEqual([])
 })
 
 test('does not duplicate an evaluation that already exists for the target stage', () => {

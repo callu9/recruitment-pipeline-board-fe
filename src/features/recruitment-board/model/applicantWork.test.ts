@@ -115,7 +115,7 @@ test('G17 R6: an on-hold applicant with a pending assignment is routed to the st
   expect(work?.target).toBe('지원 상태 관리')
 })
 
-test('shows the forms each stage needs up front and always the work target', () => {
+test('shows the forms each stage needs up front and always the work target, but not the menu forms or 연락 기록', () => {
   const titles = (stage: Applicant['stage']) => [
     ...getPrimaryOperationTitles(
       { ...base, stage, evaluations: [], followUps: [] },
@@ -126,16 +126,11 @@ test('shows the forms each stage needs up front and always the work target', () 
       },
     ),
   ]
-  expect(titles('DOCUMENT_REVIEW')).toEqual(
-    expect.arrayContaining(['담당 업무 편집', '평가 계획·재평가', '과제 관리', '연락 기록']),
-  )
-  expect(titles('INTERVIEW')).toEqual(
-    expect.arrayContaining(['면접 일정 관리', '평가 계획·재평가', '연락 기록']),
-  )
-  expect(titles('OFFER')).toEqual(expect.arrayContaining(['오퍼 관리', '연락 기록', '입사 관리']))
-  expect(titles('HIRED')).toEqual(expect.arrayContaining(['입사 관리', '후속 업무 관리']))
-  expect(titles('REJECTED')).toEqual(expect.arrayContaining(['연락 기록', '보관·복원']))
-  expect(titles('HIRED')).not.toContain('오퍼 관리')
+  expect(titles('DOCUMENT_REVIEW')).toEqual(['평가 계획·재평가', '과제 관리', 'progress'])
+  expect(titles('INTERVIEW')).toEqual(['면접 일정 관리', '평가 계획·재평가', 'progress'])
+  expect(titles('OFFER')).toEqual(['오퍼 관리', '입사 관리', 'progress'])
+  expect(titles('HIRED')).toEqual(['입사 관리', '후속 업무 관리', 'progress'])
+  expect(titles('REJECTED')).toEqual(['progress'])
   expect(
     getPrimaryOperationTitles(
       { ...base, stage: 'HIRED' },
@@ -164,24 +159,21 @@ const quiet = {
 test('an ended applicant with nothing pending has no next action', () => {
   expect(getApplicantWork({ ...quiet, stage: 'REJECTED' })).toBeNull()
   expect(getApplicantWork({ ...quiet, stage: 'HIRED' })).toBeNull()
-  expect(getPrimaryOperationTitles({ ...quiet, stage: 'REJECTED' }, null)).toEqual(
-    new Set(['연락 기록', '보관·복원']),
-  )
+  expect(getPrimaryOperationTitles({ ...quiet, stage: 'REJECTED' }, null)).toEqual(new Set())
 })
 
-test('the next action line leaves out an ended stage with work in the queue, unless the detail asks for it', () => {
+test('the next action line leaves out an ended stage with work in the queue', () => {
   const ended = {
     ...quiet,
     stage: 'REJECTED' as const,
     followUps: [{ id: 'task-1', label: '결과 통보', dueDate: '2026-10-06', done: false }],
   }
-  expect(getApplicantWork(ended, '2026-10-07')?.label).toBe('후속 업무 처리')
-  expect(getApplicantWorkLine(ended, '2026-10-07')).toBeNull()
-  expect(getApplicantWorkLine(ended, '2026-10-07', true)).toMatchObject({
-    work: { label: '후속 업무 처리', target: '후속 업무 관리', reason: '결과 통보' },
-    late: true,
-    due: '2026.10.06',
+  expect(getApplicantWork(ended, '2026-10-07')).toMatchObject({
+    label: '후속 업무 처리',
+    target: '후속 업무 관리',
+    reason: '결과 통보',
   })
+  expect(getApplicantWorkLine(ended, '2026-10-07')).toBeNull()
 })
 
 test('the next action line shows the due date and marks a late applicant by its oldest date', () => {
@@ -228,8 +220,8 @@ test('the next action line shows the interview once, as the due text or beside i
   })
 })
 
-test('the status line never says 진행 for an ended or archived applicant and drops empty parts', () => {
-  expect(getLifecycleLine(quiet)).toBe('진행')
+test('the status line is empty while the application is in progress and drops empty parts', () => {
+  expect(getLifecycleLine(quiet)).toBe('')
   expect(getLifecycleLine({ ...quiet, stage: 'REJECTED' })).toBe('')
   expect(getLifecycleLine({ ...quiet, stage: 'HIRED' })).toBe('')
   expect(getLifecycleLine({ ...quiet, lifecycle: 'ON_HOLD', lifecycleReason: '' })).toBe('보류')

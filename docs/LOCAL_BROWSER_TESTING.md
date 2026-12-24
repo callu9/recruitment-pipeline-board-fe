@@ -14,7 +14,7 @@
 (() => {
   const originalFetch = window.fetch.bind(window)
   const plans = new Map()
-  const storageKey = 'recruitment-pipeline-board:applicants:v2'
+  const storageKey = 'recruitment-pipeline-board:applicants:v3'
   const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
   window.stageMoveMock = {

@@ -295,7 +295,7 @@ Content-Type: application/json
 ### 5.1 저장 키
 
 ```ts
-const STORAGE_KEY = 'recruitment-pipeline-board:applicants:v2';
+const STORAGE_KEY = 'recruitment-pipeline-board:applicants:v3';
 ```
 
 ### 5.2 저장소 함수

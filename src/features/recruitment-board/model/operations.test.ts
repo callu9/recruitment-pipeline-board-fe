@@ -5,9 +5,9 @@ import {
   contactVersion,
   getAssignmentStatus,
   withCurrentAssignmentChecks,
-  getCriteriaScoreIssue,
-  getEvaluationCriteria,
+  getRequirements,
   getTransitionIssues,
+  isValidEvaluation,
 } from './operations'
 import {
   applyStageTransition,
@@ -50,6 +50,22 @@ test('saves schedule revisions and excludes cancelled work', () => {
   expect(updated.schedule?.history?.at(-1)?.status).toBe('CONFIRMED')
   expect(updated.schedule?.active).toBe(false)
   expect(updated.timeline?.at(-1)?.actor).toBe('이서준')
+})
+test('saves where an interview takes place, trimmed, and drops an empty one', () => {
+  const save = (location?: unknown) =>
+    applyApplicantOperation(
+      source(),
+      { kind: 'schedule', schedule: { ...source().schedule!, location: location as string } },
+      '김하나',
+      '2026-10-07',
+    ).schedule
+  expect(save(' https://example.com/meet/1 ')?.location).toBe('https://example.com/meet/1')
+  expect(save('본사 3층 회의실 A')?.location).toBe('본사 3층 회의실 A')
+  expect(save('  ')).not.toHaveProperty('location', expect.anything())
+  expect(save()).not.toHaveProperty('location', expect.anything())
+  // The place it had before stays in the history.
+  expect(save('본사 5층 면접실')?.history?.at(-1)?.location).toBe(source().schedule!.location)
+  expect(() => save(3)).toThrow('일정 형식·상태·회차가 올바르지 않습니다.')
 })
 test('rejects malformed dates and backwards time ranges', () => {
   expect(() =>
@@ -115,6 +131,81 @@ test('saves validated profile and work details without losing schedule or evalua
       '2026-10-07',
     ),
   ).toThrow()
+})
+test('profile edit saves the current company, desired salary and start date, clears an emptied one and keeps one left out', () => {
+  const profile = {
+    kind: 'profile' as const,
+    name: '이하은',
+    email: 'applicant2@example.com',
+    phone: '010',
+    resumeUrl: '',
+    portfolioUrl: '',
+    source: '직원 추천',
+  }
+  const edit = (values: object, from = source()) =>
+    applyApplicantOperation(from, { ...profile, ...values }, '김하나', '2026-10-07')
+  const saved = edit({
+    currentCompany: ' 서버룸 ',
+    desiredSalary: 6800,
+    availableFrom: '2026-11-02',
+  })
+  expect(saved).toMatchObject({
+    currentCompany: '서버룸',
+    desiredSalary: 6800,
+    availableFrom: '2026-11-02',
+    source: '직원 추천',
+  })
+  expect(edit({}, saved)).toMatchObject({
+    currentCompany: '서버룸',
+    desiredSalary: 6800,
+    availableFrom: '2026-11-02',
+  })
+  const cleared = edit({ currentCompany: ' ', desiredSalary: 0, availableFrom: '' }, saved)
+  expect(cleared.currentCompany).toBeUndefined()
+  expect(cleared.desiredSalary).toBeUndefined()
+  expect(cleared.availableFrom).toBeUndefined()
+  for (const invalid of [
+    { desiredSalary: -1 },
+    { desiredSalary: 6800.5 },
+    { availableFrom: '2026-13-01' },
+    { currentCompany: 3 },
+  ])
+    expect(() => edit(invalid)).toThrow('입력을 확인해 주세요.')
+})
+test('a memo saved alone adds the memo without logging an owner or work change', () => {
+  const before = source()
+  const work = {
+    kind: 'work' as const,
+    owner: before.owner!,
+    dueDate: before.dueDate ?? '',
+    nextAction: before.nextAction ?? '',
+  }
+  const memo = applyApplicantOperation(
+    before,
+    { ...work, note: ' 퇴사 가능일 1.15 ' },
+    '박민지',
+    '2026-10-07T03:00:00.000Z',
+  )
+  expect(memo.notes?.at(-1)).toEqual({
+    id: `note-${before.id}-${before.notes!.length + 1}`,
+    author: '박민지',
+    createdAt: '2026-10-07T03:00:00.000Z',
+    text: '퇴사 가능일 1.15',
+  })
+  expect(memo.timeline).toEqual(before.timeline)
+  // A change of the work, with or without a memo, is logged as before.
+  for (const note of ['', '함께 남긴 메모'])
+    expect(
+      applyApplicantOperation(
+        before,
+        { ...work, nextAction: '서류 보완', note },
+        '박민지',
+        '2026-10-07',
+      ).timeline?.at(-1),
+    ).toMatchObject({ label: '담당자·업무 변경', actor: '박민지' })
+  expect(
+    applyApplicantOperation(before, { ...work, note: '' }, '박민지', '2026-10-07').timeline?.at(-1),
+  ).toMatchObject({ label: '담당자·업무 변경' })
 })
 test('retains assignment and appends authored notes', () => {
   const updated = applyApplicantOperation(
@@ -247,8 +338,8 @@ test('schedules a fresh reevaluation while retaining submitted evidence', () => 
         status: 'SUBMITTED' as const,
         reviewer: '김하나' as const,
         dueDate: '2026-10-07',
-        score: 80,
-        comment: '기존 근거',
+        judgements: [{ requirement: 'TypeScript', verdict: 'MET' as const, note: '기존 근거' }],
+        result: 'PASS' as const,
       },
     ],
   }
@@ -266,7 +357,7 @@ test('schedules a fresh reevaluation while retaining submitted evidence', () => 
     '2026-10-07',
   )
   expect(updated.evaluations).toHaveLength(2)
-  expect(updated.evaluations?.[0]).toMatchObject({ status: 'SUBMITTED', comment: '기존 근거' })
+  expect(updated.evaluations?.[0]).toEqual(original.evaluations[0])
   expect(updated.evaluations?.[1]).toMatchObject({
     status: 'PENDING',
     reviewer: '박민지',
@@ -524,8 +615,8 @@ test.each([false, true])(
           status: 'SUBMITTED',
           reviewer: '김하나',
           dueDate: '2026-10-01',
-          score: 90,
-          comment: '서류 근거',
+          judgements: [],
+          result: 'PASS',
           active: false,
         },
         {
@@ -535,8 +626,8 @@ test.each([false, true])(
           status: 'SUBMITTED',
           reviewer: '김하나',
           dueDate: '2026-10-07',
-          score: 80,
-          comment: '면접 근거',
+          judgements: [],
+          result: 'PASS',
           active: true,
         },
         {
@@ -590,7 +681,7 @@ test.each([false, true])(
     const submitted = submitApplicantEvaluation(
       planned,
       'round-2',
-      { reviewer: '박민지', score: 85, comment: '재개 평가 근거' },
+      { reviewer: '박민지', judgements: [], result: 'PASS' },
       '2026-10-09',
     )
     expect(getMissingEvaluations([submitted])).toEqual([])
@@ -653,7 +744,7 @@ test.each(retiredRounds)(
     const completed = submitApplicantEvaluation(
       later,
       evaluation.id,
-      { reviewer: '김하나', score: 80, comment: '후속 회차 완료' },
+      { reviewer: '김하나', judgements: [], result: 'PASS' },
       '2026-10-08',
     )
     expect(getMissingEvaluations([completed])).toEqual([])
@@ -721,8 +812,8 @@ test('restores all suspended pending rounds and reassessments while leaving sepa
         reviewer: '김하나',
         dueDate: '2026-10-08',
         active: true,
-        score: 90,
-        comment: '기존 제출',
+        judgements: [],
+        result: 'PASS',
       },
     ],
   }
@@ -855,63 +946,51 @@ test('G17: tracks assignment submission and warns before interview until it is c
     ),
   ).toThrow('과제가 없는 포지션입니다.')
 })
-test('G17: parses position criteria and requires one 1–5 score per criterion', () => {
-  const criteria = getEvaluationCriteria({
-    ...SEED_POSITIONS[0]!,
-    evaluationCriteria: ' 문제 해결\n\n협업\n문제 해결 ',
-  })
-  expect(criteria).toEqual(['문제 해결', '협업'])
-  expect(getCriteriaScoreIssue([], undefined)).toBeNull()
+test('reads position requirements without blanks or repeats, a must winning over a nice', () => {
+  expect(getRequirements()).toEqual({ must: [], nice: [] })
   expect(
-    getCriteriaScoreIssue(criteria, [
-      { criterion: '문제 해결', score: 4 },
-      { criterion: '협업', score: 5 },
-    ]),
-  ).toBeNull()
-  expect(getCriteriaScoreIssue(criteria, [{ criterion: '문제 해결', score: 4 }])).not.toBeNull()
-  expect(
-    getCriteriaScoreIssue(criteria, [
-      { criterion: '문제 해결', score: 4 },
-      { criterion: '협업', score: 6 },
-    ]),
-  ).not.toBeNull()
-  expect(
-    getCriteriaScoreIssue(criteria, [
-      { criterion: '문제 해결', score: 4 },
-      { criterion: '문제 해결', score: 4 },
-    ]),
-  ).not.toBeNull()
-  expect(getCriteriaScoreIssue([], [{ criterion: '협업', score: 3 }])).not.toBeNull()
+    getRequirements({ requirements: { must: [' React ', '', 'React', 'SQL'], nice: ['SQL', ' Go'] } }),
+  ).toEqual({ must: ['React', 'SQL'], nice: ['Go'] })
 })
-test('G17: keeps criterion scores on submit and in the correction history', () => {
-  const applicant = source()
-  const evaluation = getCurrentStageEvaluation(applicant)!
-  const first = submitApplicantEvaluation(
-    applicant,
-    evaluation.id,
-    {
-      reviewer: '김하나',
-      score: 80,
-      comment: '근거',
-      criteriaScores: [{ criterion: '협업', score: 4 }],
-    },
-    '2026-10-07',
-  )
-  const corrected = submitApplicantEvaluation(
-    first,
-    evaluation.id,
-    {
-      reviewer: '김하나',
-      score: 90,
-      comment: '정정',
-      correctionReason: '오기',
-      criteriaScores: [{ criterion: '협업', score: 5 }],
-    },
+test('accepts an evaluation only with a result and one verdict per requirement', () => {
+  const judgements = [
+    { requirement: 'React', verdict: 'MET', note: '이력서 · React' },
+    { requirement: 'SQL', verdict: 'UNKNOWN' },
+  ]
+  const valid = (value: object, requirements = ['React', 'SQL']) =>
+    isValidEvaluation(requirements, value)
+  expect(valid({ judgements, result: 'PASS' })).toBe(true)
+  expect(valid({ judgements: [], result: 'FAIL' }, [])).toBe(true)
+  expect(valid({ judgements, result: 'HOLD', nextCheck: '과제 결과 확인' })).toBe(true)
+  expect(valid({ judgements })).toBe(false)
+  expect(valid({ judgements, result: 'MAYBE' })).toBe(false)
+  expect(valid({ judgements, result: 'HOLD' })).toBe(false)
+  expect(valid({ judgements, result: 'HOLD', nextCheck: '  ' })).toBe(false)
+  expect(valid({ result: 'PASS' })).toBe(false)
+  expect(valid({ judgements: judgements.slice(0, 1), result: 'PASS' })).toBe(false)
+  expect(valid({ judgements: [judgements[0], judgements[0]], result: 'PASS' })).toBe(false)
+  expect(valid({ judgements, result: 'PASS' }, ['React'])).toBe(false)
+  expect(
+    valid({ judgements: [judgements[0], { requirement: 'SQL', verdict: 'GOOD' }], result: 'PASS' }),
+  ).toBe(false)
+  expect(
+    valid({ judgements: [judgements[0], { requirement: 'SQL', verdict: 'MET', note: 3 }], result: 'PASS' }),
+  ).toBe(false)
+})
+test('asks for no evaluation when an offer applicant is hired', () => {
+  const offer = applyStageTransition(
+    { ...source(), stage: 'INTERVIEW', evaluations: [] },
+    'OFFER',
     '2026-10-08',
   )
-  const saved = corrected.evaluations!.find(({ id }) => id === evaluation.id)!
-  expect(saved.criteriaScores).toEqual([{ criterion: '협업', score: 5 }])
-  expect(saved.revisions?.at(-1)?.criteriaScores).toEqual([{ criterion: '협업', score: 4 }])
+  expect(offer.evaluations).toEqual([])
+  expect(getTransitionIssues(offer, 'HIRED', SEED_POSITIONS).warnings).not.toContain(
+    '현재 전형 평가가 완료되지 않았습니다.',
+  )
+  expect(
+    getTransitionIssues({ ...source(), stage: 'INTERVIEW', evaluations: [] }, 'OFFER', SEED_POSITIONS)
+      .warnings,
+  ).toContain('현재 전형 평가가 완료되지 않았습니다.')
 })
 test('G17: retires a pending assignment check when the application ends', () => {
   const positions = SEED_POSITIONS.map((position) =>
@@ -1335,7 +1414,7 @@ test('PR review P2: stage correction keeps a cancelled interview round inactive'
   applicant = submitApplicantEvaluation(
     applicant,
     round2.id,
-    { reviewer: '김하나', score: 80, comment: '근거' },
+    { reviewer: '김하나', judgements: [], result: 'PASS' },
     '2026-10-11',
   )
   const offer = applyStageTransition(applicant, 'OFFER', '2026-10-12')
@@ -1367,7 +1446,7 @@ test('PR review R4: cancelling a round retires every evaluation of that round', 
   applicant = submitApplicantEvaluation(
     applicant,
     first.id,
-    { reviewer: '김하나', score: 80, comment: '근거' },
+    { reviewer: '김하나', judgements: [], result: 'PASS' },
     '2026-10-10',
   )
   for (const day of ['2026-10-11', '2026-10-12'])
@@ -1421,7 +1500,7 @@ test('PR review R4: cancelled rounds do not count as completed interview rounds'
   applicant = submitApplicantEvaluation(
     applicant,
     applicant.evaluations!.find(({ round }) => round === 1)!.id,
-    { reviewer: '김하나', score: 80, comment: '근거' },
+    { reviewer: '김하나', judgements: [], result: 'PASS' },
     '2026-10-10',
   )
   applicant = applyApplicantOperation(
@@ -1450,7 +1529,7 @@ test('PR review R4: cancelled rounds do not count as completed interview rounds'
   applicant = submitApplicantEvaluation(
     applicant,
     applicant.evaluations!.find(({ round }) => round === 2)!.id,
-    { reviewer: '김하나', score: 85, comment: '근거' },
+    { reviewer: '김하나', judgements: [], result: 'PASS' },
     '2026-10-12',
   )
   expect(getTransitionIssues(applicant, 'OFFER', positions).warnings).toContain(

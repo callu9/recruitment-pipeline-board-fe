@@ -6,6 +6,8 @@ import {
   saveApplicants,
   STORAGE_KEY,
 } from './mockDb'
+import { getRequirements } from '../features/recruitment-board/model/operations'
+import type { Applicant } from '../features/recruitment-board/model/applicant.types'
 import {
   DEFAULT_FAILURE_RATE,
   MAX_DELAY_MS,
@@ -17,6 +19,19 @@ import {
 
 const applicantsUrl = 'http://localhost/api/applicants'
 const positionsUrl = 'http://localhost/api/positions'
+
+/** A valid evaluation body for the applicant's position: one verdict per requirement and a result. */
+const feedback = (applicant: Pick<Applicant, 'positionId'>, patch: object = {}) => {
+  const { must, nice } = getRequirements(
+    loadPositions().find(({ id }) => id === applicant.positionId),
+  )
+  return {
+    reviewer: '김하나',
+    judgements: [...must, ...nice].map((requirement) => ({ requirement, verdict: 'MET' })),
+    result: 'PASS',
+    ...patch,
+  }
+}
 
 beforeEach(() => {
   localStorage.clear()
@@ -128,7 +143,7 @@ describe('mock applicants API', () => {
   test('does not change storage when PATCH failure is forced', async () => {
     setMockApiTestConfig({ delayMs: 0, failureRate: 0 })
     await fetch(applicantsUrl)
-    const before = localStorage.getItem('recruitment-pipeline-board:applicants:v2')
+    const before = localStorage.getItem('recruitment-pipeline-board:applicants:v3')
     setMockApiTestConfig({ delayMs: 0, failureRate: 1 })
 
     const response = await fetch(`${applicantsUrl}/applicant-001/stage`, {
@@ -138,7 +153,7 @@ describe('mock applicants API', () => {
     })
 
     expect(response.status).toBe(503)
-    expect(localStorage.getItem('recruitment-pipeline-board:applicants:v2')).toBe(before)
+    expect(localStorage.getItem('recruitment-pipeline-board:applicants:v3')).toBe(before)
   })
 
   test('does not initialize storage when the first PATCH fails', async () => {
@@ -151,7 +166,7 @@ describe('mock applicants API', () => {
     })
 
     expect(response.status).toBe(503)
-    expect(localStorage.getItem('recruitment-pipeline-board:applicants:v2')).toBeNull()
+    expect(localStorage.getItem('recruitment-pipeline-board:applicants:v3')).toBeNull()
   })
 
   test.each([
@@ -165,7 +180,7 @@ describe('mock applicants API', () => {
   ])('rejects %s without changing storage', async (_name, body, code) => {
     setMockApiTestConfig({ delayMs: 0, failureRate: 0 })
     await fetch(applicantsUrl)
-    const before = localStorage.getItem('recruitment-pipeline-board:applicants:v2')
+    const before = localStorage.getItem('recruitment-pipeline-board:applicants:v3')
 
     const response = await fetch(`${applicantsUrl}/applicant-001/stage`, {
       method: 'PATCH',
@@ -175,13 +190,13 @@ describe('mock applicants API', () => {
 
     expect(response.status).toBe(400)
     await expect(response.json()).resolves.toMatchObject({ code })
-    expect(localStorage.getItem('recruitment-pipeline-board:applicants:v2')).toBe(before)
+    expect(localStorage.getItem('recruitment-pipeline-board:applicants:v3')).toBe(before)
   })
 
   test('rejects an unknown applicant without changing storage', async () => {
     setMockApiTestConfig({ delayMs: 0, failureRate: 0 })
     await fetch(applicantsUrl)
-    const before = localStorage.getItem('recruitment-pipeline-board:applicants:v2')
+    const before = localStorage.getItem('recruitment-pipeline-board:applicants:v3')
 
     const response = await fetch(`${applicantsUrl}/missing/stage`, {
       method: 'PATCH',
@@ -191,49 +206,79 @@ describe('mock applicants API', () => {
 
     expect(response.status).toBe(404)
     await expect(response.json()).resolves.toMatchObject({ code: 'NOT_FOUND' })
-    expect(localStorage.getItem('recruitment-pipeline-board:applicants:v2')).toBe(before)
+    expect(localStorage.getItem('recruitment-pipeline-board:applicants:v3')).toBe(before)
   })
 
   test('submits the current-stage evaluation and persists it', async () => {
     setMockApiTestConfig({ delayMs: 0, failureRate: 0 })
     const applicant = loadApplicants()[0]!
     const evaluation = applicant.evaluations!.find(({ type }) => type === 'SCREEN')!
+    const { judgements } = feedback(applicant)
 
     const response = await fetch(`${applicantsUrl}/${applicant.id}/evaluations/${evaluation.id}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ reviewer: '이서준', score: 88, comment: ' 진행 근거가 충분합니다. ' }),
+      body: JSON.stringify(
+        feedback(applicant, {
+          reviewer: '이서준',
+          judgements: judgements.map((judgement, index) =>
+            index ? judgement : { ...judgement, verdict: 'UNMET', note: ' 경력 2년 ' },
+          ),
+          result: 'HOLD',
+          nextCheck: ' 과제 결과 확인 ',
+        }),
+      ),
     })
 
+    const saved = {
+      status: 'SUBMITTED',
+      reviewer: '이서준',
+      judgements: [{ ...judgements[0], verdict: 'UNMET', note: '경력 2년' }, ...judgements.slice(1)],
+      result: 'HOLD',
+      nextCheck: '과제 결과 확인',
+    }
     expect(response.status).toBe(200)
     await expect(response.json()).resolves.toMatchObject({
       id: applicant.id,
       evaluations: expect.arrayContaining([
-        expect.objectContaining({
-          id: evaluation.id,
-          status: 'SUBMITTED',
-          reviewer: '이서준',
-          score: 88,
-          comment: '진행 근거가 충분합니다.',
-          submittedAt: expect.any(String),
-        }),
+        expect.objectContaining({ id: evaluation.id, ...saved, submittedAt: expect.any(String) }),
       ]),
       timeline: expect.arrayContaining([
-        expect.objectContaining({ label: '서류검토 피드백 작성' }),
+        expect.objectContaining({ label: '서류검토 피드백 작성 · 보류 · 과제 결과 확인' }),
       ]),
     })
-    expect(loadApplicants()[0]?.evaluations?.find(({ id }) => id === evaluation.id)).toMatchObject({
-      status: 'SUBMITTED',
-      comment: '진행 근거가 충분합니다.',
-    })
+    expect(loadApplicants()[0]?.evaluations?.find(({ id }) => id === evaluation.id)).toMatchObject(
+      saved,
+    )
   })
 
-  test.each([
-    ['empty comment', { reviewer: '김하나', score: 80, comment: '   ' }],
-    ['low score', { reviewer: '김하나', score: -1, comment: '근거' }],
-    ['high score', { reviewer: '김하나', score: 101, comment: '근거' }],
-    ['unknown reviewer', { reviewer: '없는 담당자', score: 80, comment: '근거' }],
-  ])('rejects feedback with %s without changing storage', async (_name, body) => {
+  type Feedback = ReturnType<typeof feedback>
+  test.each<[string, (body: Feedback) => object]>([
+    ['no result', (body) => ({ ...body, result: undefined })],
+    ['an unknown result', (body) => ({ ...body, result: 'MAYBE' })],
+    ['a hold that leaves nothing to check', (body) => ({ ...body, result: 'HOLD', nextCheck: ' ' })],
+    ['no judgements', (body) => ({ ...body, judgements: undefined })],
+    ['a requirement left out', (body) => ({ ...body, judgements: body.judgements.slice(1) })],
+    [
+      'a requirement judged twice',
+      (body) => ({ ...body, judgements: [...body.judgements, body.judgements[0]] }),
+    ],
+    [
+      'a requirement the position does not have',
+      (body) => ({
+        ...body,
+        judgements: [...body.judgements.slice(1), { requirement: '없는 요건', verdict: 'MET' }],
+      }),
+    ],
+    [
+      'an unknown verdict',
+      (body) => ({
+        ...body,
+        judgements: body.judgements.map((judgement) => ({ ...judgement, verdict: 'GOOD' })),
+      }),
+    ],
+    ['an unknown reviewer', (body) => ({ ...body, reviewer: '없는 담당자' })],
+  ])('rejects feedback with %s without changing storage', async (_name, change) => {
     setMockApiTestConfig({ delayMs: 0, failureRate: 0 })
     const applicant = loadApplicants()[0]!
     const evaluation = applicant.evaluations![0]!
@@ -242,7 +287,7 @@ describe('mock applicants API', () => {
     const response = await fetch(`${applicantsUrl}/${applicant.id}/evaluations/${evaluation.id}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
+      body: JSON.stringify(change(feedback(applicant))),
     })
 
     expect(response.status).toBe(400)
@@ -290,7 +335,7 @@ describe('mock applicants API', () => {
       {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ reviewer: '김하나', score: 80, comment: '근거' }),
+        body: JSON.stringify(feedback(applicant)),
       },
     )
 
@@ -311,8 +356,8 @@ describe('mock applicants API', () => {
     const evaluation = {
       ...applicant.evaluations![0]!,
       status: 'SUBMITTED' as const,
-      score: 80,
-      comment: '기존 피드백',
+      judgements: [],
+      result: 'PASS' as const,
       submittedAt: '2026-09-07',
     }
     saveApplicants(
@@ -325,12 +370,25 @@ describe('mock applicants API', () => {
     const response = await fetch(`${applicantsUrl}/${applicant.id}/evaluations/${evaluation.id}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ reviewer: '이서준', score: 90, comment: '덮어쓰기 시도' }),
+      body: JSON.stringify(feedback(applicant, { reviewer: '이서준', result: 'FAIL' })),
     })
 
     expect(response.status).toBe(409)
     await expect(response.json()).resolves.toMatchObject({ code: 'INVALID_EVALUATION' })
     expect(localStorage.getItem(STORAGE_KEY)).toBe(before)
+
+    const corrected = await fetch(`${applicantsUrl}/${applicant.id}/evaluations/${evaluation.id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(
+        feedback(applicant, { reviewer: '이서준', result: 'FAIL', correctionReason: '결과 정정' }),
+      ),
+    })
+    expect(corrected.status).toBe(200)
+    expect(loadApplicants()[0]?.evaluations?.[0]).toMatchObject({
+      result: 'FAIL',
+      revisions: [{ reviewer: evaluation.reviewer, result: 'PASS', reason: '결과 정정' }],
+    })
   })
 
   test.each([
@@ -344,7 +402,7 @@ describe('mock applicants API', () => {
     const response = await fetch(url, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ reviewer: '김하나', score: 80, comment: '근거' }),
+      body: JSON.stringify({ reviewer: '김하나', judgements: [], result: 'PASS' }),
     })
 
     expect(response.status).toBe(404)
@@ -362,7 +420,7 @@ describe('mock applicants API', () => {
     const response = await fetch(`${applicantsUrl}/${applicant.id}/evaluations/${evaluation.id}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ reviewer: '김하나', score: 80, comment: '근거' }),
+      body: JSON.stringify(feedback(applicant)),
     })
 
     expect(response.status).toBe(503)
@@ -380,10 +438,10 @@ describe('mock applicants API', () => {
       setMockApiTestConfig({ delayMs: 0, failureRate: 0 })
       const applicants = loadApplicants()
       localStorage.setItem(
-        'recruitment-pipeline-board:applicants:v2',
+        'recruitment-pipeline-board:applicants:v3',
         JSON.stringify([{ ...applicants[0], stage: currentStage }]),
       )
-      const before = localStorage.getItem('recruitment-pipeline-board:applicants:v2')
+      const before = localStorage.getItem('recruitment-pipeline-board:applicants:v3')
 
       const response = await fetch(`${applicantsUrl}/applicant-001/stage`, {
         method: 'PATCH',
@@ -393,7 +451,7 @@ describe('mock applicants API', () => {
 
       expect(response.status).toBe(409)
       await expect(response.json()).resolves.toMatchObject({ code: 'INVALID_TRANSITION' })
-      expect(localStorage.getItem('recruitment-pipeline-board:applicants:v2')).toBe(before)
+      expect(localStorage.getItem('recruitment-pipeline-board:applicants:v3')).toBe(before)
     },
   )
 
@@ -431,44 +489,45 @@ describe('mock applicants API', () => {
   })
 })
 
-describe('G17 structured evaluation API', () => {
-  test('requires every position criterion score and persists them', async () => {
+describe('evaluation API and position requirements', () => {
+  test('judges against the requirements the position has now', async () => {
     setMockApiTestConfig({ delayMs: 0, failureRate: 0 })
     const applicant = loadApplicants()[0]!
-    localStorage.setItem(
-      POSITIONS_STORAGE_KEY,
-      JSON.stringify(
-        loadPositions().map((position) =>
-          position.id === applicant.positionId
-            ? { ...position, evaluationCriteria: '문제 해결\n협업' }
-            : position,
+    const seeded = feedback(applicant)
+    const setRequirements = (requirements?: { must: string[]; nice: string[] }) =>
+      localStorage.setItem(
+        POSITIONS_STORAGE_KEY,
+        JSON.stringify(
+          loadPositions().map((position) =>
+            position.id === applicant.positionId ? { ...position, requirements } : position,
+          ),
         ),
-      ),
-    )
+      )
+    setRequirements({ must: ['문제 해결'], nice: ['협업'] })
     const evaluation = applicant.evaluations!.find(({ type }) => type === 'SCREEN')!
-    const url = `${applicantsUrl}/${applicant.id}/evaluations/${evaluation.id}`
-    const send = (criteriaScores?: unknown) =>
-      fetch(url, {
+    const send = (body: object) =>
+      fetch(`${applicantsUrl}/${applicant.id}/evaluations/${evaluation.id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ reviewer: '김하나', score: 80, comment: '근거', criteriaScores }),
+        body: JSON.stringify(body),
       })
     const before = localStorage.getItem(STORAGE_KEY)
-    for (const invalid of [undefined, [{ criterion: '문제 해결', score: 4 }], 'bad']) {
-      const response = await send(invalid)
-      expect(response.status).toBe(400)
-      expect(localStorage.getItem(STORAGE_KEY)).toBe(before)
-    }
-    const response = await send([
-      { criterion: '문제 해결', score: 4 },
-      { criterion: '협업', score: 5 },
-    ])
-    expect(response.status).toBe(200)
+    expect((await send(seeded)).status).toBe(400)
+    expect(localStorage.getItem(STORAGE_KEY)).toBe(before)
+
+    const judgements = feedback(applicant).judgements
+    expect(judgements.map(({ requirement }) => requirement)).toEqual(['문제 해결', '협업'])
+    expect((await send(feedback(applicant))).status).toBe(200)
     expect(
-      loadApplicants()[0]?.evaluations?.find(({ id }) => id === evaluation.id)?.criteriaScores,
-    ).toEqual([
-      { criterion: '문제 해결', score: 4 },
-      { criterion: '협업', score: 5 },
-    ])
+      loadApplicants()[0]?.evaluations?.find(({ id }) => id === evaluation.id)?.judgements,
+    ).toEqual(judgements)
+
+    // A position without requirements takes an evaluation with no judgements.
+    setRequirements(undefined)
+    expect((await send({ ...seeded, correctionReason: '요건 변경' })).status).toBe(400)
+    expect((await send(feedback(applicant, { correctionReason: '요건 변경' }))).status).toBe(200)
+    expect(
+      loadApplicants()[0]?.evaluations?.find(({ id }) => id === evaluation.id)?.judgements,
+    ).toEqual([])
   })
 })
