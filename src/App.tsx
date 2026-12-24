@@ -444,14 +444,6 @@ function App() {
             </Button>
           </div>
         )}
-        {readyView === 'positions' && (
-          <RecruitmentManagement
-            actor={actor}
-            positions={positions}
-            applicants={applicants}
-            mode="positions"
-          />
-        )}
         {readyView === 'applicants' && (
           <ApplicantsView
             onIntake={(trigger) => {
@@ -590,12 +582,7 @@ function App() {
           queueMicrotask(() => intakeTrigger.current?.isConnected && intakeTrigger.current.focus())
         }}
       >
-        <RecruitmentManagement
-          actor={actor}
-          positions={positions}
-          applicants={applicants}
-          mode="intake"
-        />
+        <RecruitmentManagement actor={actor} positions={positions} applicants={applicants} />
       </IntakeDialog>
       {confirmation && (
         <StageConfirmationDialog

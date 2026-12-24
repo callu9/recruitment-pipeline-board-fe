@@ -862,26 +862,24 @@ test('PR review R2: an evaluation is saved under the one working now, whoever th
 })
 test('PR review R2: leaving positions asks before discarding a position draft that could not be stored', async () => {
   await start()
-  fireEvent.click(
-    within(screen.getByRole('navigation', { name: '주 메뉴' })).getByRole('button', {
-      name: /^포지션/,
-    }),
-  )
-  const form = await screen.findByRole('form', { name: '포지션 개설·수정' })
+  const nav = within(screen.getByRole('navigation', { name: '주 메뉴' }))
+  fireEvent.click(nav.getByRole('button', { name: /^포지션/ }))
+  fireEvent.click(await screen.findByRole('button', { name: '새 포지션' }))
+  const panel = screen.getByRole('dialog', { name: '새 포지션' })
   const storage = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
     throw new DOMException('full', 'QuotaExceededError')
   })
   const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
   try {
-    change(form, '포지션명', '유실 금지')
-    fireEvent.click(
-      within(screen.getByRole('navigation', { name: '주 메뉴' })).getByRole('button', {
-        name: /^지원자/,
-      }),
-    )
-    expect(confirm).toHaveBeenCalled()
+    change(panel, '포지션명', '유실 금지')
+    // The panel's own ways out, then the tab row: each asks first.
+    fireEvent.click(within(panel).getByRole('button', { name: '닫기' }))
+    fireEvent.keyDown(panel, { key: 'Escape' })
+    fireEvent.click(nav.getByRole('button', { name: /^지원자/ }))
+    expect(confirm).toHaveBeenCalledTimes(3)
+    expect(nav.getByRole('button', { name: /^포지션/ })).toHaveAttribute('aria-current', 'page')
     expect(
-      within(screen.getByRole('form', { name: '포지션 개설·수정' })).getByLabelText('포지션명'),
+      within(screen.getByRole('dialog', { name: '새 포지션' })).getByLabelText('포지션명'),
     ).toHaveValue('유실 금지')
   } finally {
     storage.mockRestore()
@@ -987,18 +985,78 @@ test('PR review R4: a pending position save stays locked after leaving and retur
   await start()
   const nav = within(screen.getByRole('navigation', { name: '주 메뉴' }))
   fireEvent.click(nav.getByRole('button', { name: /^포지션/ }))
-  const form = await screen.findByRole('form', { name: '포지션 개설·수정' })
-  change(form, '포지션명', '새 포지션')
-  change(form, '부서', '플랫폼')
+  fireEvent.click(await screen.findByRole('button', { name: '새 포지션' }))
+  const panel = screen.getByRole('dialog', { name: '새 포지션' })
+  change(panel, '포지션명', '보안 엔지니어')
+  change(panel, '팀', '보안팀')
   setMockApiTestConfig({ delayMs: 400, failureRate: 0 })
-  save(form, '포지션 개설·수정')
+  fireEvent.click(within(panel).getByRole('button', { name: '등록' }))
   fireEvent.click(nav.getByRole('button', { name: /^지원자/ }))
+  expect(screen.queryByRole('dialog', { name: '새 포지션' })).not.toBeInTheDocument()
   fireEvent.click(nav.getByRole('button', { name: /^포지션/ }))
+  fireEvent.click(screen.getByRole('button', { name: '새 포지션' }))
   expect(
-    within(screen.getByRole('form', { name: '포지션 개설·수정' })).getByRole('button', {
+    within(screen.getByRole('dialog', { name: '새 포지션' })).getByRole('button', {
       name: '저장 중',
     }),
   ).toBeDisabled()
+  // The save sent before the tab was left still arrives: the position is in the table and its panel closes.
+  const table = within(screen.getByRole('table', { name: '포지션 목록' }))
+  expect(
+    await table.findByRole('button', { name: '보안 엔지니어' }, { timeout: 4000 }),
+  ).toBeVisible()
+  await waitFor(() =>
+    expect(screen.queryByRole('dialog', { name: '새 포지션' })).not.toBeInTheDocument(),
+  )
+  expect(nav.getByRole('button', { name: /^포지션/ })).toHaveTextContent('7개')
+})
+test('the position panel opens from + and from a row, saves into the table, and gives the focus back to the button that opened it', async () => {
+  await start()
+  const nav = within(screen.getByRole('navigation', { name: '주 메뉴' }))
+  fireEvent.click(nav.getByRole('button', { name: /^포지션/ }))
+  const table = within(await screen.findByRole('table', { name: '포지션 목록' }))
+  const { title } = SEED_POSITIONS[0]!
+  // The folding form over the table is gone.
+  expect(screen.queryByRole('form', { name: '포지션 개설·수정' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('region', { name: '포지션 관리' })).not.toBeInTheDocument()
+  const pencil = table.getByRole('button', { name: `${title} 수정` })
+  expect(pencil).toHaveAttribute('title', `${title} 수정`)
+  // A press on the row itself opens nothing: only the name and the pencil act.
+  fireEvent.click(table.getByRole('row', { name: new RegExp(`^${title}`) }))
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  pencil.focus()
+  fireEvent.click(pencil)
+  let panel = screen.getByRole('dialog', { name: title })
+  change(panel, '목표 인원', '5')
+  fireEvent.click(within(panel).getByRole('button', { name: '저장' }))
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: title })).not.toBeInTheDocument())
+  expect(pencil).toHaveFocus()
+  expect(table.getByRole('row', { name: new RegExp(`^${title}`) })).toHaveTextContent('0 / 5')
+  // Escape closes without saving and returns the focus too; the typed value waits as a draft.
+  fireEvent.click(pencil)
+  panel = screen.getByRole('dialog', { name: title })
+  change(panel, '목표 인원', '9')
+  fireEvent.keyDown(panel, { key: 'Escape' })
+  expect(screen.queryByRole('dialog', { name: title })).not.toBeInTheDocument()
+  expect(pencil).toHaveFocus()
+  expect(table.getByRole('row', { name: new RegExp(`^${title}`) })).toHaveTextContent('0 / 5')
+  fireEvent.click(pencil)
+  expect(
+    within(screen.getByRole('dialog', { name: title })).getByLabelText('목표 인원'),
+  ).toHaveValue(9)
+  fireEvent.keyDown(screen.getByRole('dialog', { name: title }), { key: 'Escape' })
+  const add = screen.getByRole('button', { name: '새 포지션' })
+  expect(add).toHaveAttribute('title', '새 포지션')
+  add.focus()
+  fireEvent.click(add)
+  panel = screen.getByRole('dialog', { name: '새 포지션' })
+  change(panel, '포지션명', '보안 엔지니어')
+  change(panel, '팀', '보안팀')
+  fireEvent.click(within(panel).getByRole('button', { name: '등록' }))
+  expect(await table.findByRole('button', { name: '보안 엔지니어' })).toBeVisible()
+  expect(screen.queryByRole('dialog', { name: '새 포지션' })).not.toBeInTheDocument()
+  expect(add).toHaveFocus()
+  expect(nav.getByRole('button', { name: /^포지션/ })).toHaveTextContent('7개')
 })
 test('Form sync D2: a late contact save for one applicant does not disturb the contact form of another', async () => {
   const [a, b] = createSeedApplicants(2, '2026-10-07')

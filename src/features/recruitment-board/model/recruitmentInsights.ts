@@ -30,6 +30,34 @@ function getDaysInStage(applicant: Applicant, today: string) {
   return days >= 0 ? days : undefined
 }
 
+/** One seat per person of the goal, filled for each one hired. More hired than the goal fills them all. No seats above MAX_SEATS. */
+const getSeats = ({ requiredCount, hiredCount }: { requiredCount: number; hiredCount: number }) =>
+  requiredCount > MAX_SEATS
+    ? []
+    : Array.from({ length: requiredCount }, (_, seat) => seat < hiredCount)
+
+const STATUS_ORDER: Position['status'][] = ['OPEN', 'PAUSED', 'CLOSED']
+
+/** Rows of the positions tab: hiring first, then paused, then closed, and in one status the earliest deadline first, then by title. Only a position that is hiring can be late. The seats are the report's. */
+export function getPositionRows(
+  positions: Position[],
+  applicants: Applicant[],
+  today = getLocalDateString(),
+) {
+  return getPositionSummaries(positions, applicants)
+    .sort(
+      (a, b) =>
+        STATUS_ORDER.indexOf(a.status) - STATUS_ORDER.indexOf(b.status) ||
+        a.deadline.localeCompare(b.deadline) ||
+        a.title.localeCompare(b.title, 'ko'),
+    )
+    .map((position) => ({
+      ...position,
+      seats: getSeats(position),
+      late: position.status === 'OPEN' && position.deadline < today,
+    }))
+}
+
 /** Rows of the position table, earliest deadline first: how many are hired of the goal, and how many wait in each stage and for how long. */
 export function getPositionInsights(
   positions: Position[],
@@ -40,11 +68,7 @@ export function getPositionInsights(
     .sort((a, b) => a.deadline.localeCompare(b.deadline) || a.title.localeCompare(b.title, 'ko'))
     .map((position) => ({
       ...position,
-      /** One seat per person of the goal, filled for each one hired. More hired than the goal fills them all. No seats above MAX_SEATS. */
-      seats:
-        position.requiredCount > MAX_SEATS
-          ? []
-          : Array.from({ length: position.requiredCount }, (_, seat) => seat < position.hiredCount),
+      seats: getSeats(position),
       stages: REPORT_STAGES.map(({ code }) => {
         const days = applicants
           .filter(

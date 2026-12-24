@@ -1170,7 +1170,13 @@ test('applies position navigation with page one while preserving page size', asy
       name: /^포지션/,
     }),
   )
-  fireEvent.click(screen.getAllByRole('button', { name: '지원자 보기' })[0]!)
+  // The position's name is the way to its applicants; the 지원자 보기 link is gone.
+  expect(screen.queryByRole('button', { name: '지원자 보기' })).not.toBeInTheDocument()
+  fireEvent.click(
+    within(screen.getByRole('table', { name: '포지션 목록' })).getByRole('button', {
+      name: SEED_POSITIONS[0]!.title,
+    }),
+  )
   // The positions tab counts every owner, so the list it opens shows them all: 내 담당만 is off.
   expect(
     within(screen.getByRole('group', { name: '포지션' })).getByRole('button', {

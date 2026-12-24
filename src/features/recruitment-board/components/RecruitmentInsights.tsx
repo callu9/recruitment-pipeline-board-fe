@@ -3,6 +3,7 @@ import styles from '../../../App.module.css'
 import type { Applicant, Position } from '../model/applicant.types'
 import { shortDate } from '../model/applicantSelectors'
 import { getPositionInsights, getStageInsights, REPORT_STAGES } from '../model/recruitmentInsights'
+import { HireFill } from './HireFill'
 
 const PARTS = [
   ['passed', '통과'],
@@ -144,11 +145,6 @@ export function RecruitmentInsights({
                   : position.status === 'PAUSED'
                     ? '일시 중지'
                     : '마감'
-              const hired = (
-                <>
-                  {position.hiredCount} / {position.requiredCount}
-                </>
-              )
               return (
                 <tr key={position.id}>
                   <th scope="row">
@@ -162,19 +158,11 @@ export function RecruitmentInsights({
                   </th>
                   <td>{due}</td>
                   <td>
-                    {/* A goal too large for seats shows the number alone, which wraps like other text. */}
-                    {position.seats.length ? (
-                      <div className={styles.reportFill}>
-                        <span aria-hidden="true">
-                          {position.seats.map((filled, seat) => (
-                            <i key={seat} data-filled={filled || undefined} />
-                          ))}
-                        </span>
-                        {hired}
-                      </div>
-                    ) : (
-                      hired
-                    )}
+                    <HireFill
+                      hiredCount={position.hiredCount}
+                      requiredCount={position.requiredCount}
+                      seats={position.seats}
+                    />
                   </td>
                   {position.stages.map(({ count, longestDays, late }, index) => (
                     <td key={REPORT_STAGES[index]!.code} data-empty={!count || undefined}>

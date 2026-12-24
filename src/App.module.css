@@ -17,7 +17,6 @@
   line-height: var(--line-height-sm);
   background: var(--color-surface);
 }
-.viewHeader h2,
 .detailHeader h2 {
   margin: 4px 0 0;
   letter-spacing: -0.04em;
@@ -78,79 +77,6 @@
 .workspaceBody {
   padding: var(--space-5) var(--gutter) var(--space-7);
 }
-.view {
-  min-width: 0;
-}
-.viewHeader {
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 24px;
-  margin: 12px 0 18px;
-}
-.viewHeader h2 {
-  font-size: 28px;
-}
-.viewHeader p {
-  margin: 7px 0 0;
-  color: var(--muted-foreground);
-  font-size: 13px;
-}
-.tableWrap {
-  overflow-x: auto;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  background: var(--background);
-}
-.positionsTable {
-  width: 100%;
-  min-width: 720px;
-  border-collapse: collapse;
-  text-align: left;
-}
-.positionsTable th {
-  padding: 11px 13px;
-  border-bottom: 1px solid var(--border);
-  color: var(--muted-foreground);
-  font-size: 12px;
-  font-weight: 800;
-  letter-spacing: 0.07em;
-  white-space: nowrap;
-}
-.positionsTable td {
-  padding: 14px 13px;
-  border-bottom: 1px solid var(--border);
-  font-size: 12px;
-  vertical-align: middle;
-}
-.positionsTable tbody tr:last-child td {
-  border-bottom: 0;
-}
-.positionsTable td strong {
-  display: block;
-  font-size: 12px;
-}
-.positionsTable td small {
-  margin-top: 3px;
-}
-.positionsTable td small {
-  display: block;
-  color: var(--muted-foreground);
-  font-size: 12px;
-}
-.pill {
-  display: inline-flex;
-  align-items: center;
-  width: fit-content;
-  min-height: 22px;
-  padding: 0 8px;
-  border-radius: 999px;
-  color: var(--muted-foreground);
-  background: var(--color-control-hover);
-  font-size: 12px;
-  font-weight: 600;
-  white-space: nowrap;
-}
 .detailPanel button:not([data-variant]),
 .dialogActions button:not([data-variant]) {
   min-height: var(--height-md);
@@ -168,10 +94,6 @@
 .detailPanel button:not([data-variant]):hover,
 .dialogActions button:not([data-variant]):hover {
   background: var(--color-control-hover);
-}
-.overdue {
-  color: var(--destructive) !important;
-  font-weight: 600;
 }
 .muted {
   color: var(--muted-foreground) !important;
@@ -842,8 +764,9 @@
   }
 }
 
-/* Applicant detail: a modal sheet that covers the right edge without moving the page behind it. */
-.detailPanel {
+/* Applicant detail: a modal sheet that covers the right edge without moving the page behind it. The position panel is the same sheet. */
+.detailPanel,
+.positionPanel {
   position: fixed;
   inset: 0 0 0 auto;
   display: flex;
@@ -866,17 +789,21 @@
   scroll-padding-bottom: calc(var(--height-md) + var(--space-6));
 }
 /* No fill mode: a transform left on the sheet would re-anchor the toasts fixed inside it. */
-.detailPanel[open] {
+.detailPanel[open],
+.positionPanel[open] {
   animation: sheetIn var(--duration-panel) var(--ease);
 }
-.detailPanel::backdrop {
+.detailPanel::backdrop,
+.positionPanel::backdrop {
   background: var(--color-backdrop);
   animation: fade 200ms ease-out;
 }
-.detailPanel[data-closing] {
+.detailPanel[data-closing],
+.positionPanel[data-closing] {
   animation: sheetOut var(--duration-float) ease-in forwards;
 }
-.detailPanel[data-closing]::backdrop {
+.detailPanel[data-closing]::backdrop,
+.positionPanel[data-closing]::backdrop {
   animation: fadeOut var(--duration-float) ease-in forwards;
 }
 /* The sheet comes in from 32px to the side. */
@@ -898,6 +825,7 @@
   }
 }
 .detailPanel:not([open]),
+.positionPanel:not([open]),
 .detailPanel [hidden] {
   display: none !important;
 }
@@ -1982,6 +1910,153 @@ details[open] > .operationSummary svg {
   background: var(--color-canvas);
 }
 
+/* Positions tab: a row per position under 48px of headings, the + at their end and a pencil at the end of each row. */
+.positionsTable col:nth-child(1) {
+  width: 20%;
+}
+.positionsTable col:nth-child(2) {
+  width: 10%;
+}
+.positionsTable col:nth-child(3),
+.positionsTable col:nth-child(5) {
+  width: 9%;
+}
+.positionsTable col:nth-child(6) {
+  width: 15%;
+}
+.positionsTable col:nth-child(7) {
+  width: calc(var(--space-7) + var(--space-5));
+}
+.positionsTable th {
+  height: var(--space-7);
+}
+/* The requirements on one line, cut where the column ends. */
+.positionsTable td:nth-child(4) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.positionsTable td[data-late] {
+  color: var(--color-late-text);
+}
+/* The + and the save button: the brand color to the edge. The shared button clips its fill inside a transparent border. */
+.positionsTable th [data-slot='button'],
+.sheetForm [data-slot='button'] {
+  border-color: var(--color-brand);
+}
+.positionsTable th [data-slot='button']:hover,
+.sheetForm [data-slot='button']:hover {
+  border-color: var(--color-brand-hover);
+}
+/* Position panel: the sheet of the applicant detail at 480px. A title row, then the form: its fields scroll over the row of its button. */
+.positionPanel {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: 0;
+  width: min(480px, 100%);
+  overflow: hidden;
+  border-left: 0;
+  box-shadow: var(--shadow-sheet);
+}
+.positionPanel header,
+.sheetForm > div {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-5);
+}
+.positionPanel header {
+  justify-content: space-between;
+  border-bottom: 1px solid var(--color-border);
+}
+.positionPanel h2 {
+  overflow: hidden;
+  font-size: var(--font-size-md);
+  line-height: var(--line-height-md);
+  font-weight: var(--font-weight-semibold);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sheetForm {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  min-height: 0;
+}
+/* Two columns of fields, one where a date would not fit in half the width (under 368px); .wide takes both. */
+.sheetForm > fieldset {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(152px, 1fr));
+  gap: var(--space-4);
+  align-content: start;
+  min-width: 0;
+  padding: var(--space-5);
+  overflow: auto;
+}
+.sheetForm > div {
+  justify-content: flex-end;
+  border-top: 1px solid var(--color-border);
+}
+.sheetForm p[role='alert'] {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  color: var(--color-danger);
+  font-weight: var(--font-weight-semibold);
+}
+/* A field: its name over its input. */
+.sheetForm label,
+.sheetForm .wide {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-xs);
+  line-height: var(--line-height-xs);
+}
+.sheetForm .wide {
+  grid-column: 1 / -1;
+}
+/* The name of the status buttons, as wide as its text. */
+.sheetForm .wide > span {
+  justify-self: start;
+}
+.sheetForm [data-slot='native-select-wrapper'] {
+  width: 100%;
+}
+.sheetForm [data-slot='input'],
+.sheetForm [data-slot='native-select'],
+.sheetForm textarea {
+  padding: var(--space-1) var(--space-2);
+  color: var(--color-text);
+}
+/* The arrow of the shared select sits in this room. */
+.sheetForm [data-slot='native-select'] {
+  padding-right: var(--space-6);
+}
+.sheetForm textarea {
+  width: 100%;
+  min-height: var(--height-md);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-md);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-sm);
+  background: var(--color-surface);
+  resize: vertical;
+}
+.sheetForm .segments {
+  width: max-content;
+}
+.sheetForm .segments button {
+  font-size: var(--font-size-sm);
+}
+.sheetForm hr {
+  grid-column: 1 / -1;
+  width: 100%;
+  margin: 0;
+  border: 0;
+  border-top: 1px solid var(--color-border);
+}
+
 /* Calendar tab: seven days from the first one shown, each with its deadlines over its interviews. */
 .weekRange {
   margin: 0 0 0 var(--space-2);
@@ -2189,15 +2264,6 @@ details[open] > .operationSummary svg {
 .confirmationDialog [data-slot='button'] {
   padding-inline: var(--space-3);
 }
-.srOnly {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip: rect(0 0 0 0);
-  white-space: nowrap;
-  clip-path: inset(50%);
-}
 button:focus-visible,
 input:focus-visible,
 select:focus-visible,
@@ -2248,16 +2314,8 @@ textarea:focus-visible {
   }
 }
 @media (max-width: 560px) {
-  .viewHeader {
-    align-items: flex-start;
-    flex-direction: column;
-    gap: 10px;
-  }
   .intakeDialog {
     padding: 16px;
-  }
-  .positionsTable {
-    min-width: 780px;
   }
 }
 /* Below 760px: 16px sides, one column of cards, the panel in one column. */
@@ -2480,6 +2538,26 @@ textarea:focus-visible {
     height: auto;
     padding: var(--space-2) var(--space-4);
     border: 0;
+  }
+  /* Positions: of the headings only the + stays, at the right of its own line; the count keeps its width. */
+  .positionsTable thead {
+    display: block;
+    border-bottom: 1px solid var(--color-border);
+  }
+  .positionsTable thead tr {
+    justify-content: flex-end;
+    border: 0;
+  }
+  .positionsTable th {
+    display: none;
+  }
+  .positionsTable th:last-child {
+    display: block;
+    height: auto;
+    padding: var(--space-2) var(--space-4);
+  }
+  .positionsTable td:nth-child(6) {
+    flex: none;
   }
   /* The week as a list: the day at the left of its events, and no row for a day without any. */
   .week {
