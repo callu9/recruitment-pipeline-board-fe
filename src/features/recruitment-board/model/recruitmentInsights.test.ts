@@ -243,6 +243,54 @@ describe('stage table', () => {
     expect(getStageInsights([correct(offer, 'HIRED', 12)]).hiringDays).toBeUndefined()
   })
 
+  test('leaves out of the hired those who withdrew or declined, from the average days and the seats, and brings them back when resumed', () => {
+    const offer = move(move(base, 'INTERVIEW', 4), 'OFFER', 9)
+    const hired = move(offer, 'HIRED', 12)
+    // Hired on the 21st: 19.6 days, so the average of both is 15 and of the first alone 11.
+    const late = move({ ...offer, id: 'late' }, 'HIRED', 21)
+    const declined = setLifecycle(late, 'OFFER_DECLINED', '처우 조건 불일치', 22)
+    const withdrawn = setLifecycle(late, 'WITHDRAWN', '타사 합류', 22)
+    expect(getStageInsights([hired, late]).hiringDays).toBe(15)
+    expect(getStageInsights([hired, declined]).hiringDays).toBe(11)
+    expect(getStageInsights([hired, withdrawn]).hiringDays).toBe(11)
+    expect(getStageInsights([declined]).hiringDays).toBeUndefined()
+    // On hold is still hired; resumed brings the days back.
+    expect(
+      getStageInsights([hired, setLifecycle(late, 'ON_HOLD', '입사일 조정', 22)]).hiringDays,
+    ).toBe(15)
+    expect(
+      getStageInsights([hired, setLifecycle(declined, 'ACTIVE', '다시 진행', 23)]).hiringDays,
+    ).toBe(15)
+
+    // The stages passed are the same hired or not: the applicant still passed all three.
+    for (const applicants of [
+      [hired, late],
+      [hired, declined],
+      [hired, withdrawn],
+    ])
+      expect(counts(applicants)).toEqual([
+        [2, 0, 0],
+        [2, 0, 0],
+        [2, 0, 0],
+      ])
+
+    // The seats and the count of the position follow: one of three seats filled, not two.
+    const seats = (applicants: Applicant[]) => {
+      const row = getPositionInsights(
+        [position],
+        applicants.map((applicant) => ({ ...applicant, positionId: position.id })),
+        TODAY,
+      )[0]!
+      return [row.hiredCount, row.seats]
+    }
+    expect(seats([hired, late])).toEqual([2, [true, true, false]])
+    expect(seats([hired, declined])).toEqual([1, [true, false, false]])
+    expect(seats([hired, setLifecycle(declined, 'ACTIVE', '다시 진행', 23)])).toEqual([
+      2,
+      [true, true, false],
+    ])
+  })
+
   test('does not count the days to a record of 최종합격 that names no stage it came from', () => {
     const offer = move(move(base, 'INTERVIEW', 4), 'OFFER', 9)
     // Damaged stored data, dated the 20th: the app writes both stages of every move.

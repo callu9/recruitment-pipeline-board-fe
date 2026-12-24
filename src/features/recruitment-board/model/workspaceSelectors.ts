@@ -2,6 +2,7 @@ import type { Applicant, ApplicantRole, ApplicantStage, Position } from './appli
 import {
   canRecordEmployment,
   hasActiveOffer,
+  isHired,
   getLocalDateString,
   STAGE_EVALUATION_TYPES,
   isTerminalStage,
@@ -419,7 +420,7 @@ export function getPositionSummaries(positions: Position[], applicants: Applican
     return {
       ...position,
       applicantCount: matching.length,
-      hiredCount: matching.filter((applicant) => applicant.stage === 'HIRED').length,
+      hiredCount: matching.filter(isHired).length,
       startedCount: matching.filter(
         (applicant) =>
           applicant.employment?.active !== false && applicant.employment?.actualStartDate,

@@ -1,6 +1,6 @@
 import type { Applicant, Position } from './applicant.types'
 import { dayNumber } from './applicantSelectors'
-import { getLocalDateString, isTerminalStage, STAGES } from './stages'
+import { getLocalDateString, hasLeft, isHired, isTerminalStage, STAGES } from './stages'
 import { getPositionSummaries } from './workspaceSelectors'
 
 /** A stay in a stage longer than this many days shows as late. */
@@ -19,10 +19,6 @@ export function countReasons(reasons: string[]) {
     .map(([reason, count]) => ({ reason, count }))
     .sort((a, b) => b.count - a.count || a.reason.localeCompare(b.reason, 'ko'))
 }
-
-/** Withdrawn or declined the offer: ended in the stage they are in. On hold is still in progress. */
-const hasLeft = ({ lifecycle }: Applicant) =>
-  lifecycle === 'WITHDRAWN' || lifecycle === 'OFFER_DECLINED'
 
 /** Days since the last move into the current stage. Without that record 서류검토 counts from the application and the other stages have no number. */
 function getDaysInStage(applicant: Applicant, today: string) {
@@ -103,7 +99,7 @@ export function getStageInsights(applicants: Applicant[]) {
 
     // Days to 최종합격 are of those hired now, up to their last real move there: a record that names the stage it left and is not a correction. A hire that a correction took back leaves no number.
     const hiredAt =
-      applicant.stage === 'HIRED' &&
+      isHired(applicant) &&
       applicant.timeline?.findLast(
         (event) => event.fromStage && event.toStage === 'HIRED' && !event.correction,
       )?.at

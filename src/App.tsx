@@ -32,7 +32,7 @@ import {
   type ApplicantOwner,
   type ApplicantStage,
 } from './features/recruitment-board/model/applicant.types'
-import { getLocalDateString, STAGES } from './features/recruitment-board/model/stages'
+import { getLocalDateString, isHired, STAGES } from './features/recruitment-board/model/stages'
 import {
   EMPTY_FILTERS,
   isArchiveOrTalentPool,
@@ -451,10 +451,7 @@ function App() {
               detail={fullDateLabel(today)}
             />
             <Metric label="평가 대기" value={missingEvaluations.length} />
-            <Metric
-              label="최종합격"
-              value={applicants.filter(({ stage }) => stage === 'HIRED').length}
-            />
+            <Metric label="최종합격" value={applicants.filter(isHired).length} />
           </section>
         )}
         {readyView === 'positions' && (

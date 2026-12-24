@@ -281,6 +281,26 @@ test('excludes paused applications from workspace active counts', async () => {
   )
   expect(screen.getByRole('region', { name: '요약 지표' })).toHaveTextContent('진행 중0')
 })
+test('counts as 최종합격 on the today tab only those who have not withdrawn or declined the offer', async () => {
+  const [first, second, third] = createSeedApplicants(3, '2026-10-07')
+  saveApplicants([
+    { ...first!, stage: 'HIRED' },
+    {
+      ...second!,
+      stage: 'HIRED',
+      lifecycle: 'OFFER_DECLINED',
+      lifecycleReason: '처우 조건 불일치',
+    },
+    { ...third!, stage: 'HIRED', lifecycle: 'WITHDRAWN', lifecycleReason: '타사 합류' },
+  ])
+  await start()
+  fireEvent.click(
+    within(screen.getByRole('navigation', { name: '주 메뉴' })).getByRole('button', {
+      name: /^오늘 할 일/,
+    }),
+  )
+  expect(screen.getByRole('region', { name: '요약 지표' })).toHaveTextContent('최종합격1')
+})
 test('shows timestamp-based application dates as KST local dates in the detail', async () => {
   vi.stubEnv('TZ', 'Asia/Seoul')
   try {

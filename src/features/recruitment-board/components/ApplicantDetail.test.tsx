@@ -1694,6 +1694,29 @@ test('the 면접 block shows when, how and with whom, with a link to join a vide
   expect(rows().map(([label]) => label)).toEqual(['확인할 것', '일시', '방식', '면접관'])
 })
 
+test('the frame counts as hired of the goal only those who have not withdrawn or declined the offer', () => {
+  const hired = (id: string, lifecycle?: Applicant['lifecycle']) => ({
+    ...applicant,
+    id,
+    stage: 'HIRED' as const,
+    lifecycle,
+  })
+  render(
+    view(undefined, applicant, '2026-10-07', () => {}, {
+      applications: [
+        applicant,
+        hired('hired'),
+        hired('on-hold', 'ON_HOLD'),
+        hired('withdrawn', 'WITHDRAWN'),
+        hired('declined', 'OFFER_DECLINED'),
+      ],
+    }),
+  )
+  const detail = screen.getByRole('dialog', { name: applicant.name })
+  const context = within(detail).getByRole('heading', { name: applicant.name }).nextElementSibling!
+  expect(context.children[2]).toHaveTextContent('최종합격 2 / 목표 3')
+})
+
 test('the 처우협의 block shows the offer and the 최종합격 block the start date', () => {
   const offer = {
     conditions: '연봉 5,800만 원 · 사이닝 보너스 300만 원',
