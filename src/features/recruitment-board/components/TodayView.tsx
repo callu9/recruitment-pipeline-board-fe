@@ -53,13 +53,17 @@ export function TodayView({
               <col className={styles.wideOnly} />
               <col />
             </colgroup>
-            {/* The columns are named for screen readers only: each group has its own heading row. */}
+            {/* The columns are named for screen readers only: each group has its own heading row. A name leaves with its column below 760px, or the cells that stay would be read under the wrong one. */}
             <thead className="sr-only">
               <tr>
                 <th scope="col">지원자</th>
-                <th scope="col">포지션</th>
+                <th scope="col" className={styles.wideOnly}>
+                  포지션
+                </th>
                 <th scope="col">할 일</th>
-                <th scope="col">담당자</th>
+                <th scope="col" className={styles.wideOnly}>
+                  담당자
+                </th>
                 <th scope="col">기한</th>
               </tr>
             </thead>
@@ -110,7 +114,7 @@ export function TodayView({
                         )}
                         {interview && <small>{interview}</small>}
                       </td>
-                      <td className={styles.wideOnly}>{applicant.owner}</td>
+                      <td className={styles.wideOnly}>{applicant.owner ?? '미지정'}</td>
                       <td>
                         {date ? (
                           <DueTag date={date} today={today} />

@@ -10,6 +10,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { toast } from 'sonner'
 import { http, HttpResponse } from 'msw'
 import App from './App'
+import styles from './App.module.css'
 import { applicantsQueryKey } from './features/recruitment-board/api/useApplicantsQuery'
 import { sortByUrgency } from './features/recruitment-board/model/applicantSelectors'
 import {
@@ -398,6 +399,23 @@ test('a today row opens the detail from its name or anywhere on it, its work ope
   selection.selectAllChildren(within(row).getByText('오늘'))
   fireEvent.click(within(row).getByText('오늘'))
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+})
+
+// Below 760px a column is left out by this class: a heading that keeps it while its cells drop it is read over the wrong cell.
+const leftOutWhenNarrow = (cells: HTMLElement[]) =>
+  cells.map((cell) => cell.classList.contains(styles.wideOnly))
+
+test('PR #50 R1: the today table says 미지정 for an applicant nobody owns, and leaves out a heading at narrow widths exactly where it leaves out the cells', async () => {
+  window.history.replaceState(null, '', '/?view=today&mine=0')
+  const [applicant] = dueEvaluations([[0, undefined]])
+  renderApp([applicant!])
+  const table = within(await screen.findByRole('table', { name: '오늘 할 일' }))
+  const cells = within(table.getByRole('row', { name: new RegExp(applicant!.name) })).getAllByRole(
+    'cell',
+  )
+  expect(cells[3]).toHaveTextContent(/^미지정$/)
+  expect(leftOutWhenNarrow(cells)).toEqual([false, true, false, true, false])
+  expect(leftOutWhenNarrow(table.getAllByRole('columnheader'))).toEqual(leftOutWhenNarrow(cells))
 })
 
 test('orders the calendar week buttons as previous, next, today', async () => {
