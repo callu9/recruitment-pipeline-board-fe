@@ -6,6 +6,9 @@ import { getPositionSummaries } from './workspaceSelectors'
 /** A stay in a stage longer than this many days shows as late. */
 export const LATE_STAGE_DAYS = 30
 
+/** A goal of more people than this shows its number only. A goal has no upper limit, and a seat each can be more than a page or an array holds. */
+export const MAX_SEATS = 10
+
 /** The stages an applicant goes through before a result: 서류검토, 면접, 처우협의. */
 export const REPORT_STAGES = STAGES.filter(({ code }) => !isTerminalStage(code))
 
@@ -41,11 +44,11 @@ export function getPositionInsights(
     .sort((a, b) => a.deadline.localeCompare(b.deadline) || a.title.localeCompare(b.title, 'ko'))
     .map((position) => ({
       ...position,
-      /** One seat per person of the goal, filled for each one hired. More hired than the goal fills them all. */
-      seats: Array.from(
-        { length: position.requiredCount },
-        (_, seat) => seat < position.hiredCount,
-      ),
+      /** One seat per person of the goal, filled for each one hired. More hired than the goal fills them all. No seats above MAX_SEATS. */
+      seats:
+        position.requiredCount > MAX_SEATS
+          ? []
+          : Array.from({ length: position.requiredCount }, (_, seat) => seat < position.hiredCount),
       stages: REPORT_STAGES.map(({ code }) => {
         const days = applicants
           .filter(
@@ -98,22 +101,25 @@ export function getStageInsights(applicants: Applicant[]) {
       } else if (index === order) row.active += 1
     })
 
-    // Time measured from the history: a stay ends with the move out of the stage, and a correction is not a stay.
+    // Days to 최종합격 are of those hired now, up to their last real move there: a hire that a correction took back leaves no number.
+    const hiredAt =
+      applicant.stage === 'HIRED' &&
+      applicant.timeline?.findLast((event) => event.toStage === 'HIRED' && !event.correction)?.at
+    if (hiredAt) {
+      const days = daysBetween(applicant.appliedAt, hiredAt)
+      if (Number.isFinite(days) && days >= 0) hiringDays.push(days)
+    }
+
+    // Stays measured from the history: a stay ends with the move out of the stage, and a correction is not a stay.
     let previous = applicant.timeline?.find(
       (event) => !event.fromStage && event.toStage === 'DOCUMENT_REVIEW',
     )
     for (const event of applicant.timeline ?? []) {
       if (!event.fromStage || !event.toStage) continue
-      if (!event.correction) {
-        if (previous?.toStage === event.fromStage && !previous.correction) {
-          const days = daysBetween(previous.at, event.at)
-          if (Number.isFinite(days) && days >= 0)
-            rows.find(({ stage }) => stage === event.fromStage)?.dwellDays.push(days)
-        }
-        if (event.toStage === 'HIRED') {
-          const days = daysBetween(applicant.appliedAt, event.at)
-          if (Number.isFinite(days) && days >= 0) hiringDays.push(days)
-        }
+      if (!event.correction && previous?.toStage === event.fromStage && !previous.correction) {
+        const days = daysBetween(previous.at, event.at)
+        if (Number.isFinite(days) && days >= 0)
+          rows.find(({ stage }) => stage === event.fromStage)?.dwellDays.push(days)
       }
       previous = event
     }
@@ -124,7 +130,7 @@ export function getStageInsights(applicants: Applicant[]) {
       : undefined
   const longest = Math.max(...rows.map((row) => row.passed + row.active + row.ended))
   return {
-    /** Average days from the application to 최종합격; undefined when nobody was hired. */
+    /** Average days from the application to 최종합격 of those hired now; undefined when nobody is. */
     hiringDays: average(hiringDays),
     stages: rows.map(({ reasons, dwellDays, ...row }) => {
       const decided = row.passed + row.ended

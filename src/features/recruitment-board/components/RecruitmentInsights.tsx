@@ -58,6 +58,11 @@ export function RecruitmentInsights({
                   : position.status === 'PAUSED'
                     ? '일시 중지'
                     : '마감'
+              const hired = (
+                <>
+                  {position.hiredCount} / {position.requiredCount}
+                </>
+              )
               return (
                 <tr key={position.id}>
                   <th scope="row">
@@ -71,14 +76,19 @@ export function RecruitmentInsights({
                   </th>
                   <td>{due}</td>
                   <td>
-                    <div className={styles.reportFill}>
-                      <span aria-hidden="true">
-                        {position.seats.map((filled, seat) => (
-                          <i key={seat} data-filled={filled || undefined} />
-                        ))}
-                      </span>
-                      {position.hiredCount} / {position.requiredCount}
-                    </div>
+                    {/* A goal too large for seats shows the number alone, which wraps like other text. */}
+                    {position.seats.length ? (
+                      <div className={styles.reportFill}>
+                        <span aria-hidden="true">
+                          {position.seats.map((filled, seat) => (
+                            <i key={seat} data-filled={filled || undefined} />
+                          ))}
+                        </span>
+                        {hired}
+                      </div>
+                    ) : (
+                      hired
+                    )}
                   </td>
                   {position.stages.map(({ count, longestDays, late }, index) => (
                     <td key={REPORT_STAGES[index]!.code} data-empty={!count || undefined}>

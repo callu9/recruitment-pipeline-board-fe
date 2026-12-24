@@ -6,11 +6,11 @@ import { RecruitmentInsights } from './RecruitmentInsights'
 
 const TODAY = '2026-12-24'
 const positions = createSeedPositions(TODAY)
-const show = (applicants: Applicant[]) => {
+const show = (applicants: Applicant[], shown = positions) => {
   const onNavigate = vi.fn()
   render(
     <RecruitmentInsights
-      positions={positions}
+      positions={shown}
       applicants={applicants}
       onNavigate={onNavigate}
       today={TODAY}
@@ -111,6 +111,31 @@ test('shows the seed applicants as the two tables of the approved mock', () => {
       .map((bar) => bar.style.getPropertyValue('--share'))
       .filter(Boolean),
   ).toEqual(['1', '0.6', String(8 / 30)])
+})
+
+test('draws a seat each up to a goal of ten, and above it the number alone', () => {
+  const [ten, eleven, huge] = positions
+  show(
+    [],
+    [
+      { ...ten!, requiredCount: 10 },
+      { ...eleven!, requiredCount: 11 },
+      // A goal has no upper limit: a seat each would be more than an array can hold.
+      { ...huge!, requiredCount: 4294967296 },
+    ],
+  )
+  const fill = (title: string) =>
+    screen.getByRole('button', { name: title }).closest('tr')!.children[2]!
+  expect(seats(ten!.title)).toEqual(Array(10).fill(false))
+  expect(seats(eleven!.title)).toEqual([])
+  expect(seats(huge!.title)).toEqual([])
+  expect([ten, eleven, huge].map((position) => fill(position!.title).textContent)).toEqual([
+    '0 / 10',
+    '0 / 11',
+    '0 / 4294967296',
+  ])
+  // Nothing but the text in the cell: no empty box of seats beside the number, which can then wrap.
+  expect(fill(huge!.title).childElementCount).toBe(0)
 })
 
 test('a position name opens that position', () => {

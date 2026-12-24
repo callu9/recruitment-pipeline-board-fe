@@ -7,6 +7,7 @@ import {
   getPositionInsights,
   getStageInsights,
   LATE_STAGE_DAYS,
+  MAX_SEATS,
 } from './recruitmentInsights'
 import { applyStageTransition, type StageTransitionOptions } from './stages'
 
@@ -228,6 +229,20 @@ describe('stage table', () => {
     expect(getStageInsights([offer]).hiringDays).toBeUndefined()
   })
 
+  test('counts the days to 최종합격 of those hired now, to their last move there that was not a correction', () => {
+    const offer = move(move(base, 'INTERVIEW', 4), 'OFFER', 9)
+    // Hired on the 12th and corrected back to 처우협의: nobody is hired, so there is no average.
+    const takenBack = correct(move(offer, 'HIRED', 12), 'OFFER', 14)
+    expect(getStageInsights([takenBack]).hiringDays).toBeUndefined()
+    // With someone else hired on the 21st only theirs counts: 19.6 days, not the 15 of both.
+    const other = move({ ...offer, id: 'other' }, 'HIRED', 21)
+    expect(getStageInsights([takenBack, other]).hiringDays).toBe(20)
+    // Hired again on the 18th: once, to the 18th (16.6 days), not to the 12th and not both.
+    expect(getStageInsights([move(takenBack, 'HIRED', 18)]).hiringDays).toBe(17)
+    // In 최종합격 by a correction alone: no move to count to.
+    expect(getStageInsights([correct(offer, 'HIRED', 12)]).hiringDays).toBeUndefined()
+  })
+
   test('has no rate, no average and no bar with nobody in it', () => {
     expect(getStageInsights([])).toEqual({
       hiringDays: undefined,
@@ -313,6 +328,16 @@ describe('position table', () => {
     expect(seats([])).toEqual([0, 2, [false, false]])
     expect(seats([hired('a')])).toEqual([1, 2, [true, false]])
     expect(seats([hired('a'), hired('b'), hired('c')])).toEqual([3, 2, [true, true]])
+  })
+
+  test(`draws no seats for a goal of more than ${MAX_SEATS}, however large, and keeps its number`, () => {
+    const row = (requiredCount: number) =>
+      getPositionInsights([{ ...position, requiredCount }], [], TODAY)[0]!
+    expect(MAX_SEATS).toBe(10)
+    expect(row(10).seats).toEqual(Array(10).fill(false))
+    expect(row(11).seats).toEqual([])
+    // 2 ** 32 is one more than an array can hold: a seat each would throw.
+    expect(row(4294967296)).toMatchObject({ seats: [], requiredCount: 4294967296 })
   })
 
   test('counts the days since the last move into the stage and shows the longest', () => {
