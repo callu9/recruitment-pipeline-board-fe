@@ -1117,6 +1117,55 @@ test('PR #50 R1: the report keeps its tables after a failed refetch of positions
   expect(rows()).toHaveLength(SEED_POSITIONS.length + 1)
   expect(screen.getByRole('table', { name: '단계별 현황' })).toBeInTheDocument()
 })
+test('PR #50 R1: a re-contact recorded with a next date leaves that date in the archive row, which then opens the follow-up the today tab opens', async () => {
+  const today = getLocalDateString()
+  saveApplicants([
+    {
+      ...createSeedApplicants(1, '2026-10-07')[0]!,
+      stage: 'REJECTED',
+      rejectionReason: '면접 평가 미흡',
+      evaluations: [],
+      schedule: null,
+      followUps: [],
+      contacts: [],
+      archivedAt: '2026-10-01',
+      talentPool: true,
+      reconnectDate: '2026-10-07',
+    },
+  ])
+  await start()
+  const nav = within(screen.getByRole('navigation', { name: '주 메뉴' }))
+  fireEvent.click(nav.getByRole('button', { name: /^보관·인재풀/ }))
+  const name = () =>
+    within(screen.getByRole('table', { name: '보관·인재풀' })).getByRole('button', {
+      name: /^지원자 상세 보기:/,
+    })
+  const day = () => within(name().closest('tr')!).getAllByRole('cell').at(-1)
+  expect(day()).toHaveTextContent(/지연$/)
+  // The day has come, so the row opens 연락 기록; the contact is recorded there with the next date.
+  fireEvent.click(name())
+  const form = openForm('연락 기록')
+  change(form, '연락 채널', '전화')
+  change(form, '연락 날짜', today)
+  change(form, '연락 내용', '안부 확인')
+  change(form, '실행 여부', 'DONE')
+  change(form, '재연락 기한', today)
+  save(form, '연락 기록')
+  await waitFor(() => expect(loadApplicants()[0].reconnectDate).toBe(''), { timeout: 4000 })
+  fireEvent.click(screen.getByRole('button', { name: '상세 패널 닫기' }))
+  await waitFor(() => expect(day()).toHaveTextContent('오늘'))
+  // The form of that follow-up is hidden until it is the one opened, and unfolded a frame later.
+  const tasksShown = () =>
+    waitFor(() => expect(screen.getByRole('form', { name: '후속 업무 관리' })).toBeVisible())
+  expect(screen.queryByRole('form', { name: '후속 업무 관리' })).not.toBeInTheDocument()
+  fireEvent.click(name())
+  await tasksShown()
+  fireEvent.click(screen.getByRole('button', { name: '상세 패널 닫기' }))
+  expect(screen.queryByRole('form', { name: '후속 업무 관리' })).not.toBeInTheDocument()
+  fireEvent.click(nav.getByRole('button', { name: /^오늘 할 일/ }))
+  fireEvent.click(screen.getByRole('button', { name: /^후속 업무 처리:/ }))
+  await tasksShown()
+})
 test('Form sync D2: a late contact save for one applicant does not disturb the contact form of another', async () => {
   const [a, b] = createSeedApplicants(2, '2026-10-07')
   const contact = (id: string, date: string) => ({

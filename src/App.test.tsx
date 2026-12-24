@@ -737,6 +737,56 @@ test('an archive row opens the detail from its name or anywhere on it, on 연락
   expect(document.activeElement).toBe(name(later!))
 })
 
+test('PR #50 R1: the archive tab says positions failed to load, and its rows show the position and team after the retry', async () => {
+  window.history.replaceState(null, '', '/?view=archive')
+  const [archived] = archivedApplicants([[-3]])
+  let requests = 0
+  server.use(
+    http.get('*/api/applicants', () => HttpResponse.json([archived])),
+    http.get('*/api/positions', () => {
+      requests += 1
+      return requests === 1
+        ? HttpResponse.json({ message: 'fail' }, { status: 503 })
+        : HttpResponse.json(SEED_POSITIONS)
+    }),
+  )
+  render(
+    <QueryClientProvider
+      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+    >
+      <App />
+    </QueryClientProvider>,
+  )
+  // The sentence the applicants tab starts with; its half about the position filter has nothing to name here.
+  const notice = await screen.findByRole('alert')
+  expect(notice).toHaveTextContent(/^포지션 정보를 불러오지 못했습니다\.포지션 정보 다시 시도$/)
+  const position = SEED_POSITIONS.find(({ id }) => id === archived!.positionId)!
+  const cell = () =>
+    within(archiveTable().getByRole('row', { name: new RegExp(archived!.name) })).getAllByRole(
+      'cell',
+    )[1]
+  // Until then the row has the role only, without the team.
+  expect(cell()).toHaveTextContent(new RegExp(`^${archived!.role}$`))
+  fireEvent.click(within(notice).getByRole('button', { name: '포지션 정보 다시 시도' }))
+  await waitFor(() => expect(cell()).toHaveTextContent(`${position.title}${position.department}`))
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+})
+
+test('PR #50 R1: the archive table says 미지정 for an applicant nobody owns, and leaves out a heading at narrow widths exactly where it leaves out the cells', async () => {
+  window.history.replaceState(null, '', '/?view=archive')
+  const [archived] = archivedApplicants([[-3]])
+  renderApp([{ ...archived!, owner: undefined }])
+  await waitFor(() => expect(archiveNames()).toEqual([archived!.name]))
+  const cells = within(
+    archiveTable().getByRole('row', { name: new RegExp(archived!.name) }),
+  ).getAllByRole('cell')
+  expect(cells[3]).toHaveTextContent(/^미지정$/)
+  expect(leftOutWhenNarrow(cells)).toEqual([false, true, false, true, false])
+  expect(leftOutWhenNarrow(archiveTable().getAllByRole('columnheader'))).toEqual(
+    leftOutWhenNarrow(cells),
+  )
+})
+
 test('the archive pages its rows by twenty with the pager of the applicants tab and keeps the page out of the address', async () => {
   // What the earlier archive wrote into the address is ignored: nobody is filtered out or sorted by it.
   window.history.replaceState(

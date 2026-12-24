@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react'
 import { SearchIcon } from 'lucide-react'
+import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import styles from '../../../App.module.css'
@@ -10,7 +11,7 @@ import {
   type Position,
 } from '../model/applicant.types'
 import { filterArchiveRows, getArchiveRows, type ArchiveFilters } from '../model/applicantSelectors'
-import { type ApplicantWorkTarget } from '../model/applicantWork'
+import { getApplicantWork, type ApplicantWorkTarget } from '../model/applicantWork'
 import { accessibleApplicantName } from '../model/viewLabels'
 import { paginateApplicants } from '../model/workspaceSelectors'
 import { FilterBox, FilterReset } from './FilterBox'
@@ -25,11 +26,15 @@ const EVERYONE: ArchiveFilters = { kind: 'all', name: '', role: 'ALL', owner: 'A
 export function ArchiveView({
   applicants,
   positions,
+  positionsError,
+  refetchPositions,
   onSelect,
   today,
 }: {
   applicants: Applicant[]
   positions: Position[]
+  positionsError: boolean
+  refetchPositions: () => Promise<unknown>
   onSelect: (id: string, trigger?: HTMLButtonElement, target?: ApplicantWorkTarget) => void
   today: string
 }) {
@@ -50,6 +55,18 @@ export function ArchiveView({
       <h2 id="archive-heading" ref={heading} tabIndex={-1} className="sr-only text-sm">
         보관·인재풀
       </h2>
+      {/* Without the list a row falls back to the role and has no team. */}
+      {positionsError && (
+        <div
+          className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-destructive bg-background p-3 text-sm text-destructive"
+          role="alert"
+        >
+          <span>포지션 정보를 불러오지 못했습니다.</span>
+          <Button type="button" variant="outline" onClick={() => void refetchPositions()}>
+            포지션 정보 다시 시도
+          </Button>
+        </div>
+      )}
       {rows.length === 0 ? (
         <p className={`${styles.tabCard} ${styles.tabEmpty}`}>보관한 지원자가 없습니다.</p>
       ) : (
@@ -158,8 +175,10 @@ export function ArchiveView({
                               onSelect(
                                 applicant.id,
                                 event.currentTarget,
-                                // Once the day has come, the detail opens on the form the contact is recorded in.
-                                reconnectDate && reconnectDate <= today ? '연락 기록' : undefined,
+                                // Once the day has come, the detail opens where the today tab opens it: 연락 기록, or the follow-up the last contact left.
+                                reconnectDate && reconnectDate <= today
+                                  ? getApplicantWork(applicant, today)?.target
+                                  : undefined,
                               )
                             }
                           >
@@ -175,7 +194,7 @@ export function ArchiveView({
                           {stage}
                           {reason && <small>{reason}</small>}
                         </td>
-                        <td className={styles.wideOnly}>{applicant.owner}</td>
+                        <td className={styles.wideOnly}>{applicant.owner ?? '미지정'}</td>
                         <td>
                           {reconnectDate ? (
                             <DueTag date={reconnectDate} today={today} />

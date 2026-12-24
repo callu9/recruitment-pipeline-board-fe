@@ -462,6 +462,8 @@ function App() {
           <ArchiveView
             applicants={applicants}
             positions={positions}
+            positionsError={positionsError}
+            refetchPositions={refetchPositions}
             onSelect={selectApplicant}
             today={today}
           />

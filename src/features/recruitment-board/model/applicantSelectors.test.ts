@@ -20,6 +20,7 @@ import {
   groupApplicantsByStage,
   sortByUrgency,
 } from './applicantSelectors'
+import { getApplicantWork } from './applicantWork'
 import { applyApplicantOperation, type ApplicantOperation } from './operations'
 import { applyStageTransition, submitApplicantEvaluation } from './stages'
 import { getTodayActionableApplicants } from './workspaceSelectors'
@@ -756,6 +757,64 @@ test('archive rows: the earliest day to be contacted again first, then those wit
       pool('a1', '2026-10-06', { name: '가은서' }),
     ]),
   ).toEqual(['a1', 'a2', 'b'])
+})
+
+test('PR #50 R1, archive rows: once a re-contact is recorded with a next date, the follow-up that contact left is the day to be contacted again', () => {
+  const save = (applicant: Applicant, operation: ApplicantOperation) =>
+    applyApplicantOperation(applicant, operation, '김하나', TODAY)
+  const contact = (
+    followUpDate: string,
+    status: 'PLANNED' | 'DONE' = 'DONE',
+    date = TODAY,
+  ): ApplicantOperation => ({
+    kind: 'contact',
+    channel: '전화',
+    content: '안부 확인',
+    date,
+    status,
+    reply: '',
+    followUpDate,
+  })
+  const day = (applicant: Applicant) => getArchiveRows([applicant])[0]!.reconnectDate
+  const due = rejectedAt('due', 'INTERVIEW', { talentPool: true, reconnectDate: '2026-10-06' })
+  expect(getApplicantWork(due, TODAY)?.target).toBe('연락 기록')
+  // Recorded with the next date: the day set for the pool is cleared and the next one is a follow-up of that contact.
+  const contacted = save(due, contact('2026-10-09'))
+  expect(contacted.reconnectDate).toBe('')
+  expect(day(contacted)).toBe('2026-10-09')
+  // On that day the archive row opens what the today tab opens.
+  expect(getApplicantWork(contacted, '2026-10-09')?.target).toBe('후속 업무 관리')
+  // Without a next date nothing is waited for.
+  expect(day(save(due, contact('')))).toBeUndefined()
+  // The earliest of them, and one that is done no longer counts.
+  const twice = save(contacted, contact('2026-10-08'))
+  expect(day(twice)).toBe('2026-10-08')
+  const sooner = twice.followUps!.find(({ dueDate }) => dueDate === '2026-10-08')!
+  expect(day(save(twice, { kind: 'task', ...sooner, done: true }))).toBe('2026-10-09')
+  // A follow-up no contact left is not a re-contact, archived or not.
+  const filing: ApplicantOperation = {
+    kind: 'task',
+    label: '서류 보관',
+    dueDate: '2026-10-08',
+    done: false,
+  }
+  expect(day(save(save(due, contact('')), filing))).toBeUndefined()
+  expect(day(save(person('pool-open', { talentPool: true }), filing))).toBeUndefined()
+  // A contact that is only planned leaves the day set for the pool.
+  expect(day(save(due, contact('', 'PLANNED', '2026-10-12')))).toBe('2026-10-06')
+  // Outside the talent pool there is no such day.
+  expect(day({ ...contacted, talentPool: false })).toBeUndefined()
+  // It sorts where a day set for the pool would.
+  const pool = (id: string, reconnectDate?: string) =>
+    rejectedAt(id, 'INTERVIEW', { talentPool: true, reconnectDate })
+  expect(
+    getArchiveRows([
+      pool('none'),
+      pool('later', '2026-10-20'),
+      contacted,
+      pool('sooner', '2026-10-08'),
+    ]).map(({ applicant }) => applicant.id),
+  ).toEqual(['sooner', 'due', 'later', 'none'])
 })
 
 test('archive filter: the segment, a trimmed name whatever its case, the role and the owner narrow together', () => {

@@ -184,7 +184,7 @@ export interface ArchiveRow {
   stage: string
   /** Why it ended: the rejection reason, or 철회 · or 오퍼 거절 · and its reason. Empty when nothing ended it. */
   reason: string
-  /** The day to contact a talent-pool applicant again. */
+  /** The day to contact a talent-pool applicant again: the one set for the pool, or else the earliest open follow-up a contact left. */
   reconnectDate?: string
 }
 
@@ -211,7 +211,19 @@ export function getArchiveRows(applicants: Applicant[]): ArchiveRow[] {
         pool: Boolean(applicant.talentPool),
         stage: stageLabel(rejection?.fromStage ?? applicant.stage),
         reason: rejected ? (applicant.rejectionReason ?? rejection?.rejectionReason ?? '') : left,
-        reconnectDate: (applicant.talentPool && applicant.reconnectDate) || undefined,
+        // Recording the re-contact clears the day set for the pool; its next date goes on as a follow-up of that contact.
+        reconnectDate:
+          (applicant.talentPool &&
+            (applicant.reconnectDate ||
+              applicant.followUps
+                ?.filter(
+                  (task) =>
+                    isPendingFollowUp(applicant, task) &&
+                    applicant.contacts?.some(({ id }) => id === task.id),
+                )
+                .map(({ dueDate }) => dueDate)
+                .sort()[0])) ||
+          undefined,
       }
     })
     .sort(
