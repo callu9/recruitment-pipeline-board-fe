@@ -1780,6 +1780,10 @@ details[open] > .operationSummary svg {
 .tabView .narrowOnly {
   display: none;
 }
+/* The outlined icon buttons of the top row (week arrows, filter) are quieter than its text buttons. */
+.tabView [data-slot='button'][data-variant='outline'][data-size='icon'] {
+  color: var(--color-text-muted);
+}
 /* A row of buttons with one pressed: 내 담당 | 전체. */
 .segments {
   display: flex;
