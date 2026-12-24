@@ -26,7 +26,7 @@ const base = {
 }
 const applicant = base
 const view = (
-  initialTarget?: '입사 관리' | '보관·복원',
+  initialTarget?: '입사 관리' | '보관·복원' | '연락 기록',
   item: Applicant = applicant,
   today = '2026-10-07',
   onClose = () => {},
@@ -576,6 +576,16 @@ test('연락 기록 is written inside the collapsed 기록, and the next action 
   fireEvent.click(within(detail).getByRole('button', { name: '연락 기록' }))
   await waitFor(() => expect(form).toContainElement(document.activeElement as HTMLElement))
   expect(records).toHaveAttribute('open')
+})
+
+test('opened on 연락 기록, the panel has the form open inside 기록 with the focus in it', async () => {
+  render(view('연락 기록', { ...applicant, talentPool: true, reconnectDate: '2026-10-07' }))
+  const form = within(screen.getByRole('dialog')).getByRole('form', { name: '연락 기록' })
+  await waitFor(() => expect(form).toContainElement(document.activeElement as HTMLElement))
+  // The form itself, not only the 기록 it sits in: a browser takes the focus out of a closed one.
+  const contact = form.closest('details')!
+  expect(contact).toHaveAttribute('open')
+  expect(contact.parentElement!.closest('details')).toHaveAttribute('open')
 })
 
 test('the title of the block follows the screen date', () => {

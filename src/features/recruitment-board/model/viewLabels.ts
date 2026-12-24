@@ -4,6 +4,7 @@ import {
   type ApplicantOwner,
   type ApplicantStage,
   type EvaluationType,
+  type Position,
 } from './applicant.types'
 import { getLocalDateString, STAGES } from './stages'
 import { type CalendarEvent } from './workspaceSelectors'
@@ -24,8 +25,11 @@ export type PendingConfirmation = {
   warnings?: string[]
 }
 
-export function dateLabel(value?: string) {
-  return value ? getLocalDateString(value).replaceAll('-', '.') : '미정'
+/** A position's status as the positions tab words it, in the order its table and its panel list them. */
+export const POSITION_STATUS_LABELS: Record<Position['status'], string> = {
+  OPEN: '채용 중',
+  PAUSED: '일시 중지',
+  CLOSED: '마감',
 }
 
 export function fullDateLabel(value?: string) {

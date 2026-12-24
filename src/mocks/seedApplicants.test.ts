@@ -2,6 +2,7 @@ import { describe, expect, test } from 'vitest'
 import {
   APPLICANT_OWNERS,
   APPLICANT_ROLES,
+  type Applicant,
 } from '../features/recruitment-board/model/applicant.types'
 import {
   isTerminalStage,
@@ -9,10 +10,7 @@ import {
   STAGES,
 } from '../features/recruitment-board/model/stages'
 import { getApplicantWork } from '../features/recruitment-board/model/applicantWork'
-import {
-  getStageCounts,
-  getWorkDueDates,
-} from '../features/recruitment-board/model/workspaceSelectors'
+import { getWorkDueDates } from '../features/recruitment-board/model/workspaceSelectors'
 import { createSeedApplicants, createSeedPositions, SEED_REQUIREMENTS } from './seedApplicants'
 
 describe('createSeedApplicants', () => {
@@ -36,8 +34,12 @@ describe('createSeedApplicants', () => {
   })
 
   test('spreads the default 30 unevenly over the stages and keeps that ratio at 1,000', () => {
-    const base = getStageCounts(createSeedApplicants())
-    const large = getStageCounts(createSeedApplicants(1000))
+    const count = (applicants: Applicant[]) =>
+      Object.fromEntries(
+        STAGES.map(({ code }) => [code, applicants.filter(({ stage }) => stage === code).length]),
+      )
+    const base = count(createSeedApplicants())
+    const large = count(createSeedApplicants(1000))
 
     expect(base).toEqual({ DOCUMENT_REVIEW: 9, INTERVIEW: 7, OFFER: 4, HIRED: 3, REJECTED: 7 })
     for (const { code } of STAGES)
@@ -67,8 +69,13 @@ describe('createSeedApplicants', () => {
           // A closed applicant has no stage work left and no sentence that reads as still in progress; a hired one has the day they start.
           expect(applicant.nextAction).toBeUndefined()
           expect(applicant.dueDate).toBeUndefined()
+          // The talent pool has the day to be contacted again.
           expect(getWorkDueDates(applicant)).toEqual(
-            stage === 'HIRED' ? [applicant.employment!.plannedStartDate] : [],
+            stage === 'HIRED'
+              ? [applicant.employment!.plannedStartDate]
+              : applicant.reconnectDate
+                ? [applicant.reconnectDate]
+                : [],
           )
           expect(
             [
@@ -265,6 +272,30 @@ describe('createSeedApplicants', () => {
     expect(applicants.some(({ schedule }) => schedule?.date === '2026-10-07')).toBe(true)
     expect(applicants.some(({ stage, schedule }) => stage === 'INTERVIEW' && !schedule)).toBe(true)
   })
+
+  test.each([30, 1000])(
+    'archives the same five rejected applicants of %i, three of them in the talent pool, on the day they were rejected',
+    (size) => {
+      const kept = createSeedApplicants(size, '2026-12-24').filter(
+        ({ archivedAt, talentPool, reconnectDate }) => archivedAt || talentPool || reconnectDate,
+      )
+      expect(
+        kept.map(({ id, name, stage, archivedAt, talentPool = false, reconnectDate = '' }) =>
+          [id, name, stage, archivedAt, talentPool, reconnectDate].join(' '),
+        ),
+      ).toEqual([
+        // 재연락일: 어제, 22일 뒤, 39일 뒤.
+        'applicant-005 강채원 REJECTED 2026-12-12 true 2026-12-23',
+        'applicant-008 장예린 REJECTED 2026-12-05 true 2027-01-15',
+        'applicant-013 신지훈 REJECTED 2026-12-03 false ',
+        'applicant-022 문준영 REJECTED 2026-11-27 false ',
+        'applicant-030 강동현 REJECTED 2026-12-21 true 2027-02-01',
+      ])
+      // Archiving added no line to the history: it still ends with the rejection, on the archive day.
+      for (const { archivedAt, timeline = [] } of kept)
+        expect(timeline.at(-1)).toMatchObject({ toStage: 'REJECTED', at: archivedAt })
+    },
+  )
 
   test('creates the same applicants for the same size', () => {
     expect(createSeedApplicants(240)).toEqual(createSeedApplicants(240))

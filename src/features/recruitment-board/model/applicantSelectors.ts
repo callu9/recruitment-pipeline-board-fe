@@ -1,5 +1,6 @@
 import {
   EVALUATION_RESULT_LABELS,
+  LIFECYCLE_LABELS,
   OFFER_STATUS_LABELS,
   SCHEDULE_STATUS_LABELS,
   type Applicant,
@@ -10,7 +11,7 @@ import {
   type Position,
   type RequirementJudgement,
 } from './applicant.types'
-import { getApplicantWork, getPrimaryOperationTitles } from './applicantWork'
+import { getApplicantWork, getPrimaryOperationTitles, type ApplicantWork } from './applicantWork'
 import {
   evaluationSaveLabel,
   getCurrentStageEvaluation,
@@ -18,13 +19,15 @@ import {
   isTerminalStage,
   STAGES,
 } from './stages'
-import { stageLabelForEvaluation } from './viewLabels'
+import { stageLabel, stageLabelForEvaluation } from './viewLabels'
 import {
   formatWorkspaceDate,
   getCurrentPendingEvaluation,
   getPositionSummaries,
+  getTodayActionableApplicants,
   getWorkDueDates,
   hasActiveSchedule,
+  isArchiveOrTalentPool,
   isPendingFollowUp,
   isRecruiting,
   type WorkspaceFilters,
@@ -112,6 +115,145 @@ export function getApplicantStatus(
       rank: 1,
     }
   return { label: work.label, when: due ? shortDate(due) : '', tone: 'plain', rank: 0 }
+}
+
+/** A date against today, as the today tab and the archive show it: 'N일 지연', '오늘' or MM.DD, whatever the year. */
+export function getDueTag(date: string, today = getLocalDateString()) {
+  const days = dayNumber(today) - dayNumber(date)
+  if (days > 0) return { label: `${days}일 지연`, tone: 'late' as const }
+  if (days === 0) return { label: '오늘', tone: 'today' as const }
+  return { label: shortDate(date), tone: 'plain' as const }
+}
+
+export interface TodayRow {
+  applicant: Applicant
+  /** What to do now, as getApplicantWork names it. */
+  work: ApplicantWork | null
+  /** The oldest missed date; without one, the earlier of the work's due date and an interview today. */
+  date?: string
+  /** The interview still ahead: '10:00 대면 면접', led by its date when that is not the row's. */
+  interview: string
+}
+
+/** The today tab: one row for each applicant with something to do, in 지연 (before today), 오늘 and 예정 (later, or no date). A group is by date, then by name; an empty group is left out. */
+export function getTodayGroups(applicants: Applicant[], today = getLocalDateString()) {
+  const rows = getTodayActionableApplicants(applicants, today).map((applicant): TodayRow => {
+    const work = getApplicantWork(applicant, today)
+    const schedule = (hasActiveSchedule(applicant) && applicant.schedule) || undefined
+    const oldest = getWorkDueDates(applicant)[0]
+    const date =
+      oldest && oldest < today
+        ? oldest
+        : [work?.dueDate, schedule?.date === today ? today : '']
+            .filter((value): value is string => Boolean(value))
+            .sort()[0]
+    return {
+      applicant,
+      work,
+      date,
+      interview: schedule
+        ? `${schedule.date === date ? '' : `${shortDate(schedule.date)} `}${schedule.startTime} ${
+            schedule.format === 'VIDEO' ? '화상' : '대면'
+          } 면접`
+        : '',
+    }
+  })
+  const group = ({ date }: TodayRow) =>
+    date && date < today ? '지연' : date === today ? '오늘' : '예정'
+  return (['지연', '오늘', '예정'] as const)
+    .map((label) => ({
+      label,
+      rows: rows
+        .filter((row) => group(row) === label)
+        .sort(
+          (a, b) =>
+            // No date sorts after every date.
+            (a.date ?? '9').localeCompare(b.date ?? '9') ||
+            a.applicant.name.localeCompare(b.applicant.name, 'ko') ||
+            a.applicant.id.localeCompare(b.applicant.id),
+        ),
+    }))
+    .filter(({ rows }) => rows.length)
+}
+
+export interface ArchiveRow {
+  applicant: Applicant
+  /** In the talent pool; otherwise archived only. */
+  pool: boolean
+  /** The stage the application ended in: the one a rejected applicant was rejected from, as far as recorded. */
+  stage: string
+  /** Why it ended: the rejection reason, or 철회 · or 오퍼 거절 · and its reason. Empty when nothing ended it. */
+  reason: string
+  /** The day to contact a talent-pool applicant again: the one set for the pool, or else the earliest open follow-up a contact left. */
+  reconnectDate?: string
+}
+
+/** The archive tab: everyone archived or in the talent pool. Those with a day to be contacted again come first, the earliest day first; then the rest, the most recently archived first. */
+export function getArchiveRows(applicants: Applicant[]): ArchiveRow[] {
+  return applicants
+    .filter(isArchiveOrTalentPool)
+    .map((applicant): ArchiveRow => {
+      const rejected = applicant.stage === 'REJECTED'
+      // A correction into 불합격 says nothing of the stage the applicant was rejected from.
+      const rejection = rejected
+        ? applicant.timeline?.findLast(
+            ({ toStage, correction }) => toStage === 'REJECTED' && !correction,
+          )
+        : undefined
+      const left =
+        applicant.lifecycle === 'WITHDRAWN' || applicant.lifecycle === 'OFFER_DECLINED'
+          ? [LIFECYCLE_LABELS[applicant.lifecycle], applicant.lifecycleReason]
+              .filter(Boolean)
+              .join(' · ')
+          : ''
+      return {
+        applicant,
+        pool: Boolean(applicant.talentPool),
+        stage: stageLabel(rejection?.fromStage ?? applicant.stage),
+        reason: rejected ? (applicant.rejectionReason ?? rejection?.rejectionReason ?? '') : left,
+        // Recording the re-contact clears the day set for the pool; its next date goes on as a follow-up of that contact.
+        reconnectDate:
+          (applicant.talentPool &&
+            (applicant.reconnectDate ||
+              applicant.followUps
+                ?.filter(
+                  (task) =>
+                    isPendingFollowUp(applicant, task) &&
+                    applicant.contacts?.some(({ id }) => id === task.id),
+                )
+                .map(({ dueDate }) => dueDate)
+                .sort()[0])) ||
+          undefined,
+      }
+    })
+    .sort(
+      (a, b) =>
+        // No day sorts after every day.
+        (a.reconnectDate ?? '9').localeCompare(b.reconnectDate ?? '9') ||
+        (b.applicant.archivedAt ?? '').localeCompare(a.applicant.archivedAt ?? '') ||
+        a.applicant.name.localeCompare(b.applicant.name, 'ko') ||
+        a.applicant.id.localeCompare(b.applicant.id),
+    )
+}
+
+export interface ArchiveFilters {
+  /** 전체, 인재풀, or 보관: archived without being in the talent pool. */
+  kind: 'all' | 'pool' | 'archived'
+  name: string
+  role: ApplicantRole | 'ALL'
+  owner: string
+}
+
+/** The rows of one segment that match the name search and the filter box. */
+export function filterArchiveRows(rows: ArchiveRow[], { kind, name, role, owner }: ArchiveFilters) {
+  const query = name.trim().toLowerCase()
+  return rows.filter(
+    ({ applicant, pool }) =>
+      (kind === 'all' || (kind === 'pool') === pool) &&
+      (!query || applicant.name.toLowerCase().includes(query)) &&
+      (role === 'ALL' || applicant.role === role) &&
+      (owner === 'ALL' || applicant.owner === owner),
+  )
 }
 
 /** Most urgent first: the longest delay, then what is due today, then the rest by newest application. */

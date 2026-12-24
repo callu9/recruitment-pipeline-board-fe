@@ -50,17 +50,12 @@ function TableRow({ className, ...props }: React.ComponentProps<'tr'>) {
   )
 }
 
-function TableHead({
-  className,
-  sticky = false,
-  ...props
-}: React.ComponentProps<'th'> & { sticky?: boolean }) {
+function TableHead({ className, ...props }: React.ComponentProps<'th'>) {
   return (
     <th
       data-slot="table-head"
       className={cn(
         'h-10 px-2 text-left align-middle font-medium whitespace-nowrap text-foreground [&:has([role=checkbox])]:pr-0',
-        sticky && 'sticky left-0 z-10 max-sm:w-48 bg-inherit',
         className,
       )}
       {...props}
@@ -68,19 +63,11 @@ function TableHead({
   )
 }
 
-function TableCell({
-  className,
-  sticky = false,
-  ...props
-}: React.ComponentProps<'td'> & { sticky?: boolean }) {
+function TableCell({ className, ...props }: React.ComponentProps<'td'>) {
   return (
     <td
       data-slot="table-cell"
-      className={cn(
-        'p-2 align-middle whitespace-nowrap [&:has([role=checkbox])]:pr-0',
-        sticky && 'sticky left-0 z-10 max-sm:w-48 bg-inherit',
-        className,
-      )}
+      className={cn('p-2 align-middle whitespace-nowrap [&:has([role=checkbox])]:pr-0', className)}
       {...props}
     />
   )
