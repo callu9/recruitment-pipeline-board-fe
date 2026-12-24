@@ -41,7 +41,7 @@ import type {
   Position,
   SubmitApplicantFeedbackRequest,
 } from '../model/applicant.types'
-import { getAllowedNextStages, getCurrentStageEvaluation } from '../model/stages'
+import { getAllowedNextStages, getCurrentStageEvaluation, isHired } from '../model/stages'
 import { getCurrentPendingEvaluation, isRecruiting } from '../model/workspaceSelectors'
 import { EvaluationRecord } from './EvaluationRecord'
 import { FeedbackForm } from './FeedbackForm'
@@ -510,7 +510,7 @@ export function ApplicantDetail({
                           최종합격{' '}
                           {
                             applications.filter(
-                              (item) => item.positionId === position.id && item.stage === 'HIRED',
+                              (item) => item.positionId === position.id && isHired(item),
                             ).length
                           }{' '}
                           / 목표 {position.requiredCount}

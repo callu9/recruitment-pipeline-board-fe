@@ -1,4 +1,5 @@
 import { expect, test } from 'vitest'
+import type { Applicant } from './applicant.types'
 import { getApplicantWork } from './applicantWork'
 import { createSeedApplicants, SEED_POSITIONS } from '../../../mocks/seedApplicants'
 import {
@@ -257,6 +258,30 @@ test('G18: counts actual starts separately from company final passes per positio
     ],
   )
   expect(summaries[0]).toMatchObject({ hiredCount: 2, startedCount: 1 })
+})
+
+test('counts as hired per position only those in 최종합격 who have not withdrawn or declined the offer', () => {
+  const [first, second, third, fourth, fifth] = createSeedApplicants(5, '2026-10-07')
+  const position = SEED_POSITIONS.find(({ id }) => id === first!.positionId)!
+  const hired = (applicant: Applicant, lifecycle?: Applicant['lifecycle']): Applicant => ({
+    ...applicant,
+    positionId: position.id,
+    stage: 'HIRED',
+    lifecycle,
+  })
+  const summaries = getPositionSummaries(
+    [position],
+    [
+      hired(first!),
+      hired(second!, 'ON_HOLD'),
+      hired(third!, 'WITHDRAWN'),
+      hired(fourth!, 'OFFER_DECLINED'),
+      // Resumed after a decline: hired again. Another stage never counts.
+      hired(fifth!, 'ACTIVE'),
+      { ...first!, id: 'interview', positionId: position.id, stage: 'INTERVIEW' },
+    ],
+  )
+  expect(summaries[0]).toMatchObject({ applicantCount: 6, hiredCount: 3 })
 })
 
 test('Form sync R10: an archived talent-pool re-contact task stays in the work queues and calendar', () => {

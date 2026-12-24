@@ -48,6 +48,13 @@ export function getLocalDateString(date: Date | string = new Date()) {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
 }
 
+/** Withdrawn or declined the offer: ended in the stage they are in. On hold is still in progress. */
+export const hasLeft = ({ lifecycle }: Applicant) =>
+  lifecycle === 'WITHDRAWN' || lifecycle === 'OFFER_DECLINED'
+
+/** Hired: in 최종합격 and not withdrawn or declined since. On hold still counts. Every count of the hired uses this. */
+export const isHired = (applicant: Applicant) => applicant.stage === 'HIRED' && !hasLeft(applicant)
+
 export function hasActiveOffer(applicant: Applicant) {
   return (
     !applicant.archivedAt &&

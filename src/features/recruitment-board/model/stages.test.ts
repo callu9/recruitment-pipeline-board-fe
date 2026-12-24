@@ -6,6 +6,7 @@ import {
   getAllowedNextStages,
   getCurrentStageEvaluation,
   getLocalDateString,
+  isHired,
   submitApplicantEvaluation,
 } from './stages'
 
@@ -323,4 +324,19 @@ test('Form sync R4: returning to the interview stage does not reactivate a cance
     { correction: true },
   )
   expect(planned.schedule?.active).toBe(true)
+})
+
+test('counts as hired only an applicant in 최종합격 who has not withdrawn or declined the offer', () => {
+  const hired = { ...createSeedApplicants(1, '2026-10-07')[0]!, stage: 'HIRED' as const }
+  // In progress, and on hold: still hired.
+  expect(isHired(hired)).toBe(true)
+  expect(isHired({ ...hired, lifecycle: 'ACTIVE' })).toBe(true)
+  expect(isHired({ ...hired, lifecycle: 'ON_HOLD' })).toBe(true)
+  // Gone: not hired, and hired again once resumed.
+  expect(isHired({ ...hired, lifecycle: 'WITHDRAWN' })).toBe(false)
+  expect(isHired({ ...hired, lifecycle: 'OFFER_DECLINED' })).toBe(false)
+  expect(isHired({ ...hired, lifecycle: 'ACTIVE', lifecycleReason: '다시 진행' })).toBe(true)
+  // Another stage is not hired, whatever the lifecycle.
+  for (const stage of ['DOCUMENT_REVIEW', 'INTERVIEW', 'OFFER', 'REJECTED'] as const)
+    expect(isHired({ ...hired, stage })).toBe(false)
 })
