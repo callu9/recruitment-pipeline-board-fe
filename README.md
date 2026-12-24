@@ -141,4 +141,4 @@ npm run preview                         # 빌드 결과 확인
 - 1,000건 성능: 현재 코드에서 측정하지 않았다(`[recruitment-workspace-ux]`, `[board-view]`, `[seed-relative-dates]`).
 - 폭 320px 캘린더 화면: 날짜 입력과 담당자 필터의 글자가 일부 잘린다(`[workspace-shell]`).
 - 예전 저장 데이터: 이전에 저장된 지원자는 자기 값을 그대로 유지한다. 담당자, 포지션, 다음 행동, 기한, 일정, 평가 중 저장 데이터에 없는 값만 시드 템플릿에서 채운다(`src/mocks/mockDb.ts:102`, `[seed-relative-dates]`).
-- 테스트 시간 초과: CI의 `verify` 작업이 한 번 `src/App.workflow.test.tsx`의 5초 시간 초과로 실패했다(실행 50976880116, `dev` 푸시 `d5b5980`). 이어진 `dev` 푸시 실행 50977490578(`73c8ff9`)은 통과했다. 원인은 확인하지 못했다. 이 항목은 `PROMPTS.md`의 `[submission-review]`에 기록했다.
+- 테스트 시간 초과: CI의 `verify` 작업이 `src/App.workflow.test.tsx`의 기본 5초 제한 초과로 실패한 적이 있다(`dev` 푸시 실행 50976880116, 51482084675의 1차). 코드 차이 없이 느린 러너에서 걸렸고, 기본 제한을 15초로 늘렸다(`vite.config.ts`, `[test-timeout]`). `src/App.test.tsx`의 `keeps failure A after success B expires …`는 CI에서 최대 12.9초가 걸려 15초에도 여유가 적다.

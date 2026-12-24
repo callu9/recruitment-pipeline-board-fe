@@ -12,5 +12,7 @@ export default defineConfig({
     environment: 'jsdom',
     include: ['src/**/*.{test,spec}.{ts,tsx}'],
     setupFiles: './src/test/setup.ts',
+    // 느린 CI 러너에서 화면 테스트가 기본 5초를 넘겨 배포를 막은 적이 있다.
+    testTimeout: 15_000,
   },
 })
