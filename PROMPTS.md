@@ -6959,8 +6959,14 @@ PR #42가 배포된 뒤 배포 화면을 보고 사용자가 한 말이다.
 ### 리뷰 / 검증
 
 - 사용자 수동 검증: 대기. 조율 세션이 확인 결과를 사용자에게 보여 주고, 사용자가 확인한 뒤에만 머지한다.
-- 고치기 전 실패 확인: 테스트 5개를 먼저 더하고 관련 5개 파일을 돌렸다. `Tests  5 failed | 153 passed (158)`. 실패는 순수 함수 `TypeError: isHired is not a function`, 포지션 합계 `hiredCount` 기대 3·실제 5, 상세 머리글 기대 `최종합격 2 / 목표 3`·실제 `최종합격 4 / 목표 3`, 오늘 지표 기대 `최종합격1`·실제 `최종합격3`, 합격까지 평균 `expected 15 to be 11`이다. 시간 초과가 아닌 값 불일치다. 고친 뒤 같은 5개 파일은 `Tests  158 passed (158)`.
-- 변이 확인: 소비처 넷을 하나씩 옛 `stage === 'HIRED'`로 되돌리고, `isHired`가 보류를 떠난 사람으로 세게 한 변이와 오퍼 거절을 합격으로 세게 한 변이를 넣어 해당 테스트 파일을 돌렸다. 6가지 모두 해당 테스트가 실패했고(포지션 합계를 되돌리면 2개, 보류 변이는 4개, 나머지는 1개), 원본으로 되돌린 뒤 `shasum`이 같았다.
+- 고치기 전 실패 확인: 테스트 5개를 먼저 더하고 `npx vitest run src/features/recruitment-board/model/stages.test.ts src/features/recruitment-board/model/workspaceSelectors.test.ts src/features/recruitment-board/model/recruitmentInsights.test.ts src/features/recruitment-board/components/ApplicantDetail.test.tsx src/App.workflow.test.tsx`로 그 5개 파일을 돌렸다. `Tests  5 failed | 153 passed (158)`. 실패는 순수 함수 `TypeError: isHired is not a function`, 포지션 합계 `hiredCount` 기대 3·실제 5, 상세 머리글 기대 `최종합격 2 / 목표 3`·실제 `최종합격 4 / 목표 3`, 오늘 지표 기대 `최종합격1`·실제 `최종합격3`, 합격까지 평균 `expected 15 to be 11`이다. 시간 초과가 아닌 값 불일치다. 고친 뒤 같은 명령으로 `Tests  158 passed (158)`.
+- 변이 확인: 소비처 넷을 하나씩 옛 `stage === 'HIRED'`로 되돌리고, `isHired`가 보류를 떠난 사람으로 세게 한 변이와 오퍼 거절을 합격으로 세게 한 변이를 넣어 변이마다 아래 명령으로 해당 테스트 파일을 돌렸다. 6가지 모두 해당 테스트가 실패했고(포지션 합계를 되돌리면 2개, 보류 변이는 4개, 나머지는 1개), 원본으로 되돌린 뒤 `shasum`이 같았다.
+  - 포지션 합계(`workspaceSelectors.ts`) 되돌림: `npx vitest run src/features/recruitment-board/model/workspaceSelectors.test.ts src/features/recruitment-board/model/recruitmentInsights.test.ts`
+  - 상세 머리글(`ApplicantDetail.tsx`) 되돌림: `npx vitest run src/features/recruitment-board/components/ApplicantDetail.test.tsx`
+  - 오늘 지표(`App.tsx`) 되돌림: `npx vitest run src/App.workflow.test.tsx`
+  - 합격까지 평균(`recruitmentInsights.ts`) 되돌림: `npx vitest run src/features/recruitment-board/model/recruitmentInsights.test.ts`
+  - 보류를 떠난 사람으로 셈: `npx vitest run src/features/recruitment-board/model/stages.test.ts src/features/recruitment-board/model/recruitmentInsights.test.ts`
+  - 오퍼 거절을 합격으로 셈: `npx vitest run src/features/recruitment-board/model/stages.test.ts`
 - 실행(Node v24.18.0, 코드를 고친 뒤의 작업 트리): `npm run lint` 종료 코드 0. `npm run test` 종료 코드 0, 24파일 509개 통과(39.83초, 직전 1분 load average 3.05). `npm run build` 종료 코드 0(청크 500kB 초과 경고만). 이 기록을 쓴 뒤 한 번 더 돌린 결과이고, 기록을 쓰기 전 실행도 같았다(509개 통과, 43.37초, load average 8.84). 프롬프트 계약 테스트와 `git diff --check`의 결과는 PR 본문에 적는다.
 - 브라우저(헤드리스 Chrome 159를 CDP로 조작, 1280px, 개발 서버 실패율은 기본 약 15%): 시드에서 프로덕트 매니저의 최종합격자 최은서의 지원 상태를 상세 패널의 `지원 상태 관리`로 바꾸며 오늘 탭 지표, 포지션 탭, 지원자 탭의 포지션 띠, 상세 머리글, 리포트(`합격 / 목표`, 칸, 평균)를 읽었다. 저장 실패 알림(`작업을 저장하지 못했습니다.`)이 뜨면 같은 폼을 다시 눌렀다.
   - 시드: 오늘 3, 포지션 탭 3 / 2, 지원자 탭 합격 3/2, 상세 최종합격 3 / 목표 2, 리포트 3 / 2·칸 2/2·평균 21일.
