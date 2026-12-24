@@ -69,11 +69,28 @@ test('positions table: hiring first, then paused, then closed, and in one status
     '멈춘 포지션',
     '마감한 포지션',
   ])
-  expect(
-    within(screen.getByRole('table', { name: '포지션 목록' }))
-      .getAllByRole('columnheader')
-      .map((heading) => heading.textContent),
-  ).toEqual(['포지션', '상태', '마감', '필수 요건', '진행 중', '합격 / 목표', ''])
+  const headings = within(screen.getByRole('table', { name: '포지션 목록' })).getAllByRole(
+    'columnheader',
+  )
+  expect(headings.map((heading) => heading.textContent)).toEqual([
+    '포지션',
+    '상태',
+    '마감',
+    '필수 요건',
+    '진행 중',
+    '합격 / 목표',
+    '',
+  ])
+  // The last heading holds only the + button: the column is named for the pencils under it, the button for what it opens.
+  const edit = within(screen.getByRole('table', { name: '포지션 목록' })).getByRole(
+    'columnheader',
+    { name: '수정' },
+  )
+  expect(edit).toBe(headings.at(-1))
+  expect(within(edit).getByRole('button', { name: '새 포지션' })).toHaveAttribute(
+    'title',
+    '새 포지션',
+  )
 })
 test('positions table: 채용 중 is plain text and the other statuses a gray badge; only a hiring position past its deadline is red, one not hiring is faint', () => {
   const { cells } = view()

@@ -61,7 +61,8 @@ export function PositionsView({
                 진행 중
               </th>
               <th scope="col">합격 / 목표</th>
-              <th scope="col">
+              {/* Named for the pencils under it: with only the + inside, they would be read as 새 포지션. */}
+              <th scope="col" aria-label="수정">
                 <Button
                   size="icon"
                   type="button"
