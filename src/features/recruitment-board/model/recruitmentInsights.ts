@@ -1,5 +1,13 @@
-import type { Applicant, ApplicantStage } from './applicant.types'
-import { getLocalDateString } from './stages'
+import type { Applicant, Position } from './applicant.types'
+import { dayNumber } from './applicantSelectors'
+import { getLocalDateString, isTerminalStage, STAGES } from './stages'
+import { getPositionSummaries } from './workspaceSelectors'
+
+/** A stay in a stage longer than this many days shows as late. */
+export const LATE_STAGE_DAYS = 30
+
+/** The stages an applicant goes through before a result: 서류검토, 면접, 처우협의. */
+export const REPORT_STAGES = STAGES.filter(({ code }) => !isTerminalStage(code))
 
 export function countReasons(reasons: string[]) {
   const counts = new Map<string, number>()
@@ -9,105 +17,126 @@ export function countReasons(reasons: string[]) {
     .sort((a, b) => b.count - a.count || a.reason.localeCompare(b.reason, 'ko'))
 }
 
-export function getRecruitmentInsights(applicants: Applicant[]) {
-  const transitions: Array<{
-    from: ApplicantStage
-    to: ApplicantStage
-    count: number
-    observedRate: number
-  }> = []
-  const dwellDays: Array<{ stage: ApplicantStage; days: number }> = []
+/** Withdrawn or declined the offer: ended in the stage they are in. On hold is still in progress. */
+const hasLeft = ({ lifecycle }: Applicant) =>
+  lifecycle === 'WITHDRAWN' || lifecycle === 'OFFER_DECLINED'
+
+/** Days since the last move into the current stage. Without that record 서류검토 counts from the application and the other stages have no number. */
+function getDaysInStage(applicant: Applicant, today: string) {
+  const since =
+    applicant.timeline?.findLast((event) => event.toStage === applicant.stage)?.at ??
+    (applicant.stage === 'DOCUMENT_REVIEW' ? applicant.appliedAt : undefined)
+  // No record, or one dated after today, is no number: NaN fails the comparison too.
+  const days = since === undefined ? NaN : dayNumber(today) - dayNumber(since)
+  return days >= 0 ? days : undefined
+}
+
+/** Rows of the position table, earliest deadline first: how many are hired of the goal, and how many wait in each stage and for how long. */
+export function getPositionInsights(
+  positions: Position[],
+  applicants: Applicant[],
+  today = getLocalDateString(),
+) {
+  return getPositionSummaries(positions, applicants)
+    .sort((a, b) => a.deadline.localeCompare(b.deadline) || a.title.localeCompare(b.title, 'ko'))
+    .map((position) => ({
+      ...position,
+      /** One seat per person of the goal, filled for each one hired. More hired than the goal fills them all. */
+      seats: Array.from(
+        { length: position.requiredCount },
+        (_, seat) => seat < position.hiredCount,
+      ),
+      stages: REPORT_STAGES.map(({ code }) => {
+        const days = applicants
+          .filter(
+            (applicant) =>
+              applicant.positionId === position.id &&
+              applicant.stage === code &&
+              !hasLeft(applicant),
+          )
+          .map((applicant) => getDaysInStage(applicant, today))
+        const known = days.filter((value) => value !== undefined)
+        const longestDays = known.length ? Math.max(...known) : undefined
+        return {
+          count: days.length,
+          longestDays,
+          late: longestDays !== undefined && longestDays > LATE_STAGE_DAYS,
+        }
+      }),
+    }))
+}
+
+/** Rows of the stage table: of the applicants who entered a stage, how many passed it, are in it or ended there, and why. Each applicant counts once in a stage. */
+export function getStageInsights(applicants: Applicant[]) {
+  const rows = REPORT_STAGES.map(({ code, label }) => ({
+    stage: code,
+    label,
+    passed: 0,
+    active: 0,
+    ended: 0,
+    reasons: [] as string[],
+    dwellDays: [] as number[],
+  }))
   const hiringDays: number[] = []
-  const startDays: number[] = []
-  let invalidStarts = 0
-  const reasons: string[] = []
-  let correctionCount = 0
-  let measuredApplicants = 0
   const daysBetween = (start: string, end: string) =>
     (Date.parse(end) - Date.parse(start)) / 86400000
   for (const applicant of applicants) {
-    const events = (applicant.timeline ?? []).filter((event) => event.fromStage && event.toStage)
-    if (events.length) measuredApplicants += 1
-    let previous: (typeof events)[number] | undefined = applicant.timeline?.find(
+    const rejected = applicant.stage === 'REJECTED'
+    // A rejected applicant ended in the stage the last real rejection came from. Without that record they are in no stage: the current stage does not say where they were.
+    const reached = rejected
+      ? applicant.timeline?.findLast((event) => event.toStage === 'REJECTED' && !event.correction)
+          ?.fromStage
+      : applicant.stage
+    // The stages before the one reached were passed, a skipped one included.
+    const order = STAGES.findIndex(({ code }) => code === reached)
+    rows.forEach((row, index) => {
+      if (index < order) row.passed += 1
+      else if (index === order && (rejected || hasLeft(applicant))) {
+        row.ended += 1
+        const reason = rejected ? applicant.rejectionReason : applicant.lifecycleReason
+        if (reason) row.reasons.push(reason)
+      } else if (index === order) row.active += 1
+    })
+
+    // Time measured from the history: a stay ends with the move out of the stage, and a correction is not a stay.
+    let previous = applicant.timeline?.find(
       (event) => !event.fromStage && event.toStage === 'DOCUMENT_REVIEW',
     )
-    for (const event of events) {
-      if (event.correction) {
-        correctionCount += 1
-        previous = event
-        continue
+    for (const event of applicant.timeline ?? []) {
+      if (!event.fromStage || !event.toStage) continue
+      if (!event.correction) {
+        if (previous?.toStage === event.fromStage && !previous.correction) {
+          const days = daysBetween(previous.at, event.at)
+          if (Number.isFinite(days) && days >= 0)
+            rows.find(({ stage }) => stage === event.fromStage)?.dwellDays.push(days)
+        }
+        if (event.toStage === 'HIRED') {
+          const days = daysBetween(applicant.appliedAt, event.at)
+          if (Number.isFinite(days) && days >= 0) hiringDays.push(days)
+        }
       }
-      const row = transitions.find(
-        (row) => row.from === event.fromStage && row.to === event.toStage,
-      )
-      if (row) row.count += 1
-      else
-        transitions.push({ from: event.fromStage!, to: event.toStage!, count: 1, observedRate: 0 })
-      if (previous && previous.toStage === event.fromStage && !previous.correction) {
-        const days = daysBetween(previous.at, event.at)
-        if (Number.isFinite(days) && days >= 0) dwellDays.push({ stage: event.fromStage!, days })
-      }
-      if (event.toStage === 'HIRED') {
-        const days = daysBetween(applicant.appliedAt, event.at)
-        if (Number.isFinite(days) && days >= 0) hiringDays.push(days)
-      }
-      if (event.toStage === 'REJECTED' && event.rejectionReason) reasons.push(event.rejectionReason)
       previous = event
     }
-    // Events logged before the structured lifecycle field only carry the reason in their label.
-    const declinedOffers = [applicant.offer, ...(applicant.offer?.history ?? [])].filter(
-      (offer) => offer?.status === 'DECLINED' && offer.reason,
-    )
-    const exits = (applicant.timeline ?? []).flatMap((event) =>
-      event.lifecycle
-        ? ['WITHDRAWN', 'OFFER_DECLINED'].includes(event.lifecycle) && event.reason
-          ? [event.reason]
-          : []
-        : (/^지원 상태 (?:철회|오퍼 거절) · (.+)$/.exec(event.label)?.slice(1) ??
-          (event.label.startsWith('오퍼 지원자 거절 · ')
-            ? declinedOffers
-                .filter(
-                  (offer) =>
-                    event.label.endsWith(` · ${offer!.reason}`) &&
-                    event.label
-                      .slice('오퍼 지원자 거절 · '.length, -` · ${offer!.reason}`.length)
-                      .trim() === offer!.conditions,
-                )
-                .slice(0, 1)
-                .map((offer) => offer!.reason)
-            : [])),
-    )
-    reasons.push(...exits)
-    // Data saved before structured lifecycle events only has the current reason.
-    if (
-      !exits.length &&
-      ['WITHDRAWN', 'OFFER_DECLINED'].includes(applicant.lifecycle ?? '') &&
-      applicant.lifecycleReason
-    )
-      reasons.push(applicant.lifecycleReason)
-    if (applicant.employment?.active !== false && applicant.employment?.actualStartDate) {
-      const days = daysBetween(
-        getLocalDateString(applicant.appliedAt),
-        applicant.employment.actualStartDate,
-      )
-      if (Number.isFinite(days) && days >= 0) startDays.push(days)
-      else invalidStarts += 1
-    }
   }
-  for (const row of transitions)
-    row.observedRate =
-      row.count /
-      transitions
-        .filter((other) => other.from === row.from)
-        .reduce((sum, other) => sum + other.count, 0)
+  const average = (values: number[]) =>
+    values.length
+      ? Math.round(values.reduce((sum, value) => sum + value, 0) / values.length)
+      : undefined
+  const longest = Math.max(...rows.map((row) => row.passed + row.active + row.ended))
   return {
-    transitions,
-    dwellDays,
-    hiringDays,
-    startDays,
-    invalidStarts,
-    correctionCount,
-    measuredApplicants,
-    reasons,
+    /** Average days from the application to 최종합격; undefined when nobody was hired. */
+    hiringDays: average(hiringDays),
+    stages: rows.map(({ reasons, dwellDays, ...row }) => {
+      const decided = row.passed + row.ended
+      return {
+        ...row,
+        /** Bar length: the stage the most applicants entered is 1. */
+        share: longest ? (row.passed + row.active + row.ended) / longest : 0,
+        /** Passed of those with an outcome, in whole percent; undefined when nobody has one. */
+        passRate: decided ? Math.round((row.passed / decided) * 100) : undefined,
+        averageDays: average(dwellDays),
+        reasons: countReasons(reasons),
+      }
+    }),
   }
 }

@@ -440,6 +440,40 @@ test('shows a positions retry error from Applicants rather than silently hiding 
   await waitFor(() => expect(requests).toBe(2))
 })
 
+test('the report tab says positions failed in the words of the positions tab and shows its tables after the retry', async () => {
+  let requests = 0
+  server.use(
+    http.get('*/api/applicants', () => HttpResponse.json(createSeedApplicants(12))),
+    http.get('*/api/positions', () => {
+      requests += 1
+      return requests === 1
+        ? HttpResponse.json({ message: 'fail' }, { status: 503 })
+        : HttpResponse.json(SEED_POSITIONS)
+    }),
+  )
+  render(
+    <QueryClientProvider
+      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+    >
+      <App />
+    </QueryClientProvider>,
+  )
+  await screen.findByRole('table', { name: '지원자 목록' })
+  fireEvent.click(
+    within(screen.getByRole('navigation', { name: '주 메뉴' })).getByRole('button', {
+      name: '리포트',
+    }),
+  )
+  const notice = await screen.findByRole('alert')
+  expect(notice).toHaveTextContent('포지션 정보를 불러오지 못했습니다.')
+  // Without positions neither table is drawn: the stage table alone would read as the whole report.
+  expect(screen.queryByRole('table')).not.toBeInTheDocument()
+  fireEvent.click(within(notice).getByRole('button', { name: '다시 시도' }))
+  const positions = await screen.findByRole('table', { name: '포지션' })
+  expect(within(positions).getAllByRole('row')).toHaveLength(SEED_POSITIONS.length + 1)
+  expect(screen.getByRole('table', { name: '단계' })).toBeInTheDocument()
+})
+
 test('opens the detail from a unique applicant card and moves focus into the mobile-safe dialog', async () => {
   window.history.replaceState(null, '', '/?mine=0')
   renderApp([

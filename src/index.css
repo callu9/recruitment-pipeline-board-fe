@@ -74,6 +74,8 @@
   --color-brand-hover: #4338ca;
   --color-brand-bg: #eef2ff;
   --color-brand-text: #4338ca;
+  /* The in-progress piece of a report bar, between the accent (passed) and the label gray (ended). */
+  --color-brand-soft: #a5b4fc;
   /* Red is for late, unmet and failed; amber is for today only. */
   --color-late-bg: #fef2f2;
   --color-late-text: #b91c1c;

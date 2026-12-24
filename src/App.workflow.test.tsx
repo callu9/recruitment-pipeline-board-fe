@@ -842,6 +842,39 @@ test('PR review R2: leaving positions asks before discarding a position draft th
     confirm.mockRestore()
   }
 })
+test('a position name in the report opens its applicants like 지원자 보기, asking first before a draft that could not be stored', async () => {
+  await start()
+  const { id, title } = SEED_POSITIONS[0]!
+  const nav = within(screen.getByRole('navigation', { name: '주 메뉴' }))
+  const storage = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+    throw new DOMException('full', 'QuotaExceededError')
+  })
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
+  try {
+    // The intake form keeps what was typed behind its closed dialog.
+    change(openForm('지원 접수'), '지원자 이름', '유실 금지')
+    fireEvent.keyDown(screen.getByRole('dialog', { name: '지원 접수 및 가져오기' }), {
+      key: 'Escape',
+    })
+    fireEvent.click(nav.getByRole('button', { name: '리포트' }))
+    const name = within(await screen.findByRole('table', { name: '포지션' })).getByRole('button', {
+      name: title,
+    })
+    confirm.mockClear()
+    confirm.mockReturnValue(false)
+    fireEvent.click(name)
+    expect(confirm).toHaveBeenCalledTimes(1)
+    expect(nav.getByRole('button', { name: '리포트' })).toHaveAttribute('aria-current', 'page')
+    confirm.mockReturnValue(true)
+    fireEvent.click(name)
+    expect(nav.getByRole('button', { name: /^지원자/ })).toHaveAttribute('aria-current', 'page')
+    const search = new URLSearchParams(window.location.search)
+    expect([search.get('position'), search.get('mine')]).toEqual([id, '0'])
+  } finally {
+    storage.mockRestore()
+    confirm.mockRestore()
+  }
+})
 test('PR review R2: visiting an empty archive does not reset the applicants page', async () => {
   saveApplicants(createSeedApplicants(45))
   window.history.replaceState(null, '', '?layout=table&mine=0&closed=1&page=2&size=20')

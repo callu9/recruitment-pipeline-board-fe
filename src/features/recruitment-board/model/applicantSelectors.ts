@@ -68,7 +68,7 @@ export function shortDate(value: string) {
   return getLocalDateString(value).slice(5).replace('-', '.')
 }
 
-const dayNumber = (date: string) => {
+export const dayNumber = (date: string) => {
   const [y, m, d] = getLocalDateString(date).split('-').map(Number)
   return Date.UTC(y, m - 1, d) / 86400000
 }

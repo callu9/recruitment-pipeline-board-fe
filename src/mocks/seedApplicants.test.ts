@@ -9,7 +9,6 @@ import {
   STAGES,
 } from '../features/recruitment-board/model/stages'
 import { getApplicantWork } from '../features/recruitment-board/model/applicantWork'
-import { getRecruitmentInsights } from '../features/recruitment-board/model/recruitmentInsights'
 import {
   getStageCounts,
   getWorkDueDates,
@@ -343,13 +342,5 @@ describe('createSeedApplicants', () => {
     for (const { status, deadline } of createSeedPositions(today)) {
       expect(status === 'CLOSED' ? deadline < today : deadline > today).toBe(true)
     }
-  })
-
-  test('gives the report tab transitions and non-negative dwell days', () => {
-    const insights = getRecruitmentInsights(createSeedApplicants(undefined, '2026-12-22'))
-
-    expect(insights.transitions.length).toBeGreaterThan(0)
-    expect(insights.dwellDays.length).toBeGreaterThan(0)
-    expect(insights.dwellDays.every(({ days }) => days >= 0)).toBe(true)
   })
 })

@@ -1628,13 +1628,258 @@ details[open] > .operationSummary svg {
   animation: pop var(--duration-float) var(--ease);
 }
 
-.todayGrid,
-.reportCards {
+/* Report tab: each position against its goal, then the stages as a funnel. Sizes, gaps, corners and colors are tokens; the raw values left are 1px lines, the 2px gaps and corners of the seat, bar and legend marks, and column widths. */
+.report {
   display: grid;
-  gap: 14px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-5);
+  line-height: var(--line-height-sm);
 }
+.report > section {
+  padding: var(--space-4) var(--space-5);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+  animation: rise var(--duration-card) var(--ease) backwards;
+}
+.report > section + section {
+  animation-delay: 50ms;
+}
+.report header {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  margin-bottom: var(--space-3);
+}
+.report h3 {
+  margin: 0;
+  font-size: var(--font-size-md);
+  line-height: var(--line-height-md);
+}
+.report header p,
+.report thead th,
+.report small,
+.reportLegend {
+  font-size: var(--font-size-xs);
+  line-height: var(--line-height-xs);
+}
+.report header p,
+.report thead th,
+.report small {
+  color: var(--color-text-label);
+  font-weight: var(--font-weight-regular);
+}
+.report header p {
+  margin: 0;
+}
+.report header p,
+.report table {
+  font-variant-numeric: tabular-nums;
+}
+.report table {
+  width: 100%;
+  table-layout: fixed;
+  /* A long name or reason without spaces breaks inside its column instead of pushing the page sideways. */
+  overflow-wrap: break-word;
+}
+.report th {
+  text-align: left;
+}
+/* Text for one width: .reportWide shows from 760px only, .reportNarrow below it only. */
+.reportNarrow {
+  display: none;
+}
+
+/* Positions: name and team, deadline, hired of the goal, then who waits in each stage. */
+.reportPositions thead th {
+  height: var(--height-xs);
+  padding: 0 var(--space-2) var(--space-2) 0;
+}
+.reportPositions thead th:nth-child(1) {
+  width: 28%;
+}
+.reportPositions thead th:nth-child(2) {
+  width: 12%;
+}
+.reportPositions thead th:nth-child(3) {
+  width: 18%;
+}
+.reportPositions tbody :is(th, td) {
+  padding: var(--space-3) var(--space-2) var(--space-3) 0;
+  border-top: 1px solid var(--color-border);
+  font-weight: var(--font-weight-regular);
+}
+.reportPositions tbody tr {
+  transition: background var(--duration-float);
+}
+.reportPositions tbody tr:hover {
+  background: var(--color-canvas);
+}
+.reportPositions button {
+  max-width: 100%;
+  font-weight: var(--font-weight-semibold);
+  text-align: left;
+  text-decoration: underline transparent;
+  text-underline-offset: var(--space-1);
+  cursor: pointer;
+  transition: text-decoration-color var(--duration-float);
+}
+.reportPositions button:hover {
+  text-decoration-color: currentColor;
+}
+/* The press of the shared Button (1px down). */
+@media (prefers-reduced-motion: no-preference) {
+  .reportPositions button:active {
+    translate: 0 1px;
+  }
+}
+.reportPositions small {
+  display: block;
+}
+/* A seat per person of the goal, filled for each one hired. */
+.reportFill {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  white-space: nowrap;
+}
+.reportFill span {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  min-width: 0;
+}
+.reportFill i {
+  flex: none;
+  width: var(--space-4);
+  height: var(--space-2);
+  border-radius: 2px;
+  background: var(--color-border);
+}
+.reportFill i[data-filled] {
+  background: var(--color-brand);
+}
+.reportPositions td[data-empty] {
+  color: var(--color-text-label);
+}
+/* The longest stay next to the count; red once it is late. */
+.reportPositions td > span {
+  margin-left: var(--space-1);
+  color: var(--color-text-label);
+  font-size: var(--font-size-xs);
+}
+.reportPositions td > span[data-late] {
+  display: inline-block;
+  padding: 0 var(--space-1);
+  border-radius: var(--radius-sm);
+  color: var(--color-late-text);
+  font-weight: var(--font-weight-medium);
+  background: var(--color-late-bg);
+}
+
+/* Stages: 88px of name, the bar, two 72px numbers and 176px of reasons, 16px apart. */
+.reportLegend {
+  display: flex;
+  gap: var(--space-4);
+  margin-left: auto;
+  color: var(--color-text-muted);
+}
+.reportLegend li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  white-space: nowrap;
+}
+.reportLegend i {
+  width: var(--space-2);
+  height: var(--space-2);
+  border-radius: 2px;
+}
+.report [data-part='passed'] {
+  background: var(--color-brand);
+}
+.report [data-part='active'] {
+  background: var(--color-brand-soft);
+}
+.report [data-part='ended'] {
+  background: var(--color-text-label);
+}
+.reportStages :is(th, td) {
+  padding: var(--space-2) var(--space-4) var(--space-2) 0;
+}
+.reportStages :is(th, td):last-child {
+  padding-right: 0;
+}
+.reportStages thead th:nth-child(1) {
+  width: calc(88px + var(--space-4));
+}
+.reportStages thead th:nth-child(3),
+.reportStages thead th:nth-child(4) {
+  width: calc(72px + var(--space-4));
+}
+.reportStages thead th:nth-child(5) {
+  width: 176px;
+}
+.reportStages tbody :is(th, td) {
+  border-top: 1px solid var(--color-border);
+}
+.reportStages tbody th {
+  font-weight: var(--font-weight-semibold);
+}
+.reportStages td:last-child {
+  color: var(--color-text-muted);
+}
+/* One bar per stage: its length is the stage's share of the fullest one, its pieces the people in it. */
+.reportBar {
+  display: flex;
+  gap: 2px;
+  width: calc(var(--share) * 100%);
+  min-width: max-content;
+  height: var(--height-xs);
+  animation: reveal var(--duration-card) var(--ease) backwards;
+}
+.reportStages tr:nth-child(2) .reportBar {
+  animation-delay: 50ms;
+}
+.reportStages tr:nth-child(3) .reportBar {
+  animation-delay: 100ms;
+}
+.reportBar i {
+  display: flex;
+  flex: var(--count) 1 0%;
+  align-items: center;
+  padding-left: var(--space-2);
+  color: var(--color-surface);
+  font-size: var(--font-size-xs);
+  font-style: normal;
+  font-weight: var(--font-weight-medium);
+}
+/* Room after the number: a narrow piece stays as wide as its number needs. */
+.reportBar i::after {
+  flex: none;
+  width: var(--space-2);
+  content: '';
+}
+.reportBar i:last-child {
+  border-radius: 0 var(--space-1) var(--space-1) 0;
+}
+.reportBar [data-part='active'] {
+  color: var(--color-text);
+}
+/* A bar draws in from the left. */
+@keyframes reveal {
+  from {
+    clip-path: inset(0 100% 0 0);
+  }
+  to {
+    clip-path: inset(0);
+  }
+}
+
 .todayGrid {
+  display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
 }
 .queueSection,
 .unscheduled {
@@ -2077,5 +2322,98 @@ textarea:focus-visible {
   }
   .resultChoice span {
     padding: 0;
+  }
+  /* Report: 16px inside a card, no 마감 column and no seats, the days under the count, and a stage as its name and numbers over its bar and reasons. */
+  .report > section {
+    padding: var(--space-4);
+  }
+  .report header {
+    flex-wrap: wrap;
+    row-gap: var(--space-2);
+  }
+  .reportLegend {
+    width: 100%;
+    margin-left: 0;
+  }
+  .reportWide,
+  .reportFill span,
+  .reportPositions :is(th, td):nth-child(2) {
+    display: none;
+  }
+  .reportNarrow {
+    display: inline;
+  }
+  .reportPositions thead th {
+    white-space: nowrap;
+  }
+  .reportPositions thead th:nth-child(1) {
+    width: 36%;
+  }
+  .reportPositions td > span,
+  .reportPositions td > span[data-late] {
+    display: block;
+    width: max-content;
+    margin-left: 0;
+  }
+  /* The badge's own padding: its number lines up under the count. */
+  .reportPositions td > span[data-late] {
+    margin-left: calc(var(--space-1) * -1);
+  }
+  .reportStages {
+    display: block;
+  }
+  /* The headings stay for screen readers. */
+  .reportStages thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    white-space: nowrap;
+    clip-path: inset(50%);
+  }
+  /* One grid for all rows: the two numbers line up down the card. */
+  .reportStages tbody {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    column-gap: var(--space-4);
+  }
+  .reportStages tbody tr {
+    display: grid;
+    grid-template-columns: subgrid;
+    grid-column: 1 / -1;
+    border-top: 1px solid var(--color-border);
+  }
+  .reportStages tbody :is(th, td) {
+    display: block;
+    padding: var(--space-2) 0;
+    border-top: 0;
+  }
+  .reportStages tbody th {
+    grid-area: 1 / 1;
+  }
+  .reportStages tbody td:nth-child(2) {
+    grid-area: 2 / 1 / auto / -1;
+    padding: 0;
+  }
+  .reportStages tbody td:nth-child(3) {
+    grid-area: 1 / 2;
+    color: var(--color-text-muted);
+  }
+  .reportStages tbody td:nth-child(4) {
+    grid-area: 1 / 3;
+    color: var(--color-text-muted);
+  }
+  .reportStages tbody td:nth-child(5) {
+    grid-area: 3 / 1 / auto / -1;
+    font-size: var(--font-size-xs);
+    line-height: var(--line-height-xs);
+  }
+  .reportBar i {
+    justify-content: center;
+    padding-left: 0;
+  }
+  /* Centered, a piece needs no room beside its number. */
+  .reportBar i::after {
+    content: none;
   }
 }
