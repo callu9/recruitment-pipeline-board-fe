@@ -16,7 +16,10 @@ import {
   getLocalDateString,
   STAGE_EVALUATION_TYPES,
 } from './features/recruitment-board/model/stages'
-import { isRecruiting } from './features/recruitment-board/model/workspaceSelectors'
+import {
+  getTodayActionableApplicants,
+  isRecruiting,
+} from './features/recruitment-board/model/workspaceSelectors'
 import { positionsQueryKey } from './features/recruitment-board/api/usePositionsQuery'
 import { resetMockApiTestConfig, setMockApiTestConfig } from './mocks/mockConfig'
 import { createSeedApplicants as seedApplicants, SEED_POSITIONS } from './mocks/seedApplicants'
@@ -298,14 +301,102 @@ test('keeps the header and tabs when applicants fail to load', async () => {
   expect(screen.getByRole('button', { name: '다시 시도' })).toBeEnabled()
 })
 
-test('shows summary metrics only on the today tab', async () => {
-  renderApp()
-  await screen.findByRole('table', { name: '지원자 목록' })
-  const nav = within(screen.getByRole('navigation', { name: '주 메뉴' }))
-  fireEvent.click(nav.getByRole('button', { name: /^캘린더/ }))
+// Applicants with an evaluation to write, due on the given days from today: what the today tab lists.
+const dueEvaluations = (days: Array<[number, Applicant['owner']]>): Applicant[] =>
+  createSeedApplicants(days.length).map((applicant, index) => {
+    const due = new Date()
+    due.setDate(due.getDate() + days[index]![0])
+    return {
+      ...applicant,
+      stage: 'DOCUMENT_REVIEW' as const,
+      owner: days[index]![1],
+      dueDate: undefined,
+      schedule: null,
+      followUps: [],
+      evaluations: [
+        {
+          id: `evaluation-${applicant.id}`,
+          type: 'SCREEN' as const,
+          status: 'PENDING' as const,
+          dueDate: getLocalDateString(due),
+          reviewer: '김하나' as const,
+          active: true,
+        },
+      ],
+    }
+  })
+
+test('the today tab is one list in 지연, 오늘 and 예정 without summary cards, and its count is the acting user\'s own', async () => {
+  window.history.replaceState(null, '', '/?view=today')
+  const applicants = dueEvaluations([
+    [-2, '김하나'],
+    [0, '이서준'],
+    [3, '김하나'],
+    [-1, '이서준'],
+  ])
+  renderApp(applicants)
+  const table = () => within(screen.getByRole('table', { name: '오늘 할 일' }))
+  const groups = () => table().getAllByRole('rowheader').map((group) => group.textContent)
+  await waitFor(() => expect(groups()).toEqual(['지연1', '예정1']))
   expect(screen.queryByRole('region', { name: '요약 지표' })).not.toBeInTheDocument()
-  fireEvent.click(nav.getByRole('button', { name: /^오늘 할 일/ }))
-  expect(screen.getByRole('region', { name: '요약 지표' })).toBeInTheDocument()
+  expect(screen.getByRole('heading', { level: 2, name: '오늘 할 일' })).toHaveClass('sr-only')
+  const nav = within(screen.getByRole('navigation', { name: '주 메뉴' }))
+  const owners = within(screen.getByRole('group', { name: '담당자' }))
+  expect(nav.getByRole('button', { name: /^오늘 할 일/ })).toHaveTextContent('2명')
+  expect(owners.getByRole('button', { name: /^내 담당/ })).toHaveAttribute('aria-pressed', 'true')
+  expect(owners.getByRole('button', { name: /^내 담당/ })).toHaveTextContent('내 담당2')
+  expect(owners.getByRole('button', { name: /^전체/ })).toHaveTextContent('전체4')
+
+  fireEvent.click(owners.getByRole('button', { name: /^전체/ }))
+  expect(groups()).toEqual(['지연2', '오늘1', '예정1'])
+  // By date in a group: two days late before one day late.
+  expect(
+    table()
+      .getAllByRole('button', { name: /^지원자 상세 보기:/ })
+      .map((name) => name.textContent),
+  ).toEqual([applicants[0]!.name, applicants[3]!.name, applicants[1]!.name, applicants[2]!.name])
+  expect(table().getByRole('row', { name: new RegExp(applicants[0]!.name) })).toHaveTextContent(
+    '2일 지연',
+  )
+  // The same value as the applicants tab's 내 담당만, and the tab still counts the user's own.
+  expect(new URLSearchParams(window.location.search).get('mine')).toBe('0')
+  expect(nav.getByRole('button', { name: /^오늘 할 일/ })).toHaveTextContent('2명')
+  fireEvent.change(screen.getByLabelText('사용자'), { target: { value: '이서준' } })
+  expect(nav.getByRole('button', { name: /^오늘 할 일/ })).toHaveTextContent('2명')
+  fireEvent.change(screen.getByLabelText('사용자'), { target: { value: '박민지' } })
+  expect(nav.getByRole('button', { name: /^오늘 할 일/ })).toHaveTextContent('0명')
+  fireEvent.click(owners.getByRole('button', { name: /^내 담당/ }))
+  expect(screen.queryByRole('table', { name: '오늘 할 일' })).not.toBeInTheDocument()
+  expect(screen.getByText('할 일이 없습니다.')).toBeInTheDocument()
+  fireEvent.click(nav.getByRole('button', { name: /^지원자/ }))
+  expect(filterBox('내 담당만')).toBeChecked()
+})
+
+test('a today row opens the detail from its name or anywhere on it, its work opens that work, and focus returns to what was pressed', async () => {
+  window.history.replaceState(null, '', '/?view=today')
+  const [applicant] = dueEvaluations([[0, '김하나']])
+  renderApp([applicant!])
+  const name = await screen.findByRole('button', { name: /^지원자 상세 보기:/ })
+  const row = name.closest('tr')!
+  // A press on the row, outside its buttons, is a press on the name.
+  fireEvent.click(within(row).getByText('오늘'))
+  expect(screen.getByRole('dialog', { name: new RegExp(applicant!.name) })).toBeInTheDocument()
+  closeDetail()
+  expect(document.activeElement).toBe(name)
+  // The work is its own button: the row does not open the detail a second time.
+  const work = within(row).getByRole('button', { name: /^평가 작성:/ })
+  fireEvent.click(work)
+  await waitFor(() =>
+    expect(document.activeElement?.closest('[data-work-target="evaluation"]')).not.toBeNull(),
+  )
+  expect(screen.getAllByRole('dialog')).toHaveLength(1)
+  closeDetail()
+  expect(document.activeElement).toBe(work)
+  // Selecting text in a row is not a press on it.
+  const selection = window.getSelection()!
+  selection.selectAllChildren(within(row).getByText('오늘'))
+  fireEvent.click(within(row).getByText('오늘'))
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
 })
 
 test('orders calendar week buttons as previous, today, next', async () => {
@@ -393,7 +484,7 @@ test('offers exactly destination and rejection stages and requires a rejection r
   expect(within(detail).queryByRole('group', { name: '현재 채용 단계' })).not.toBeInTheDocument()
 })
 
-test('reveals every Today queue item instead of silently clipping after eight', async () => {
+test('lists every applicant of the today tab instead of silently clipping after eight', async () => {
   const today = getLocalDateString()
   const applicants = createSeedApplicants(30).map((applicant) => ({
     ...applicant,
@@ -412,8 +503,12 @@ test('reveals every Today queue item instead of silently clipping after eight', 
   renderApp(applicants)
   await screen.findByRole('table', { name: '지원자 목록' })
   fireEvent.click(screen.getByRole('button', { name: /^오늘 할 일/ }))
-  expect(screen.getAllByText('30').length).toBeGreaterThan(0)
-  expect(screen.getAllByRole('button', { name: /상세 보기:/ }).length).toBeGreaterThan(8)
+  const listed = getTodayActionableApplicants(applicants, today)
+  expect(listed.length).toBeGreaterThan(8)
+  expect(
+    screen.getAllByRole('button', { name: /^지원자 상세 보기:/ }).map((name) => name.textContent),
+  ).toEqual(expect.arrayContaining(listed.map(({ name }) => name)))
+  expect(screen.getAllByRole('button', { name: /^지원자 상세 보기:/ })).toHaveLength(listed.length)
 })
 
 test('shows a positions retry error from Applicants rather than silently hiding position data', async () => {
@@ -557,7 +652,7 @@ test('exposes Today, Calendar, and Positions operations views', async () => {
 
   fireEvent.click(screen.getByRole('button', { name: /^오늘 할 일/ }))
   expect(screen.getByRole('heading', { name: '오늘 할 일' })).toBeInTheDocument()
-  expect(screen.getByText('평가 작성 필요')).toBeInTheDocument()
+  expect(screen.getByRole('table', { name: '오늘 할 일' })).toBeInTheDocument()
   expect(screen.getAllByRole('button', { name: /상세 보기:/ }).length).toBeGreaterThan(0)
   expect(screen.queryByRole('button', { name: '평가 열기' })).not.toBeInTheDocument()
   expect(screen.queryByRole('button', { name: '일정 등록' })).not.toBeInTheDocument()
@@ -909,7 +1004,7 @@ test('resets same-count searches and preserves tab context', async () => {
   fireEvent.change(screen.getByLabelText('페이지당 표시'), { target: { value: '50' } })
   fireEvent.click(screen.getByRole('button', { name: '다음 페이지' }))
   fireEvent.click(screen.getByRole('button', { name: /^오늘 할 일/ }))
-  expect(screen.getAllByRole('button', { name: /상세 보기:/ }).length).toBeGreaterThan(50)
+  expect(screen.getByRole('table', { name: '오늘 할 일' })).toBeInTheDocument()
   fireEvent.click(
     within(screen.getByRole('navigation', { name: '주 메뉴' })).getByRole('button', {
       name: /^지원자/,
@@ -1164,7 +1259,7 @@ test('allows page navigation while pending, blocks the same ID, and rolls back o
   expect(app.applicantRequests()).toBe(1)
 }, 15_000)
 
-test('counts applicants in recruiting in the position strip and keeps full metrics on the today tab', async () => {
+test('counts applicants in recruiting in the position strip', async () => {
   const applicants = createSeedApplicants(240)
   renderApp(applicants)
   await screen.findByRole('table', { name: '지원자 목록' })
@@ -1177,8 +1272,6 @@ test('counts applicants in recruiting in the position strip and keeps full metri
       name: /^전체 포지션/,
     }),
   ).toHaveTextContent(`진행 ${applicants.filter(isRecruiting).length}`)
-  fireEvent.click(screen.getByRole('button', { name: /^오늘 할 일/ }))
-  expect(screen.getByRole('region', { name: '요약 지표' })).toBeInTheDocument()
 })
 
 test('archive: keeps advanced filters effective when collapsed and restores focus after the last chip removal', async () => {

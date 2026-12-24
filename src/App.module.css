@@ -78,33 +78,6 @@
 .workspaceBody {
   padding: var(--space-5) var(--gutter) var(--space-7);
 }
-.metrics {
-  display: grid;
-  grid-template-columns: repeat(5, 1fr);
-  gap: 12px;
-  margin: 6px 0 22px;
-}
-.metric {
-  min-width: 0;
-  padding: 16px 18px;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  background: var(--background);
-}
-.metric p,
-.metric span {
-  display: block;
-  margin: 0;
-  color: var(--muted-foreground);
-  font-size: 12px;
-  font-weight: 700;
-}
-.metric strong {
-  display: block;
-  margin: 7px 0 3px;
-  font-size: 25px;
-  letter-spacing: -0.05em;
-}
 .view {
   min-width: 0;
 }
@@ -160,28 +133,10 @@
 .positionsTable td small {
   margin-top: 3px;
 }
-.nameButton {
-  display: grid;
-  gap: 3px;
-  padding: 0;
-  border: 0;
-  color: var(--foreground);
-  text-align: left;
-  font: inherit;
-  background: transparent;
-  cursor: pointer;
-}
-.nameButton strong {
-  font-size: 13px;
-}
-.nameButton span,
 .positionsTable td small {
   display: block;
   color: var(--muted-foreground);
   font-size: 12px;
-}
-.nameButton:hover strong {
-  text-decoration: underline;
 }
 .pill {
   display: inline-flex;
@@ -1715,21 +1670,32 @@ details[open] > .operationSummary svg {
 .reportPositions tbody tr:hover {
   background: var(--color-canvas);
 }
-.reportPositions button {
+/* A name that opens something, here and in the tables of the other tabs: underlined on hover. */
+.reportPositions button,
+.nameButton,
+.workButton {
   max-width: 100%;
-  font-weight: var(--font-weight-semibold);
   text-align: left;
   text-decoration: underline transparent;
   text-underline-offset: var(--space-1);
   cursor: pointer;
   transition: text-decoration-color var(--duration-float);
 }
-.reportPositions button:hover {
+.reportPositions button,
+.nameButton {
+  font-weight: var(--font-weight-semibold);
+}
+.reportPositions button:hover,
+.nameButton:hover,
+.workButton:hover {
   text-decoration-color: currentColor;
 }
 /* The press of the shared Button (1px down). */
 @media (prefers-reduced-motion: no-preference) {
-  .reportPositions button:active {
+  .reportPositions button:active,
+  .nameButton:active,
+  .workButton:active,
+  .segments button:active {
     translate: 0 1px;
   }
 }
@@ -1876,12 +1842,144 @@ details[open] > .operationSummary svg {
   }
 }
 
-.todayGrid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 14px;
+/* Today, calendar, positions and archive tabs: a toolbar over one card. The root is .pipeline too, for its gap and 32px controls. Sizes, gaps, corners and colors are tokens; the raw values left are 1px lines, the 2px inset of the segments and column widths. */
+.tabView {
+  font-variant-numeric: tabular-nums;
 }
-.queueSection,
+/* Shown at one width only: .wideOnly from 760px, .narrowOnly below it. */
+.tabView .narrowOnly {
+  display: none;
+}
+/* A row of buttons with one pressed: 내 담당 | 전체. */
+.segments {
+  display: flex;
+  flex: none;
+  padding: 2px;
+  border-radius: var(--radius-md);
+  background: var(--color-lane);
+}
+.segments button {
+  height: var(--height-sm);
+  padding: 0 var(--space-3);
+  border-radius: var(--radius-sm);
+  color: var(--color-text-muted);
+  font-weight: var(--font-weight-medium);
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background var(--duration-float),
+    box-shadow var(--duration-float),
+    color var(--duration-float);
+}
+.segments button:hover {
+  color: var(--color-text);
+}
+.segments button[aria-pressed='true'] {
+  color: var(--color-text);
+  background: var(--color-surface);
+  box-shadow:
+    var(--shadow-card),
+    0 0 0 1px var(--color-border);
+}
+.tabCard {
+  overflow: hidden;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+  animation: rise var(--duration-card) var(--ease) backwards;
+}
+.tabEmpty {
+  display: grid;
+  place-items: center;
+  min-height: calc(var(--space-7) * 4);
+  color: var(--color-text-label);
+}
+/* Tables of the tabs: 40px of headings, 56px rows, 24px at both ends, the last column to the right. */
+.tabCard table {
+  width: 100%;
+  table-layout: fixed;
+}
+.tabCard th {
+  height: var(--height-row);
+  padding: 0 var(--space-2);
+  color: var(--color-text-label);
+  font-size: var(--font-size-xs);
+  line-height: var(--line-height-xs);
+  font-weight: var(--font-weight-regular);
+  text-align: left;
+}
+.tabCard td {
+  height: calc(var(--height-row) + var(--space-4));
+  padding: var(--space-2);
+  border-top: 1px solid var(--color-border);
+}
+.tabCard :is(th, td):first-child {
+  padding-left: var(--space-5);
+}
+.tabCard :is(th, td):last-child {
+  padding-right: var(--space-5);
+  text-align: right;
+}
+.tabCard small,
+.segments small {
+  color: var(--color-text-label);
+  font-size: var(--font-size-xs);
+  line-height: var(--line-height-xs);
+  font-weight: var(--font-weight-regular);
+}
+.tabCard small {
+  display: block;
+}
+.segments small {
+  margin-left: var(--space-1);
+}
+.faint {
+  color: var(--color-text-label);
+}
+/* Applicant rows of the today tab and the archive: name, position and team, what the row is about, owner, date. */
+.peopleTable col:nth-child(1) {
+  width: 18%;
+}
+.peopleTable col:nth-child(2) {
+  width: 24%;
+}
+.peopleTable col:nth-child(4) {
+  width: 14%;
+}
+.peopleTable col:nth-child(5) {
+  width: 12%;
+}
+/* The heading row of a group: 지연 in red, its count beside it. */
+.tabCard .groupRow th {
+  padding-block: var(--space-2);
+  border-top: 1px solid var(--color-border);
+  color: var(--color-text);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-sm);
+  font-weight: var(--font-weight-semibold);
+  text-align: start;
+  background: var(--color-canvas);
+}
+.tabCard .groupRow[data-late] th {
+  color: var(--color-late-text);
+}
+.tabCard tbody:first-of-type .groupRow th {
+  border-top: 0;
+}
+.tabCard .groupRow small {
+  display: inline;
+  margin-left: var(--space-1);
+}
+/* A row that opens its applicant wherever it is pressed. A row that comes in fades in. */
+.pressRow {
+  cursor: pointer;
+  transition: background var(--duration-float);
+  animation: fade var(--duration-float) ease-out;
+}
+.pressRow:hover {
+  background: var(--color-canvas);
+}
+
 .unscheduled {
   padding: 16px;
   border: 1px solid var(--border);
@@ -1899,28 +1997,6 @@ details[open] > .operationSummary svg {
   margin: 0;
   font-size: 13px;
   letter-spacing: -0.02em;
-}
-.queue {
-  display: grid;
-  gap: 4px;
-}
-.queueItem {
-  display: flex;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 10px 0;
-  border-top: 1px solid var(--border);
-}
-.queueItem:first-child {
-  border-top: 0;
-}
-.queueMeta {
-  display: grid;
-  justify-items: end;
-  gap: 5px;
-  color: var(--muted-foreground);
-  font-size: 12px;
-  white-space: nowrap;
 }
 .calendarFilters {
   display: flex;
@@ -2155,12 +2231,6 @@ textarea:focus-visible {
 }
 
 @media (max-width: 900px) {
-  .metrics {
-    grid-template-columns: repeat(3, 1fr);
-  }
-  .todayGrid {
-    grid-template-columns: 1fr;
-  }
   .calendarGrid {
     grid-template-columns: repeat(7, 125px);
   }
@@ -2177,16 +2247,6 @@ textarea:focus-visible {
   }
 }
 @media (max-width: 560px) {
-  .metrics {
-    grid-template-columns: repeat(2, 1fr);
-    gap: 8px;
-  }
-  .metric {
-    padding: 12px;
-  }
-  .metric strong {
-    font-size: 21px;
-  }
   .viewHeader {
     align-items: flex-start;
     flex-direction: column;
@@ -2415,5 +2475,52 @@ textarea:focus-visible {
   /* Centered, a piece needs no room beside its number. */
   .reportBar i::after {
     content: none;
+  }
+  /* The other tabs: the toolbar wraps, and a table row is one line of its narrow cells, 16px from the sides, the date in 80px. */
+  .tabView .toolbar {
+    flex-wrap: wrap;
+  }
+  .tabView .wideOnly {
+    display: none;
+  }
+  .tabView .narrowOnly {
+    display: block;
+  }
+  .tabView span.narrowOnly {
+    display: inline;
+  }
+  .tabCard table,
+  .tabCard tbody {
+    display: block;
+  }
+  .tabCard tr {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    border-top: 1px solid var(--color-border);
+  }
+  .tabCard tbody:first-of-type tr:first-child {
+    border-top: 0;
+  }
+  .tabCard td {
+    flex: 1;
+    min-width: 0;
+    height: auto;
+    padding: var(--space-3) 0;
+    border: 0;
+  }
+  .tabCard td:first-child {
+    flex: 1.2;
+    padding-left: var(--space-4);
+  }
+  .tabCard td:last-child {
+    flex: 0 0 80px;
+    padding-right: var(--space-4);
+  }
+  .tabCard .groupRow th {
+    flex: 1;
+    height: auto;
+    padding: var(--space-2) var(--space-4);
+    border: 0;
   }
 }

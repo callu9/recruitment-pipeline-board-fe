@@ -1,146 +1,131 @@
-import { getApplicantWork, type ApplicantWorkTarget } from '../model/applicantWork'
-import { formatWorkspaceDueDate } from '../model/workspaceSelectors'
-import { Button } from '@/components/ui/button'
-import { type ReactNode } from 'react'
 import styles from '../../../App.module.css'
-import { type Applicant } from '../model/applicant.types'
-import {
-  getCurrentPendingEvaluation,
-  getMissingEvaluations,
-  getTodayActionableApplicants,
-  getDueOfferResponses,
-  getDueStartConfirmations,
-  getWorkDueDates,
-  isPendingFollowUp,
-  getTodayInterviews,
-  getUnscheduledApplicants,
-  isOverdue,
-  isRecruiting,
-} from '../model/workspaceSelectors'
-import { StatusPill } from './StatusPill'
-import { dateLabel, fullDateLabel, accessibleApplicantName } from '../model/viewLabels'
+import { type Applicant, type Position } from '../model/applicant.types'
+import { getTodayGroups } from '../model/applicantSelectors'
+import { type ApplicantWorkTarget } from '../model/applicantWork'
+import { accessibleApplicantName } from '../model/viewLabels'
+import { getTodayActionableApplicants } from '../model/workspaceSelectors'
+import { PressRow } from './PressRow'
+import { OwnerSwitch } from './Segments'
+import { DueTag } from './StatusPill'
 
 export function TodayView({
   applicants,
+  positions,
+  actor,
+  mine,
+  onMineChange,
   onSelect,
   today,
 }: {
   applicants: Applicant[]
+  positions: Position[]
+  /** The acting user: 내 담당 keeps this owner's applicants. */
+  actor: string
+  mine: boolean
+  onMineChange: (mine: boolean) => void
   onSelect: (id: string, trigger?: HTMLButtonElement, target?: ApplicantWorkTarget) => void
   today: string
 }) {
-  const interviews = getTodayInterviews(applicants, today)
-  const evaluations = getMissingEvaluations(applicants)
-  const overdue = applicants.filter((applicant) => isOverdue(applicant, today))
-  const unscheduled = getUnscheduledApplicants(applicants)
-  const actionable = getTodayActionableApplicants(applicants, today)
-  // A queue with a single kind of work opens that work; mixed queues use the applicant's overall next action.
-  const queue = (
-    title: string,
-    items: Applicant[],
-    meta: (applicant: Applicant) => ReactNode = (applicant) =>
-      formatWorkspaceDueDate(getWorkDueDates(applicant)[0], isRecruiting(applicant), today),
-    work?: { label: string; target: ApplicantWorkTarget },
-  ) => (
-    <section className={styles.queueSection}>
-      <div className={styles.sectionHeading}>
-        <h3>{title}</h3>
-        <StatusPill>{items.length}명</StatusPill>
+  const everyone = getTodayActionableApplicants(applicants, today)
+  const own = everyone.filter((applicant) => applicant.owner === actor)
+  const groups = getTodayGroups(mine ? own : everyone, today)
+  return (
+    <section className={`${styles.pipeline} ${styles.tabView}`} aria-labelledby="today-heading">
+      <h2 id="today-heading" className="sr-only text-sm">
+        오늘 할 일
+      </h2>
+      <div className={styles.toolbar}>
+        <OwnerSwitch
+          mine={mine}
+          onChange={onMineChange}
+          counts={{ mine: own.length, all: everyone.length }}
+        />
       </div>
-      {items.length === 0 ? (
-        <p className={styles.muted}>현재 항목이 없습니다.</p>
+      {groups.length === 0 ? (
+        <p className={`${styles.tabCard} ${styles.tabEmpty}`}>할 일이 없습니다.</p>
       ) : (
-        <div className={styles.queue}>
-          {items.map((applicant) => {
-            const label = accessibleApplicantName(applicant)
-            const next = work ?? getApplicantWork(applicant, today)
-            return (
-              <div className={styles.queueItem} key={applicant.id}>
-                <div>
-                  <button
-                    type="button"
-                    className={styles.nameButton}
-                    aria-label={`지원자 상세 보기: ${label}`}
-                    onClick={(event) => onSelect(applicant.id, event.currentTarget)}
-                  >
-                    <strong>{applicant.name}</strong>
-                    <span>
-                      {applicant.role} · {applicant.owner ?? '미지정'}
-                    </span>
-                  </button>
-                </div>
-                <div className={styles.queueMeta}>
-                  {meta(applicant)}
-                  {next && (
-                    <Button
-                      type="button"
-                      aria-label={`상세 보기: ${label}`}
-                      onClick={(event) => onSelect(applicant.id, event.currentTarget, next.target)}
-                    >
-                      {next.label}
-                    </Button>
-                  )}
-                </div>
-              </div>
-            )
-          })}
+        <div className={styles.tabCard}>
+          <table className={styles.peopleTable} aria-labelledby="today-heading">
+            <colgroup>
+              <col />
+              <col className={styles.wideOnly} />
+              <col />
+              <col className={styles.wideOnly} />
+              <col />
+            </colgroup>
+            {/* The columns are named for screen readers only: each group has its own heading row. */}
+            <thead className="sr-only">
+              <tr>
+                <th scope="col">지원자</th>
+                <th scope="col">포지션</th>
+                <th scope="col">할 일</th>
+                <th scope="col">담당자</th>
+                <th scope="col">기한</th>
+              </tr>
+            </thead>
+            {groups.map((group) => (
+              <tbody key={group.label}>
+                <tr className={styles.groupRow} data-late={group.label === '지연' || undefined}>
+                  <th colSpan={5} scope="rowgroup">
+                    {group.label}
+                    <small>{group.rows.length}</small>
+                  </th>
+                </tr>
+                {group.rows.map(({ applicant, work, date, interview }) => {
+                  const position = positions.find(({ id }) => id === applicant.positionId)
+                  const title = position?.title ?? applicant.role
+                  const label = accessibleApplicantName(applicant)
+                  return (
+                    <PressRow key={applicant.id}>
+                      <td>
+                        <button
+                          type="button"
+                          className={styles.nameButton}
+                          aria-label={`지원자 상세 보기: ${label}`}
+                          aria-haspopup="dialog"
+                          data-applicant-trigger={applicant.id}
+                          onClick={(event) => onSelect(applicant.id, event.currentTarget)}
+                        >
+                          {applicant.name}
+                        </button>
+                        <small className={styles.narrowOnly}>{title}</small>
+                      </td>
+                      <td className={styles.wideOnly}>
+                        {title}
+                        {position && <small>{position.department}</small>}
+                      </td>
+                      <td>
+                        {work && (
+                          <button
+                            type="button"
+                            className={styles.workButton}
+                            aria-label={`${work.label}: ${label}`}
+                            aria-haspopup="dialog"
+                            onClick={(event) =>
+                              onSelect(applicant.id, event.currentTarget, work.target)
+                            }
+                          >
+                            {work.label}
+                          </button>
+                        )}
+                        {interview && <small>{interview}</small>}
+                      </td>
+                      <td className={styles.wideOnly}>{applicant.owner}</td>
+                      <td>
+                        {date ? (
+                          <DueTag date={date} today={today} />
+                        ) : (
+                          <span className={styles.faint}>–</span>
+                        )}
+                      </td>
+                    </PressRow>
+                  )
+                })}
+              </tbody>
+            ))}
+          </table>
         </div>
       )}
-    </section>
-  )
-  return (
-    <section className={styles.view} aria-labelledby="today-heading">
-      <div className={styles.viewHeader}>
-        <div>
-          <h2 id="today-heading">오늘 할 일</h2>
-        </div>
-        <StatusPill>{actionable.length}명</StatusPill>
-      </div>
-      <div className={styles.todayGrid}>
-        {queue(
-          '오늘 면접',
-          interviews,
-          (applicant) => `${dateLabel(applicant.schedule!.date)} ${applicant.schedule!.startTime}`,
-          { label: '면접 일정 확인', target: '면접 일정 관리' },
-        )}
-        {queue(
-          '평가 작성 필요',
-          evaluations,
-          (applicant) =>
-            formatWorkspaceDueDate(getCurrentPendingEvaluation(applicant)?.dueDate, true, today),
-          { label: '평가 작성', target: 'evaluation' },
-        )}
-        {queue('기한 초과', overdue)}
-        {queue('일정 미정', unscheduled, undefined, {
-          label: '면접 일정 등록',
-          target: '면접 일정 관리',
-        })}
-        {queue(
-          '오퍼 응답 확인',
-          getDueOfferResponses(applicants, today),
-          (applicant) => fullDateLabel(applicant.offer!.responseDueDate),
-          { label: '오퍼 응답 확인', target: '오퍼 관리' },
-        )}
-        {queue(
-          '입사 확인',
-          getDueStartConfirmations(applicants, today),
-          (applicant) => fullDateLabel(applicant.employment!.plannedStartDate),
-          { label: '입사 확인', target: '입사 관리' },
-        )}
-        {queue(
-          '결과 안내·인수인계',
-          applicants.filter((applicant) =>
-            applicant.followUps?.some((task) => isPendingFollowUp(applicant, task)),
-          ),
-        )}
-        {queue(
-          '인재풀 재연락',
-          applicants.filter(
-            (applicant) =>
-              applicant.talentPool && applicant.reconnectDate && applicant.reconnectDate <= today,
-          ),
-        )}
-      </div>
     </section>
   )
 }

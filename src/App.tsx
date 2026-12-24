@@ -32,7 +32,7 @@ import {
   type ApplicantOwner,
   type ApplicantStage,
 } from './features/recruitment-board/model/applicant.types'
-import { getLocalDateString, isHired, STAGES } from './features/recruitment-board/model/stages'
+import { getLocalDateString, STAGES } from './features/recruitment-board/model/stages'
 import {
   EMPTY_FILTERS,
   isArchiveOrTalentPool,
@@ -42,10 +42,7 @@ import {
   paginateApplicants,
   type ApplicantPageSize,
   getCalendarEvents,
-  getMissingEvaluations,
   getTodayActionableApplicants,
-  getTodayInterviews,
-  isRecruiting,
   type WorkspaceFilters,
 } from './features/recruitment-board/model/workspaceSelectors'
 import type { View } from './features/recruitment-board/model/useWorkspaceNavigation'
@@ -56,9 +53,7 @@ import { CalendarView } from './features/recruitment-board/components/CalendarVi
 import { PositionsView } from './features/recruitment-board/components/PositionsView'
 import { IntakeDialog } from './features/recruitment-board/components/IntakeDialog'
 import { MutationToaster } from './features/recruitment-board/components/MutationToaster'
-import { Metric } from './features/recruitment-board/components/Metric'
 import {
-  fullDateLabel,
   stageWithDirection,
   type MoveDetails,
   type PendingConfirmation,
@@ -182,10 +177,6 @@ function App() {
     },
   })
   const selectedApplicant = applicants.find((applicant) => applicant.id === selectedId)
-  const activeApplicants = applicants.filter(isRecruiting)
-  const todayInterviews = getTodayInterviews(applicants, today)
-  const missingEvaluations = getMissingEvaluations(applicants)
-  const todayActionable = getTodayActionableApplicants(applicants, today)
   const visibleApplicants = applicants.filter((applicant) =>
     view === 'archive' ? isArchiveOrTalentPool(applicant) : !applicant.archivedAt,
   )
@@ -340,7 +331,14 @@ function App() {
   }
   const tabs: Array<{ id: View; label: string; count?: number; unit?: string }> = [
     { id: 'applicants', label: '지원자', count: applicants.length, unit: '명' },
-    { id: 'today', label: '오늘 할 일', count: todayActionable.length, unit: '명' },
+    // The today tab counts the acting user's own, whichever of 내 담당 | 전체 is shown.
+    {
+      id: 'today',
+      label: '오늘 할 일',
+      count: getTodayActionableApplicants(applicants, today).filter(({ owner }) => owner === actor)
+        .length,
+      unit: '명',
+    },
     { id: 'calendar', label: '캘린더', count: getCalendarEvents(applicants).length, unit: '건' },
     {
       id: 'positions',
@@ -441,19 +439,6 @@ function App() {
             </Button>
           </div>
         )}
-        {readyView === 'today' && (
-          <section className={styles.metrics} aria-label="요약 지표">
-            <Metric label="전체 지원자" value={applicants.length} />
-            <Metric label="진행 중" value={activeApplicants.length} />
-            <Metric
-              label="오늘 면접"
-              value={todayInterviews.length}
-              detail={fullDateLabel(today)}
-            />
-            <Metric label="평가 대기" value={missingEvaluations.length} />
-            <Metric label="최종합격" value={applicants.filter(isHired).length} />
-          </section>
-        )}
         {readyView === 'positions' && (
           <RecruitmentManagement
             actor={actor}
@@ -517,7 +502,15 @@ function App() {
           />
         )}
         {readyView === 'today' && (
-          <TodayView applicants={applicants} onSelect={selectApplicant} today={today} />
+          <TodayView
+            applicants={applicants}
+            positions={positions}
+            actor={actor}
+            mine={filters.mine}
+            onMineChange={(mine) => updateFilters({ ...filters, mine })}
+            onSelect={selectApplicant}
+            today={today}
+          />
         )}
         {readyView === 'calendar' && (
           <CalendarView applicants={applicants} onSelect={selectApplicant} today={today} />

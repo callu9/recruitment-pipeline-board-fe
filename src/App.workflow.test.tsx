@@ -274,14 +274,13 @@ test('excludes paused applications from workspace active counts', async () => {
   openDetail()
   expect(within(openForm('지원 상태 관리')).getByLabelText('지원 상태')).toHaveValue('ON_HOLD')
   fireEvent.click(screen.getByRole('button', { name: '상세 패널 닫기' }))
-  fireEvent.click(
-    within(screen.getByRole('navigation', { name: '주 메뉴' })).getByRole('button', {
-      name: /^오늘 할 일/,
+  expect(
+    within(screen.getByRole('group', { name: '포지션' })).getByRole('button', {
+      name: /^전체 포지션/,
     }),
-  )
-  expect(screen.getByRole('region', { name: '요약 지표' })).toHaveTextContent('진행 중0')
+  ).toHaveTextContent('진행 0')
 })
-test('counts as 최종합격 on the today tab only those who have not withdrawn or declined the offer', async () => {
+test('counts as 합격 in the position strip only those who have not withdrawn or declined the offer', async () => {
   const [first, second, third] = createSeedApplicants(3, '2026-10-07')
   saveApplicants([
     { ...first!, stage: 'HIRED' },
@@ -294,12 +293,10 @@ test('counts as 최종합격 on the today tab only those who have not withdrawn 
     { ...third!, stage: 'HIRED', lifecycle: 'WITHDRAWN', lifecycleReason: '타사 합류' },
   ])
   await start()
-  fireEvent.click(
-    within(screen.getByRole('navigation', { name: '주 메뉴' })).getByRole('button', {
-      name: /^오늘 할 일/,
-    }),
-  )
-  expect(screen.getByRole('region', { name: '요약 지표' })).toHaveTextContent('최종합격1')
+  const strip = within(screen.getByRole('group', { name: '포지션' }))
+  expect(strip.getByRole('button', { name: /^프론트엔드 개발자/ })).toHaveTextContent('합격 1/3')
+  expect(strip.getByRole('button', { name: /^백엔드 개발자/ })).toHaveTextContent('합격 0/2')
+  expect(strip.getByRole('button', { name: /^프로덕트 디자이너/ })).toHaveTextContent('합격 0/1')
 })
 test('shows timestamp-based application dates as KST local dates in the detail', async () => {
   vi.stubEnv('TZ', 'Asia/Seoul')
@@ -315,7 +312,7 @@ test('shows timestamp-based application dates as KST local dates in the detail',
     vi.unstubAllEnvs()
   }
 })
-test('offers executable Today queues for due responses and starts and removes completed work', async () => {
+test('lists due offer responses and starts on the today tab and removes completed work', async () => {
   const today = getLocalDateString()
   const base = {
     ...loadApplicants()[0],
@@ -346,27 +343,30 @@ test('offers executable Today queues for due responses and starts and removes co
   const nav = within(screen.getByRole('navigation', { name: '주 메뉴' }))
   fireEvent.click(nav.getByRole('button', { name: /^오늘 할 일/ }))
   expect(nav.getByRole('button', { name: /^오늘 할 일/ })).toHaveTextContent('2')
-  let queue = screen.getByRole('heading', { name: '오퍼 응답 확인' }).closest('section')!
-  expect(queue).toHaveTextContent(today.replaceAll('-', '.'))
-  fireEvent.click(within(queue).getByRole('button', { name: /^지원자 상세 보기:/ }))
+  const row = (name: string) =>
+    within(screen.getByRole('table', { name: '오늘 할 일' })).getByRole('row', {
+      name: new RegExp(name),
+    })
+  expect(row('김민지')).toHaveTextContent('오퍼 응답 확인')
+  expect(row('김민지')).toHaveTextContent('오늘')
+  expect(row('입사 확인 지원자')).toHaveTextContent('입사 확인')
+  fireEvent.click(within(row('김민지')).getByRole('button', { name: /^지원자 상세 보기:/ }))
   const offerForm = openForm('오퍼 관리')
   change(offerForm, '오퍼 상태', 'ACCEPTED')
   save(offerForm, '오퍼 관리')
   await within(offerForm).findByRole('status')
   fireEvent.click(screen.getByRole('button', { name: '상세 패널 닫기' }))
-  expect(
-    screen.getByRole('heading', { name: '오퍼 응답 확인' }).closest('section'),
-  ).toHaveTextContent('현재 항목이 없습니다.')
-  queue = screen.getByRole('heading', { name: '입사 확인' }).closest('section')!
-  fireEvent.click(within(queue).getByRole('button', { name: /^지원자 상세 보기:/ }))
+  expect(screen.queryByRole('button', { name: /^지원자 상세 보기: 김민지/ })).toBeNull()
+  fireEvent.click(
+    within(row('입사 확인 지원자')).getByRole('button', { name: /^지원자 상세 보기:/ }),
+  )
   const startForm = openForm('입사 관리')
   change(startForm, '실제 입사일', today)
   save(startForm, '입사 관리')
   await within(startForm).findByRole('status')
   fireEvent.click(screen.getByRole('button', { name: '상세 패널 닫기' }))
-  expect(screen.getByRole('heading', { name: '입사 확인' }).closest('section')).toHaveTextContent(
-    '현재 항목이 없습니다.',
-  )
+  expect(screen.queryByRole('table', { name: '오늘 할 일' })).toBeNull()
+  expect(screen.getByText('할 일이 없습니다.')).toBeInTheDocument()
   expect(nav.getByRole('button', { name: /^오늘 할 일/ })).toHaveTextContent('0')
 })
 test('surfaces the shared API guard when withdrawing an actually employed applicant', async () => {
@@ -421,8 +421,8 @@ test.each([false, true])(
     fireEvent.click(screen.getByRole('button', { name: '상세 패널 닫기' }))
     const nav = within(screen.getByRole('navigation', { name: '주 메뉴' }))
     fireEvent.click(nav.getByRole('button', { name: /^오늘 할 일/ }))
-    const queue = screen.getByRole('heading', { name: '평가 작성 필요' }).closest('section')!
-    fireEvent.click(within(queue).getByRole('button', { name: /^지원자 상세 보기:/ }))
+    expect(screen.getByRole('button', { name: /^평가 작성:/ })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /^지원자 상세 보기:/ }))
     const plan = openForm('평가 계획·재평가')
     change(plan, '계획 평가자', '박민지')
     change(plan, '평가 기한', '2026-10-09')
@@ -439,9 +439,7 @@ test.each([false, true])(
     saveFeedback(feedbackForm())
     await waitFor(() => expect(loadApplicants()[0].evaluations![0].status).toBe('SUBMITTED'))
     fireEvent.click(screen.getByRole('button', { name: '상세 패널 닫기' }))
-    expect(
-      screen.getByRole('heading', { name: '평가 작성 필요' }).closest('section'),
-    ).toHaveTextContent('현재 항목이 없습니다.')
+    expect(screen.queryByRole('button', { name: /^평가 작성:/ })).toBeNull()
     fireEvent.click(nav.getByRole('button', { name: /^지원자/ }))
     openDetail()
     move()
@@ -1149,13 +1147,16 @@ test('Form sync R6: a reopened memo draft does not restore work fields changed b
   expect(within(form).getByLabelText('다음 할 일')).toHaveValue(stored.nextAction)
   expect(within(form).getByLabelText('업무 기한')).toHaveValue(stored.dueDate ?? '')
 })
-test('Form sync R9: each Today queue opens the work of that queue', async () => {
+test('Form sync R9: a today row names the work to do and keeps the interview under it', async () => {
   const today = getLocalDateString()
   const base = createSeedApplicants(1, '2026-10-07')[0]!
   saveApplicants([
     {
       ...base,
       stage: 'INTERVIEW',
+      // Nothing is late, so the row's date is today's.
+      dueDate: undefined,
+      followUps: [],
       schedule: {
         date: today,
         startTime: '10:00',
@@ -1185,16 +1186,18 @@ test('Form sync R9: each Today queue opens the work of that queue', async () => 
       name: /^오늘 할 일/,
     }),
   )
-  const section = (title: string) =>
-    screen.getByRole('heading', { name: title }).closest('section')!
-  expect(
-    within(section('오늘 면접')).getByRole('button', { name: /^상세 보기:/ }),
-  ).toHaveTextContent('면접 일정 확인')
-  expect(
-    within(section('평가 작성 필요')).getByRole('button', { name: /^상세 보기:/ }),
-  ).toHaveTextContent('평가 작성')
+  const rows = within(screen.getByRole('table', { name: '오늘 할 일' })).getAllByRole('row', {
+    name: /김민지/,
+  })
+  // One row for the applicant, though the interview and the evaluation are both due today.
+  expect(rows).toHaveLength(1)
+  expect(within(rows[0]!).getByRole('button', { name: /^평가 작성:/ })).toHaveTextContent(
+    '평가 작성',
+  )
+  expect(rows[0]).toHaveTextContent('10:00 화상 면접')
+  expect(rows[0]).toHaveTextContent('오늘')
 })
-test('Form sync R10: the Today evaluation shortcut focuses the pending evaluation even when another task sets the overall due date', async () => {
+test('Form sync R10: the work of a today row opens its own place in the detail, the evaluation or the overdue task before it', async () => {
   const today = getLocalDateString()
   const base = createSeedApplicants(1, '2026-10-07')[0]!
   const screen0 = base.evaluations!.find(({ type }) => type === 'SCREEN')!
@@ -1211,8 +1214,22 @@ test('Form sync R10: the Today evaluation shortcut focuses the pending evaluatio
       name: /^오늘 할 일/,
     }),
   )
-  const section = screen.getByRole('heading', { name: '평가 작성 필요' }).closest('section')!
-  fireEvent.click(within(section).getByRole('button', { name: /^상세 보기:/ }))
+  // The task that is already late is the work to do now; the evaluation due today waits behind it.
+  const task = screen.getByRole('button', { name: /^후속 업무 처리:/ })
+  fireEvent.click(task)
+  await waitFor(() =>
+    expect(
+      document.activeElement?.closest('[data-operation-title="후속 업무 관리"]'),
+    ).not.toBeNull(),
+  )
+  const form = openForm('후속 업무 관리')
+  change(form, '편집할 업무', 'task-1')
+  change(form, '완료 상태', 'true')
+  save(form, '후속 업무 관리')
+  await waitFor(() => expect(loadApplicants()[0].followUps![0].done).toBe(true))
+  fireEvent.click(screen.getByRole('button', { name: '상세 패널 닫기' }))
+  // Closing returns to the row, whose work is the evaluation now.
+  fireEvent.click(screen.getByRole('button', { name: /^평가 작성:/ }))
   await waitFor(() =>
     expect(document.activeElement?.closest('[data-work-target="evaluation"]')).not.toBeNull(),
   )
@@ -1229,7 +1246,7 @@ test('Form sync R11: feedback waits for position criteria when the position list
   )
   expect(within(panelOf(form)).getByRole('button', { name: '평가 저장' })).toBeDisabled()
 })
-test('Form sync R11: the evaluation queue shows the pending evaluation due date', async () => {
+test('Form sync R11: a today row with a missed date shows how late the oldest one is', async () => {
   const today = getLocalDateString()
   const base = createSeedApplicants(1, '2026-10-07')[0]!
   const screen0 = base.evaluations!.find(({ type }) => type === 'SCREEN')!
@@ -1246,7 +1263,9 @@ test('Form sync R11: the evaluation queue shows the pending evaluation due date'
       name: /^오늘 할 일/,
     }),
   )
-  const section = screen.getByRole('heading', { name: '평가 작성 필요' }).closest('section')!
-  expect(section).not.toHaveTextContent('2026.10.01')
-  expect(section).toHaveTextContent(today.replaceAll('-', '.'))
+  const days = Math.round((Date.parse(today) - Date.parse('2026-10-01')) / 86_400_000)
+  const table = within(screen.getByRole('table', { name: '오늘 할 일' }))
+  expect(table.getByRole('rowheader', { name: /^지연/ })).toHaveTextContent('지연1')
+  expect(table.getByRole('row', { name: /김민지/ })).toHaveTextContent(`${days}일 지연`)
+  expect(table.queryByRole('rowheader', { name: /^오늘/ })).toBeNull()
 })

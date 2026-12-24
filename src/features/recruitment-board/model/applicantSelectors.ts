@@ -10,7 +10,7 @@ import {
   type Position,
   type RequirementJudgement,
 } from './applicant.types'
-import { getApplicantWork, getPrimaryOperationTitles } from './applicantWork'
+import { getApplicantWork, getPrimaryOperationTitles, type ApplicantWork } from './applicantWork'
 import {
   evaluationSaveLabel,
   getCurrentStageEvaluation,
@@ -23,6 +23,7 @@ import {
   formatWorkspaceDate,
   getCurrentPendingEvaluation,
   getPositionSummaries,
+  getTodayActionableApplicants,
   getWorkDueDates,
   hasActiveSchedule,
   isPendingFollowUp,
@@ -112,6 +113,65 @@ export function getApplicantStatus(
       rank: 1,
     }
   return { label: work.label, when: due ? shortDate(due) : '', tone: 'plain', rank: 0 }
+}
+
+/** A date against today, as the today tab and the archive show it: 'N일 지연', '오늘' or MM.DD, whatever the year. */
+export function getDueTag(date: string, today = getLocalDateString()) {
+  const days = dayNumber(today) - dayNumber(date)
+  if (days > 0) return { label: `${days}일 지연`, tone: 'late' as const }
+  if (days === 0) return { label: '오늘', tone: 'today' as const }
+  return { label: shortDate(date), tone: 'plain' as const }
+}
+
+export interface TodayRow {
+  applicant: Applicant
+  /** What to do now, as getApplicantWork names it. */
+  work: ApplicantWork | null
+  /** The oldest missed date; without one, the earlier of the work's due date and an interview today. */
+  date?: string
+  /** The interview still ahead: '10:00 대면 면접', led by its date when that is not the row's. */
+  interview: string
+}
+
+/** The today tab: one row for each applicant with something to do, in 지연 (before today), 오늘 and 예정 (later, or no date). A group is by date, then by name; an empty group is left out. */
+export function getTodayGroups(applicants: Applicant[], today = getLocalDateString()) {
+  const rows = getTodayActionableApplicants(applicants, today).map((applicant): TodayRow => {
+    const work = getApplicantWork(applicant, today)
+    const schedule = (hasActiveSchedule(applicant) && applicant.schedule) || undefined
+    const oldest = getWorkDueDates(applicant)[0]
+    const date =
+      oldest && oldest < today
+        ? oldest
+        : [work?.dueDate, schedule?.date === today ? today : '']
+            .filter((value): value is string => Boolean(value))
+            .sort()[0]
+    return {
+      applicant,
+      work,
+      date,
+      interview: schedule
+        ? `${schedule.date === date ? '' : `${shortDate(schedule.date)} `}${schedule.startTime} ${
+            schedule.format === 'VIDEO' ? '화상' : '대면'
+          } 면접`
+        : '',
+    }
+  })
+  const group = ({ date }: TodayRow) =>
+    date && date < today ? '지연' : date === today ? '오늘' : '예정'
+  return (['지연', '오늘', '예정'] as const)
+    .map((label) => ({
+      label,
+      rows: rows
+        .filter((row) => group(row) === label)
+        .sort(
+          (a, b) =>
+            // No date sorts after every date.
+            (a.date ?? '9').localeCompare(b.date ?? '9') ||
+            a.applicant.name.localeCompare(b.applicant.name, 'ko') ||
+            a.applicant.id.localeCompare(b.applicant.id),
+        ),
+    }))
+    .filter(({ rows }) => rows.length)
 }
 
 /** Most urgent first: the longest delay, then what is due today, then the rest by newest application. */

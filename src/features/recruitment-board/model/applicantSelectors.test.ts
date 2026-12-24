@@ -6,6 +6,7 @@ import {
   filterPipelineApplicants,
   getApplicantRoles,
   getApplicantStatus,
+  getDueTag,
   getLatestJudgements,
   getListApplicants,
   getPositionStrip,
@@ -13,11 +14,13 @@ import {
   getRejection,
   getSelectedPositionId,
   getStageBlock,
+  getTodayGroups,
   groupApplicantsByStage,
   sortByUrgency,
 } from './applicantSelectors'
 import { applyApplicantOperation, type ApplicantOperation } from './operations'
 import { applyStageTransition, submitApplicantEvaluation } from './stages'
+import { getTodayActionableApplicants } from './workspaceSelectors'
 
 const applicants: Applicant[] = [
   {
@@ -389,6 +392,173 @@ test('urgency order: the longest delay, then today, then the rest by newest appl
   expect(
     sortByUrgency([later, dueToday, newer, late2, hired, late5], TODAY).map(({ id }) => id),
   ).toEqual(['late-5', 'late-2', 'today', 'newer', 'later', 'hired'])
+})
+
+test('due tag: days late, today, or MM.DD whatever the year', () => {
+  expect(getDueTag('2026-10-05', TODAY)).toEqual({ label: '2일 지연', tone: 'late' })
+  expect(getDueTag(TODAY, TODAY)).toEqual({ label: '오늘', tone: 'today' })
+  expect(getDueTag('2026-10-12', TODAY)).toEqual({ label: '10.12', tone: 'plain' })
+  // Over a year end the count goes on and the date stays MM.DD.
+  expect(getDueTag('2026-12-30', '2027-01-02')).toEqual({ label: '3일 지연', tone: 'late' })
+  expect(getDueTag('2027-01-03', '2026-12-24')).toEqual({ label: '01.03', tone: 'plain' })
+})
+
+const todayRows = (people: Applicant[], today = TODAY) =>
+  getTodayGroups(people, today).map(({ label, rows }) => ({
+    label,
+    rows: rows.map(({ applicant, work, date, interview }) =>
+      [applicant.id, work?.label, date ?? '–', interview].filter(Boolean).join(' / '),
+    ),
+  }))
+const interviewAt = (date: string, startTime: string, format: 'VIDEO' | 'ONSITE') => ({
+  date,
+  startTime,
+  endTime: '23:00',
+  format,
+  interviewer: '박민지',
+})
+
+test('today groups: one row for each applicant, under 지연, 오늘 or 예정 by its date, in date then name order', () => {
+  const people = [
+    person('no-date', { stage: 'INTERVIEW' }),
+    person('later-b', { name: '나연', evaluations: [evaluation({ dueDate: '2026-10-09' })] }),
+    person('later-a', { name: '가은', evaluations: [evaluation({ dueDate: '2026-10-09' })] }),
+    person('sooner', { name: '하준', evaluations: [evaluation({ dueDate: '2026-10-08' })] }),
+    person('evaluation', { evaluations: [evaluation({ dueDate: TODAY })] }),
+    interviewToday,
+    late2,
+    late5,
+    // Not listed: a date of today alone is nothing to do yet, and an ended stage has no work.
+    dueToday,
+    hired,
+  ]
+  expect(todayRows(people)).toEqual([
+    {
+      label: '지연',
+      rows: ['late-5 / 전형 진행 검토 / 2026-10-02', 'late-2 / 전형 진행 검토 / 2026-10-05'],
+    },
+    {
+      label: '오늘',
+      rows: [
+        'evaluation / 평가 작성 / 2026-10-07',
+        'interview / 면접 일정 확인 / 2026-10-07 / 14:00 화상 면접',
+      ],
+    },
+    {
+      label: '예정',
+      rows: [
+        'sooner / 평가 작성 / 2026-10-08',
+        'later-a / 평가 작성 / 2026-10-09',
+        'later-b / 평가 작성 / 2026-10-09',
+        // Without a date the row is 예정, after every dated one.
+        'no-date / 면접 일정 등록 / –',
+      ],
+    },
+  ])
+  // An empty group is left out, and nobody to list is no group at all.
+  expect(todayRows([people[1]!]).map(({ label }) => label)).toEqual(['예정'])
+  expect(todayRows([dueToday, hired])).toEqual([])
+})
+
+test('today groups, the date of a row: the oldest missed date, else the earlier of the work date and an interview today', () => {
+  const pending = { id: 'task-1', label: '결과 통보', done: false }
+  const interview = (extra: Partial<Applicant>) => person('row', { stage: 'INTERVIEW', ...extra })
+  const pendingInterview = evaluation({ type: 'INTERVIEW', dueDate: '2026-10-09' })
+  // In three old queues at once (interview today, evaluation to write, late task): still one row, on the missed date.
+  expect(
+    todayRows([
+      interview({
+        schedule: interviewAt(TODAY, '10:00', 'ONSITE'),
+        evaluations: [pendingInterview],
+        followUps: [{ ...pending, dueDate: '2026-10-06' }],
+      }),
+    ]),
+  ).toEqual([
+    { label: '지연', rows: ['row / 후속 업무 처리 / 2026-10-06 / 10.07 10:00 대면 면접'] },
+  ])
+  // Nothing missed: the interview today comes before the evaluation due later, and needs no date of its own.
+  expect(
+    todayRows([
+      interview({ schedule: interviewAt(TODAY, '10:00', 'ONSITE'), evaluations: [pendingInterview] }),
+    ]),
+  ).toEqual([{ label: '오늘', rows: ['row / 평가 작성 / 2026-10-07 / 10:00 대면 면접'] }])
+  // An interview on another day does not date the row; its own date leads its line.
+  expect(
+    todayRows([
+      interview({
+        schedule: interviewAt('2026-10-09', '15:00', 'VIDEO'),
+        evaluations: [{ ...pendingInterview, dueDate: TODAY }],
+      }),
+    ]),
+  ).toEqual([{ label: '오늘', rows: ['row / 평가 작성 / 2026-10-07 / 10.09 15:00 화상 면접'] }])
+  // An interview that can no longer take place is not shown.
+  expect(
+    todayRows([
+      interview({
+        schedule: { ...interviewAt(TODAY, '10:00', 'ONSITE'), status: 'COMPLETED' },
+        evaluations: [{ ...pendingInterview, dueDate: TODAY }],
+      }),
+    ]),
+  ).toEqual([{ label: '오늘', rows: ['row / 평가 작성 / 2026-10-07'] }])
+})
+
+test('today groups keep everyone the old queues listed: talent-pool recontact, offer response, start confirmation and follow-up', () => {
+  const offer = {
+    conditions: '연봉 5,800만 원',
+    proposedAt: '2026-10-01',
+    responseDueDate: TODAY,
+    status: 'SENT' as const,
+    reason: '',
+  }
+  const people = [
+    person('pool', {
+      stage: 'REJECTED',
+      archivedAt: '2026-09-20',
+      talentPool: true,
+      reconnectDate: '2026-10-06',
+    }),
+    person('offer', { stage: 'OFFER', offer }),
+    person('start', {
+      stage: 'HIRED',
+      offer: { ...offer, status: 'ACCEPTED' },
+      employment: { plannedStartDate: TODAY, actualStartDate: '' },
+    }),
+    person('follow-up', {
+      followUps: [{ id: 'task-1', label: '서류 보완 요청', dueDate: '2026-10-09', done: false }],
+    }),
+  ]
+  expect(todayRows(people)).toEqual([
+    { label: '지연', rows: ['pool / 재연락 기록 / 2026-10-06'] },
+    {
+      label: '오늘',
+      rows: ['offer / 오퍼 응답 확인 / 2026-10-07', 'start / 입사 확인 / 2026-10-07'],
+    },
+    { label: '예정', rows: ['follow-up / 후속 업무 처리 / 2026-10-09'] },
+  ])
+  // Whatever the mix, the rows are exactly the applicants with something to do, each once.
+  for (const today of ['2026-12-24', '2027-03-02']) {
+    const seed = createSeedApplicants(1000, today)
+    expect(
+      getTodayGroups(seed, today)
+        .flatMap(({ rows }) => rows.map(({ applicant }) => applicant.id))
+        .sort(),
+    ).toEqual(
+      getTodayActionableApplicants(seed, today)
+        .map(({ id }) => id)
+        .sort(),
+    )
+  }
+})
+
+test('today groups of the 30 seed: the same people and groups whatever the day it is opened', () => {
+  for (const today of ['2026-12-24', '2026-12-31', '2027-03-02']) {
+    const seed = createSeedApplicants(30, today)
+    const count = (people: Applicant[]) =>
+      getTodayGroups(people, today).map(({ label, rows }) => `${label} ${rows.length}`)
+    expect(count(seed)).toEqual(['지연 4', '오늘 1', '예정 8'])
+    // 김하나: 김민지 is late; 정승우, 고민재 and 임우진 are ahead.
+    expect(count(seed.filter(({ owner }) => owner === '김하나'))).toEqual(['지연 1', '예정 3'])
+  }
 })
 
 test('applicants tab filter: my own, urgent, position and name narrow the list together', () => {
