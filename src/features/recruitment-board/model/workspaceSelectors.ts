@@ -1,4 +1,4 @@
-import type { Applicant, ApplicantRole, ApplicantStage, Position } from './applicant.types'
+import type { Applicant, ApplicantRole, Position } from './applicant.types'
 import {
   canRecordEmployment,
   hasActiveOffer,
@@ -26,12 +26,8 @@ export function getWorkspaceWeekDays(today = getLocalDateString()) {
 
 export interface WorkspaceFilters {
   name: string
+  /** Only an old ?role= link sets it: it stands for that role's position (getSelectedPositionId). */
   role: ApplicantRole | 'ALL'
-  owner: string
-  /** ACTIVE keeps applicants still in recruiting (isRecruiting); it is the default of the list. */
-  stage: ApplicantStage | 'ALL' | 'ACTIVE'
-  noSchedule: boolean
-  overdue: boolean
   positionId: string
   /** The applicants tab only: applicants owned by the acting user. On by default. */
   mine: boolean
@@ -44,10 +40,6 @@ export interface WorkspaceFilters {
 export const EMPTY_FILTERS: WorkspaceFilters = {
   name: '',
   role: 'ALL',
-  owner: 'ALL',
-  stage: 'ACTIVE',
-  noSchedule: false,
-  overdue: false,
   positionId: '',
   mine: true,
   urgent: false,
@@ -56,34 +48,8 @@ export const EMPTY_FILTERS: WorkspaceFilters = {
 
 export type ApplicantPageSize = 20 | 50 | 100
 
-export type ApplicantSort = 'APPLIED' | 'DUE' | 'OVERDUE'
-
-export function sortWorkspaceApplicants(
-  applicants: Applicant[],
-  sort: ApplicantSort,
-  today = getLocalDateString(),
-) {
-  const applied = (a: Applicant, b: Applicant) =>
-    b.appliedAt.localeCompare(a.appliedAt) || a.id.localeCompare(b.id)
-  return [...applicants].sort((a, b) => {
-    if (sort === 'APPLIED') return applied(a, b)
-    const aPriority = sort === 'DUE' ? Boolean(getWorkDueDates(a).length) : isOverdue(a, today)
-    const bPriority = sort === 'DUE' ? Boolean(getWorkDueDates(b).length) : isOverdue(b, today)
-    return (
-      Number(bPriority) - Number(aPriority) ||
-      (aPriority && bPriority
-        ? (getWorkDueDates(a)[0] ?? '').localeCompare(getWorkDueDates(b)[0] ?? '')
-        : 0) ||
-      applied(a, b)
-    )
-  })
-}
-
-export function paginateApplicants(
-  applicants: Applicant[],
-  page: number,
-  pageSize: ApplicantPageSize,
-) {
+/** One page of rows: of applicants in the applicants list, of archive rows in the archive. */
+export function paginateApplicants<T>(applicants: T[], page: number, pageSize: ApplicantPageSize) {
   const total = applicants.length
   const totalPages = Math.ceil(total / pageSize)
   const validPage = Math.min(Math.max(page, 1), Math.max(totalPages, 1))
@@ -207,39 +173,6 @@ export function isOverdue(applicant: Applicant, today = getLocalDateString()) {
 export function hasPendingEvaluation(applicant: Applicant) {
   return (applicant.evaluations ?? []).some(
     (evaluation) => isActiveEvaluation(applicant, evaluation) && evaluation.status === 'PENDING',
-  )
-}
-
-export function filterWorkspaceApplicants(
-  applicants: Applicant[],
-  filters: WorkspaceFilters,
-  today = getLocalDateString(),
-) {
-  const name = filters.name.trim().toLowerCase()
-  return applicants.filter((applicant) => {
-    if (name && !applicant.name.toLowerCase().includes(name)) return false
-    if (filters.role !== 'ALL' && applicant.role !== filters.role) return false
-    if (filters.owner !== 'ALL' && applicant.owner !== filters.owner) return false
-    if (
-      filters.stage === 'ACTIVE'
-        ? !isRecruiting(applicant)
-        : filters.stage !== 'ALL' && applicant.stage !== filters.stage
-    )
-      return false
-    if (filters.positionId && applicant.positionId !== filters.positionId) return false
-    if (filters.noSchedule && !needsInterviewSchedule(applicant)) return false
-    if (filters.overdue && !isOverdue(applicant, today)) return false
-    return true
-  })
-}
-
-export function getStageCounts(applicants: Applicant[]) {
-  return applicants.reduce<Record<ApplicantStage, number>>(
-    (counts, applicant) => {
-      counts[applicant.stage] += 1
-      return counts
-    },
-    { DOCUMENT_REVIEW: 0, INTERVIEW: 0, OFFER: 0, HIRED: 0, REJECTED: 0 },
   )
 }
 
@@ -430,21 +363,4 @@ export function getPositionSummaries(positions: Position[], applicants: Applican
 
 export function formatWorkspaceDate(value?: string) {
   return value ? getLocalDateString(value).replaceAll('-', '.') : '미정'
-}
-
-export function formatWorkspaceDueDate(
-  value: string | undefined,
-  active: boolean,
-  today = getLocalDateString(),
-) {
-  const absolute = formatWorkspaceDate(value)
-  if (!value || !active) return absolute
-  const day = (date: string) => {
-    const [y, m, d] = getLocalDateString(date).split('-').map(Number)
-    return Date.UTC(y, m - 1, d) / 86400000
-  }
-  const delta = day(value) - day(today)
-  const urgency =
-    delta === 0 ? '오늘 마감' : delta === 1 ? '내일 마감' : delta < 0 ? `${-delta}일 지연` : ''
-  return urgency ? `${absolute} · ${urgency}` : absolute
 }

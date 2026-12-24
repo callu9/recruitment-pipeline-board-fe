@@ -25,6 +25,8 @@ if (!HTMLDialogElement.prototype.close)
     this.dispatchEvent(new Event('close'))
   }
 
+// The seed archives five applicants, who are not in the applicants tab. Here each fixture is given its stage, so none stays archived.
+const OPEN = { archivedAt: undefined, talentPool: undefined, reconnectDate: undefined }
 // ?mine=0 shows every owner's applicants; the default (내 담당만) has its own tests.
 const renderBoard = (
   count = 2,
@@ -34,6 +36,7 @@ const renderBoard = (
   window.history.replaceState(null, '', url)
   const applicants = createSeedApplicants(count).map((item, index) => ({
     ...item,
+    ...OPEN,
     stage: typeof stage === 'function' ? stage(index) : stage,
     appliedAt: `2026-09-0${index + 1}`,
     // A submitted screening review lets the move go through without a confirmation dialog.
@@ -498,6 +501,7 @@ test('합격 n/m counts the applicants of the position who are in the hired stag
   window.history.replaceState(null, '', '/?mine=0')
   const applicants = createSeedApplicants(12).map((item, index) => ({
     ...item,
+    ...OPEN,
     stage: (index === 0 || index === 6 ? 'HIRED' : 'DOCUMENT_REVIEW') as ApplicantStage,
   }))
   setMockApiTestConfig({ delayMs: 0, failureRate: 0 })

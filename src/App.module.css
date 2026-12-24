@@ -99,67 +99,6 @@
   color: var(--muted-foreground) !important;
 }
 
-/* Archive tab: the summary line and the list it has always had. */
-.summaryLine {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 4px 10px;
-  margin-bottom: 10px;
-}
-.summaryLine h2 {
-  margin: 0;
-  font-size: 16px;
-  font-weight: 650;
-}
-.summaryLine h2 span,
-.summaryLine p {
-  color: var(--muted-foreground);
-}
-.summaryLine h2 span {
-  font-weight: 400;
-}
-.summaryLine p {
-  margin: 0;
-  font-size: 13px;
-}
-.list {
-  overflow: hidden;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  background: var(--background);
-  animation: fade 200ms ease-out;
-}
-.list th {
-  height: 36px;
-  padding: 0 14px;
-  color: var(--muted-foreground);
-  font-size: 12px;
-  font-weight: 500;
-}
-.list td {
-  padding: 0 14px;
-}
-.list td strong {
-  font-weight: 600;
-}
-.list td small {
-  margin-left: 8px;
-  color: var(--muted-foreground);
-  font-size: 12px;
-}
-.list tbody tr {
-  cursor: pointer;
-}
-.list tbody tr:focus-visible {
-  outline: 2px solid var(--color-focus);
-  outline-offset: -2px;
-}
-.list .late {
-  color: var(--destructive);
-  font-weight: 600;
-}
-
 /* Applicants tab. Sizes, gaps, corners and colors are tokens; the raw values left are 1px lines, 2px marker lines and widths. */
 .pipeline {
   display: grid;
@@ -698,6 +637,10 @@
 .pager span {
   padding-inline: var(--space-2);
   color: var(--color-text-muted);
+}
+/* Alone in its row, as under the archive, it keeps the right end. */
+.pager [data-slot='pagination']:only-child {
+  margin-left: auto;
 }
 
 /* Nothing to show, a failed load, and the load itself. */
@@ -2306,17 +2249,6 @@ textarea:focus-visible {
   padding-bottom: 0;
 }
 
-@media (max-width: 639px) {
-  /* The archive list gives the next action more room: tighter cells, the role under the name. */
-  .list th,
-  .list td {
-    padding: 0 10px;
-  }
-  .list td small {
-    display: block;
-    margin-left: 0;
-  }
-}
 @media (max-width: 560px) {
   .intakeDialog {
     padding: 16px;
@@ -2443,7 +2375,8 @@ textarea:focus-visible {
     display: block;
   }
   /* The headings stay for screen readers. */
-  .reportStages thead {
+  .reportStages thead,
+  .peopleTable thead {
     position: absolute;
     width: 1px;
     height: 1px;
@@ -2499,6 +2432,14 @@ textarea:focus-visible {
   /* The other tabs: the toolbar wraps, and a table row is one line of its narrow cells, 16px from the sides, the date in 80px. */
   .tabView .toolbar {
     flex-wrap: wrap;
+  }
+  /* The archive's search takes a line of its own with the filter button, whose box opens leftwards from there. */
+  .tabView .search {
+    flex-basis: 200px;
+  }
+  .tabView .filter .floating {
+    right: 0;
+    left: auto;
   }
   .tabView .wideOnly {
     display: none;

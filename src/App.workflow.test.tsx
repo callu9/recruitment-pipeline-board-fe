@@ -481,7 +481,7 @@ test('includes active talent pool records in archive count and listing', async (
   expect(archive).toHaveTextContent('1')
   fireEvent.click(archive)
   expect(
-    within(screen.getByRole('table', { name: '지원자 목록' })).getByText(applicant.name),
+    within(screen.getByRole('table', { name: '보관·인재풀' })).getByText(applicant.name),
   ).toBeInTheDocument()
 })
 
@@ -585,11 +585,12 @@ test('restores applicant trigger focus when browser back closes detail', async (
 })
 
 test('waits for query data before clamping a page restored from URL', async () => {
+  // Five of the 45 are archived: the list has 40.
   saveApplicants(createSeedApplicants(45))
   window.history.replaceState(null, '', '?layout=table&mine=0&closed=1&page=2&size=20')
   await start()
   expect(screen.getByRole('status', { name: '지원자 페이지 상태' })).toHaveTextContent(
-    '2 / 3 페이지',
+    '2 / 2 페이지',
   )
   expect(new URLSearchParams(window.location.search).get('page')).toBe('2')
 })
@@ -635,9 +636,7 @@ test('keeps the previous history entry after declining back with an unsaved draf
 test('distinguishes an empty archive from a filtered archive', async () => {
   await start()
   fireEvent.click(screen.getByRole('button', { name: /^보관·인재풀/ }))
-  expect(
-    screen.getByRole('heading', { name: '아직 보관된 지원자가 없습니다.' }),
-  ).toBeInTheDocument()
+  expect(screen.getByText('보관한 지원자가 없습니다.')).toBeInTheDocument()
   expect(screen.queryByRole('button', { name: '필터 초기화' })).not.toBeInTheDocument()
 })
 
@@ -650,11 +649,9 @@ test('shows a filter recovery action when archived records exist', async () => {
   await start()
   fireEvent.click(screen.getByRole('button', { name: /^보관·인재풀/ }))
   fireEvent.change(screen.getByLabelText('이름 검색'), { target: { value: '존재하지 않는 이름' } })
-  expect(
-    screen.getByRole('heading', { name: '조건에 맞는 지원자가 없습니다.' }),
-  ).toBeInTheDocument()
+  expect(screen.getByText('조건에 맞는 지원자가 없습니다.')).toBeInTheDocument()
   fireEvent.click(screen.getByRole('button', { name: '필터 초기화' }))
-  expect(screen.getByRole('table', { name: '지원자 목록' })).toHaveTextContent(applicant.name)
+  expect(screen.getByRole('table', { name: '보관·인재풀' })).toHaveTextContent(applicant.name)
 })
 
 test('uses domain labels in evaluation records and planning options', async () => {
@@ -923,14 +920,16 @@ test('a position name in the report opens its applicants like 지원자 보기, 
   }
 })
 test('PR review R2: visiting an empty archive does not reset the applicants page', async () => {
-  saveApplicants(createSeedApplicants(45))
+  // Without the five archived of the 45, the archive is empty and the list has 40.
+  saveApplicants(createSeedApplicants(45).filter(({ archivedAt }) => !archivedAt))
   window.history.replaceState(null, '', '?layout=table&mine=0&closed=1&page=2&size=20')
   await start()
   const nav = within(screen.getByRole('navigation', { name: '주 메뉴' }))
   fireEvent.click(nav.getByRole('button', { name: /^보관·인재풀/ }))
+  expect(screen.getByText('보관한 지원자가 없습니다.')).toBeInTheDocument()
   fireEvent.click(nav.getByRole('button', { name: /^지원자/ }))
   expect(await screen.findByRole('status', { name: '지원자 페이지 상태' })).toHaveTextContent(
-    '2 / 3 페이지',
+    '2 / 2 페이지',
   )
 })
 test('PR review R3: an evaluation draft survives a change of the evaluation plan and a reopen', async () => {
@@ -964,7 +963,7 @@ test('PR review R3: a late delete response closes only the deleted applicant det
     }),
   )
   const archived = (name: string) =>
-    within(screen.getByRole('table', { name: '지원자 목록' })).getByRole('row', {
+    within(screen.getByRole('table', { name: '보관·인재풀' })).getByRole('row', {
       name: new RegExp(name),
     })
   fireEvent.click(archived(a!.name))

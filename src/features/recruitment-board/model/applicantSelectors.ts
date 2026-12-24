@@ -1,5 +1,6 @@
 import {
   EVALUATION_RESULT_LABELS,
+  LIFECYCLE_LABELS,
   OFFER_STATUS_LABELS,
   SCHEDULE_STATUS_LABELS,
   type Applicant,
@@ -18,7 +19,7 @@ import {
   isTerminalStage,
   STAGES,
 } from './stages'
-import { stageLabelForEvaluation } from './viewLabels'
+import { stageLabel, stageLabelForEvaluation } from './viewLabels'
 import {
   formatWorkspaceDate,
   getCurrentPendingEvaluation,
@@ -26,6 +27,7 @@ import {
   getTodayActionableApplicants,
   getWorkDueDates,
   hasActiveSchedule,
+  isArchiveOrTalentPool,
   isPendingFollowUp,
   isRecruiting,
   type WorkspaceFilters,
@@ -172,6 +174,74 @@ export function getTodayGroups(applicants: Applicant[], today = getLocalDateStri
         ),
     }))
     .filter(({ rows }) => rows.length)
+}
+
+export interface ArchiveRow {
+  applicant: Applicant
+  /** In the talent pool; otherwise archived only. */
+  pool: boolean
+  /** The stage the application ended in: the one a rejected applicant was rejected from, as far as recorded. */
+  stage: string
+  /** Why it ended: the rejection reason, or 철회 · or 오퍼 거절 · and its reason. Empty when nothing ended it. */
+  reason: string
+  /** The day to contact a talent-pool applicant again. */
+  reconnectDate?: string
+}
+
+/** The archive tab: everyone archived or in the talent pool. Those with a day to be contacted again come first, the earliest day first; then the rest, the most recently archived first. */
+export function getArchiveRows(applicants: Applicant[]): ArchiveRow[] {
+  return applicants
+    .filter(isArchiveOrTalentPool)
+    .map((applicant): ArchiveRow => {
+      const rejected = applicant.stage === 'REJECTED'
+      // A correction into 불합격 says nothing of the stage the applicant was rejected from.
+      const rejection = rejected
+        ? applicant.timeline?.findLast(
+            ({ toStage, correction }) => toStage === 'REJECTED' && !correction,
+          )
+        : undefined
+      const left =
+        applicant.lifecycle === 'WITHDRAWN' || applicant.lifecycle === 'OFFER_DECLINED'
+          ? [LIFECYCLE_LABELS[applicant.lifecycle], applicant.lifecycleReason]
+              .filter(Boolean)
+              .join(' · ')
+          : ''
+      return {
+        applicant,
+        pool: Boolean(applicant.talentPool),
+        stage: stageLabel(rejection?.fromStage ?? applicant.stage),
+        reason: rejected ? (applicant.rejectionReason ?? rejection?.rejectionReason ?? '') : left,
+        reconnectDate: (applicant.talentPool && applicant.reconnectDate) || undefined,
+      }
+    })
+    .sort(
+      (a, b) =>
+        // No day sorts after every day.
+        (a.reconnectDate ?? '9').localeCompare(b.reconnectDate ?? '9') ||
+        (b.applicant.archivedAt ?? '').localeCompare(a.applicant.archivedAt ?? '') ||
+        a.applicant.name.localeCompare(b.applicant.name, 'ko') ||
+        a.applicant.id.localeCompare(b.applicant.id),
+    )
+}
+
+export interface ArchiveFilters {
+  /** 전체, 인재풀, or 보관: archived without being in the talent pool. */
+  kind: 'all' | 'pool' | 'archived'
+  name: string
+  role: ApplicantRole | 'ALL'
+  owner: string
+}
+
+/** The rows of one segment that match the name search and the filter box. */
+export function filterArchiveRows(rows: ArchiveRow[], { kind, name, role, owner }: ArchiveFilters) {
+  const query = name.trim().toLowerCase()
+  return rows.filter(
+    ({ applicant, pool }) =>
+      (kind === 'all' || (kind === 'pool') === pool) &&
+      (!query || applicant.name.toLowerCase().includes(query)) &&
+      (role === 'ALL' || applicant.role === role) &&
+      (owner === 'ALL' || applicant.owner === owner),
+  )
 }
 
 /** Most urgent first: the longest delay, then what is due today, then the rest by newest application. */

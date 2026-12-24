@@ -36,9 +36,6 @@ import { getLocalDateString, STAGES } from './features/recruitment-board/model/s
 import {
   EMPTY_FILTERS,
   isArchiveOrTalentPool,
-  filterWorkspaceApplicants,
-  sortWorkspaceApplicants,
-  type ApplicantSort,
   paginateApplicants,
   type ApplicantPageSize,
   getCalendarEvents,
@@ -94,14 +91,12 @@ function App() {
     view,
     layout,
     filters,
-    sort,
     page,
     pageSize,
     selectedId,
     setView,
     setLayout,
     setFilters,
-    setSort,
     setPage,
     setPageSize,
     setSelectedId,
@@ -177,36 +172,25 @@ function App() {
     },
   })
   const selectedApplicant = applicants.find((applicant) => applicant.id === selectedId)
-  const visibleApplicants = applicants.filter((applicant) =>
-    view === 'archive' ? isArchiveOrTalentPool(applicant) : !applicant.archivedAt,
-  )
+  // The applicants tab leaves out the archived, who are in the 보관·인재풀 tab.
+  const openApplicants = applicants.filter(({ archivedAt }) => !archivedAt)
   // The applicants tab: one position, the acting user's applicants by default, most urgent first.
   const positionId = getSelectedPositionId(filters, positions)
-  const pipelineApplicants =
-    view === 'archive'
-      ? []
-      : filterPipelineApplicants(visibleApplicants, filters, positionId, actor, today)
+  const pipelineApplicants = filterPipelineApplicants(
+    openApplicants,
+    filters,
+    positionId,
+    actor,
+    today,
+  )
   const pagination = paginateApplicants(
-    view === 'archive'
-      ? sortWorkspaceApplicants(
-          filterWorkspaceApplicants(
-            visibleApplicants,
-            // The archive holds ended records, so the "in recruiting" default reads as every stage there.
-            filters.stage === 'ACTIVE' ? { ...filters, stage: 'ALL' } : filters,
-            today,
-          ),
-          sort,
-          today,
-        )
-      : getListApplicants(pipelineApplicants, filters),
+    getListApplicants(pipelineApplicants, filters),
     page,
     pageSize,
   )
-  // The archive shares the page state with applicants, so only the applicants list may clamp it.
   useLayoutEffect(() => {
-    if (view !== 'archive' && !applicantsPending && !applicantsError && page !== pagination.page)
-      setPage(pagination.page)
-  }, [view, applicantsPending, applicantsError, page, pagination.page, setPage])
+    if (!applicantsPending && !applicantsError && page !== pagination.page) setPage(pagination.page)
+  }, [applicantsPending, applicantsError, page, pagination.page, setPage])
   const previousSelection = useRef(selectedId)
   const latestSelectedId = useRef(selectedId)
   latestSelectedId.current = selectedId
@@ -238,10 +222,6 @@ function App() {
   })
   function updateFilters(next: WorkspaceFilters) {
     setFilters(next)
-    setPage(1)
-  }
-  function updateSort(next: ApplicantSort) {
-    setSort(next)
     setPage(1)
   }
   function updatePageSize(size: ApplicantPageSize) {
@@ -330,7 +310,7 @@ function App() {
     setRetryingApplicants(false)
   }
   const tabs: Array<{ id: View; label: string; count?: number; unit?: string }> = [
-    { id: 'applicants', label: '지원자', count: applicants.length, unit: '명' },
+    { id: 'applicants', label: '지원자', count: openApplicants.length, unit: '명' },
     // The today tab and the calendar count the acting user's own, whichever of 내 담당 | 전체 is shown.
     {
       id: 'today',
@@ -450,7 +430,7 @@ function App() {
               intakeTrigger.current = trigger
               setIntakeOpen(true)
             }}
-            applicants={visibleApplicants}
+            applicants={openApplicants}
             boardApplicants={pipelineApplicants}
             pagination={pagination}
             layout={layout}
@@ -478,23 +458,9 @@ function App() {
         )}
         {readyView === 'archive' && (
           <ArchiveView
-            applicants={visibleApplicants}
-            pagination={pagination}
-            pageSize={pageSize}
-            sort={sort}
-            onSortChange={updateSort}
-            onPageChange={setPage}
-            onPageSizeChange={updatePageSize}
-            headingRef={applicantsHeading}
-            hasOpenDialog={Boolean(selectedApplicant || confirmation)}
-            filters={filters}
-            setFilters={updateFilters}
-            onSelect={selectApplicant}
-            selectedId={selectedId}
-            pendingIds={busyApplicantIds}
+            applicants={applicants}
             positions={positions}
-            positionsError={positionsError}
-            refetchPositions={refetchPositions}
+            onSelect={selectApplicant}
             today={today}
           />
         )}

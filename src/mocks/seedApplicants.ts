@@ -308,6 +308,10 @@ const INTERVIEW_DAY_OFFSETS = [0, null, -2, -2, 5, 2, 1]
 // 대면 면접 장소. 화상 면접에는 참여 링크가 들어간다.
 const SEED_ROOMS = ['본사 3층 회의실 A', '본사 3층 회의실 B', '본사 5층 면접실']
 
+// 보관한 불합격자 다섯 명의 순번. 값은 인재풀 재연락일(오늘 기준 일수)이고, null은 인재풀에 넣지 않고 보관만 한 지원자다.
+// 1,000건 모드에서도 이 다섯 명뿐이다.
+const SEED_ARCHIVE: Record<number, number | null> = { 4: -1, 7: 22, 29: 39, 12: null, 21: null }
+
 export function createSeedApplicants(
   size = DEFAULT_APPLICANT_SEED_SIZE,
   today = getLocalDateString(),
@@ -527,6 +531,11 @@ export function createSeedApplicants(
       })),
       rejectionReason: timeline.at(-1)?.rejectionReason,
       timeline,
+      // 보관한 날은 불합격 처리한 날이다. 보관은 이력에 따로 남기지 않는다.
+      ...(index in SEED_ARCHIVE ? { archivedAt: timeline.at(-1)!.at } : {}),
+      ...(typeof SEED_ARCHIVE[index] === 'number'
+        ? { talentPool: true, reconnectDate: addDays(today, SEED_ARCHIVE[index]) }
+        : {}),
     }
   })
 }

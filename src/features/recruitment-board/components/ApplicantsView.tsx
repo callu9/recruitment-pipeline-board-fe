@@ -3,7 +3,6 @@ import { Columns3Icon, ListIcon, PlusIcon, SearchIcon } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
-import { Pagination, PaginationContent, PaginationItem } from '@/components/ui/pagination'
 import {
   Table,
   TableBody,
@@ -26,6 +25,7 @@ import {
 } from '../model/workspaceSelectors'
 import { ApplicantBoard } from './ApplicantBoard'
 import { FilterBox, FilterReset } from './FilterBox'
+import { Pager } from './Pager'
 import { StatusPill } from './StatusPill'
 
 // Below this width the position strip is a select and the board is one stage at a time.
@@ -79,7 +79,7 @@ export function ApplicantsView({
   /** After the filters, most urgent first: the cards of the board. */
   boardApplicants: Applicant[]
   /** The rows of the list. */
-  pagination: ReturnType<typeof paginateApplicants>
+  pagination: ReturnType<typeof paginateApplicants<Applicant>>
   layout: ApplicantLayout
   onLayoutChange: (layout: ApplicantLayout) => void
   pageSize: ApplicantPageSize
@@ -416,37 +416,11 @@ export function ApplicantsView({
                   ))}
                 </NativeSelect>
               </label>
-              <Pagination aria-label="지원자 페이지 탐색">
-                <PaginationContent>
-                  <PaginationItem>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      aria-label="이전 페이지"
-                      disabled={pagination.page === 1}
-                      onClick={() => navigate(pagination.page - 1)}
-                    >
-                      이전
-                    </Button>
-                  </PaginationItem>
-                  <PaginationItem>
-                    <span aria-hidden="true">
-                      {pagination.page} / {pagination.totalPages} 페이지
-                    </span>
-                  </PaginationItem>
-                  <PaginationItem>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      aria-label="다음 페이지"
-                      disabled={pagination.page === pagination.totalPages}
-                      onClick={() => navigate(pagination.page + 1)}
-                    >
-                      다음
-                    </Button>
-                  </PaginationItem>
-                </PaginationContent>
-              </Pagination>
+              <Pager
+                page={pagination.page}
+                totalPages={pagination.totalPages}
+                onChange={navigate}
+              />
             </footer>
           )}
         </>
