@@ -331,7 +331,7 @@ function App() {
   }
   const tabs: Array<{ id: View; label: string; count?: number; unit?: string }> = [
     { id: 'applicants', label: '지원자', count: applicants.length, unit: '명' },
-    // The today tab counts the acting user's own, whichever of 내 담당 | 전체 is shown.
+    // The today tab and the calendar count the acting user's own, whichever of 내 담당 | 전체 is shown.
     {
       id: 'today',
       label: '오늘 할 일',
@@ -339,7 +339,12 @@ function App() {
         .length,
       unit: '명',
     },
-    { id: 'calendar', label: '캘린더', count: getCalendarEvents(applicants).length, unit: '건' },
+    {
+      id: 'calendar',
+      label: '캘린더',
+      count: getCalendarEvents(applicants).filter(({ owner }) => owner === actor).length,
+      unit: '건',
+    },
     {
       id: 'positions',
       label: '포지션',
@@ -513,7 +518,14 @@ function App() {
           />
         )}
         {readyView === 'calendar' && (
-          <CalendarView applicants={applicants} onSelect={selectApplicant} today={today} />
+          <CalendarView
+            applicants={applicants}
+            actor={actor}
+            mine={filters.mine}
+            onMineChange={(mine) => updateFilters({ ...filters, mine })}
+            onSelect={selectApplicant}
+            today={today}
+          />
         )}
         {(readyView === 'positions' || readyView === 'insights') &&
           (positionsError ? (

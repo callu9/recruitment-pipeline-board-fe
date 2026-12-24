@@ -1695,7 +1695,9 @@ details[open] > .operationSummary svg {
   .reportPositions button:active,
   .nameButton:active,
   .workButton:active,
-  .segments button:active {
+  .segments button:active,
+  .event:active,
+  .unscheduled [data-slot='button']:active {
     translate: 0 1px;
   }
 }
@@ -1980,114 +1982,118 @@ details[open] > .operationSummary svg {
   background: var(--color-canvas);
 }
 
-.unscheduled {
-  padding: 16px;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  background: var(--background);
+/* Calendar tab: seven days from the first one shown, each with its deadlines over its interviews. */
+.weekRange {
+  margin: 0 0 0 var(--space-2);
+  font-size: var(--font-size-md);
+  line-height: var(--line-height-md);
+  font-weight: var(--font-weight-semibold);
 }
-.sectionHeading {
+/* Labelled selects of a filter box, the label over its select. */
+.floating .filterField {
+  display: grid;
+  gap: var(--space-1);
+  color: var(--color-text-muted);
+  font-size: var(--font-size-xs);
+  line-height: var(--line-height-xs);
+  cursor: default;
+}
+.floating .filterField [data-slot='native-select-wrapper'] {
+  width: 100%;
+}
+/* At the right end of a bar the box opens leftwards, inside the page. */
+.filter[data-end] .floating {
+  right: 0;
+  left: auto;
+}
+.week {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+}
+.day {
+  min-width: 0;
+  min-height: calc(var(--height-row) * 8);
+  padding: var(--space-2);
+  border-left: 1px solid var(--color-border);
+}
+.day:first-child {
+  border-left: 0;
+}
+.day h3 {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  margin-bottom: 11px;
+  gap: var(--space-1);
+  height: var(--height-md);
+  margin: 0 0 var(--space-2);
+  padding: 0 var(--space-1);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-sm);
+  font-weight: var(--font-weight-semibold);
 }
-.sectionHeading h3 {
-  margin: 0;
-  font-size: 13px;
-  letter-spacing: -0.02em;
-}
-.calendarFilters {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  gap: 6px;
-}
-.calendarFilters > div {
-  display: contents;
-}
-.calendarFilters label {
+/* Today is the day in the filled square; aria-current says so without the color. */
+.day[aria-current='date'] h3 span {
   display: grid;
-  gap: 2px;
-  color: var(--muted-foreground);
-  font-size: 12px;
-  font-weight: 700;
+  place-items: center;
+  min-width: var(--height-xs);
+  height: var(--height-xs);
+  border-radius: var(--radius-sm);
+  color: var(--color-surface);
+  background: var(--color-brand);
 }
-.calendarGrid {
-  display: grid;
-  grid-template-columns: repeat(7, minmax(105px, 1fr));
-  overflow-x: auto;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  background: var(--background);
-}
-.calendarDay {
-  min-height: 240px;
-  border-right: 1px solid var(--border);
-}
-.calendarDay:last-child {
-  border-right: 0;
-}
-.calendarDay header {
-  display: flex;
-  justify-content: space-between;
-  padding: 11px 10px;
-  border-bottom: 1px solid var(--border);
-  color: var(--muted-foreground);
-  font-size: 12px;
-}
-.calendarDay header strong {
-  color: var(--foreground);
-}
-.calendarEvent {
-  display: grid;
-  width: calc(100% - 12px);
-  gap: 2px;
-  margin: 6px;
-  padding: 7px;
-  border: 0;
-  border-left: 3px solid var(--color-border-strong);
-  border-radius: 4px;
-  color: var(--foreground);
+/* A deadline is a white cell: name over type. An interview is a tinted one: time and format, name, role. */
+.event {
+  display: block;
+  width: 100%;
+  margin-bottom: var(--space-1);
+  padding: var(--space-2);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
   text-align: left;
-  background: var(--color-canvas);
+  background: var(--color-surface);
   cursor: pointer;
+  transition: border-color var(--duration-float);
+  animation: fade var(--duration-float) ease-out;
 }
-.calendarEvent strong {
-  font-size: 12px;
+.event:hover {
+  border-color: var(--color-border-strong);
 }
-.calendarEvent span {
+.event b {
+  display: block;
+  font-weight: var(--font-weight-semibold);
+}
+.event b,
+.event small:last-child {
   overflow: hidden;
-  font-size: 12px;
-  font-weight: 800;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.calendarEvent small {
-  color: var(--muted-foreground);
-  font-size: 12px;
+.event[data-interview] {
+  border-color: transparent;
+  background: var(--color-brand-bg);
 }
+.event[data-interview]:hover {
+  border-color: var(--color-brand-soft);
+}
+.event[data-interview] small:first-child {
+  color: var(--color-brand-text);
+  font-weight: var(--font-weight-medium);
+}
+/* Interview-stage applicants without an interview date, on one line under the week. */
 .unscheduled {
-  margin-top: 14px;
-}
-.chipList {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-5);
+  border-top: 1px solid var(--color-border);
 }
-.chipList button:not([data-variant]) {
-  padding: 7px 9px;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  color: var(--foreground);
-  font: inherit;
-  font-size: 12px;
-  background: var(--background);
-  cursor: pointer;
+.unscheduled > span {
+  color: var(--color-text-label);
+  font-size: var(--font-size-xs);
+  line-height: var(--line-height-xs);
 }
-.chipList button:hover {
-  background: var(--color-control-hover);
+.tabCard .unscheduled small {
+  display: inline;
 }
 
 /* Loading and load failure on the other tabs: one line of text and an ordinary retry button. */
@@ -2230,11 +2236,6 @@ textarea:focus-visible {
   padding-bottom: 0;
 }
 
-@media (max-width: 900px) {
-  .calendarGrid {
-    grid-template-columns: repeat(7, 125px);
-  }
-}
 @media (max-width: 639px) {
   /* The archive list gives the next action more room: tighter cells, the role under the name. */
   .list th,
@@ -2255,51 +2256,8 @@ textarea:focus-visible {
   .intakeDialog {
     padding: 16px;
   }
-  .calendarFilters {
-    width: 100%;
-  }
   .positionsTable {
     min-width: 780px;
-  }
-}
-/* One row of seven controls needs about 1120px; below that use two rows, never three. */
-@media (max-width: 1120px) {
-  .calendarFilters {
-    flex-direction: column;
-    align-items: stretch;
-  }
-  .calendarFilters > div {
-    display: flex;
-    align-items: flex-end;
-    gap: 6px;
-  }
-  .calendarFilters label {
-    flex: 1;
-    min-width: 0;
-  }
-  .calendarFilters [data-slot='native-select-wrapper'] {
-    flex: 1 1 0;
-    min-width: 0;
-  }
-}
-/* From 561px the full text fits; on phones the controls share the row instead of scrolling the page. */
-@media (min-width: 561px) and (max-width: 1120px) {
-  .calendarFilters label {
-    min-width: 9.5rem;
-  }
-  .calendarFilters [data-slot='native-select-wrapper'] {
-    min-width: 7rem;
-  }
-}
-/* The heading and the two-row toolbar need about 730px side by side; below that the calendar toolbar gets its own line (other screens keep the 560px rule). */
-@media (max-width: 760px) {
-  .calendarHeader {
-    align-items: flex-start;
-    flex-direction: column;
-    gap: 10px;
-  }
-  .calendarFilters {
-    width: 100%;
   }
 }
 /* Below 760px: 16px sides, one column of cards, the panel in one column. */
@@ -2522,5 +2480,35 @@ textarea:focus-visible {
     height: auto;
     padding: var(--space-2) var(--space-4);
     border: 0;
+  }
+  /* The week as a list: the day at the left of its events, and no row for a day without any. */
+  .week {
+    display: block;
+  }
+  .week[data-empty],
+  .day[data-empty] {
+    display: none;
+  }
+  .day {
+    display: grid;
+    grid-template-columns: calc(var(--space-7) + var(--space-2)) minmax(0, 1fr);
+    min-height: 0;
+    padding: var(--space-3) var(--space-4);
+    border-left: 0;
+  }
+  .day:not([data-empty]) ~ .day:not([data-empty]) {
+    border-top: 1px solid var(--color-border);
+  }
+  .day h3 {
+    margin: 0;
+  }
+  .event {
+    grid-column: 2;
+  }
+  .event:last-child {
+    margin-bottom: 0;
+  }
+  .unscheduled {
+    padding-inline: var(--space-4);
   }
 }

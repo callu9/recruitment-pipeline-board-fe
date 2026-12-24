@@ -24,10 +24,6 @@ export type PendingConfirmation = {
   warnings?: string[]
 }
 
-export function dateLabel(value?: string) {
-  return value ? getLocalDateString(value).replaceAll('-', '.') : '미정'
-}
-
 export function fullDateLabel(value?: string) {
   return value ? getLocalDateString(value).replaceAll('-', '.') : '미정'
 }

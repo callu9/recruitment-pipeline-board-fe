@@ -1,20 +1,5 @@
-import {
-  useEffect,
-  useId,
-  useLayoutEffect,
-  useRef,
-  useState,
-  useSyncExternalStore,
-  type RefObject,
-} from 'react'
-import {
-  Columns3Icon,
-  ListFilterIcon,
-  ListIcon,
-  PlusIcon,
-  RotateCcwIcon,
-  SearchIcon,
-} from 'lucide-react'
+import { useId, useLayoutEffect, useRef, useSyncExternalStore, type RefObject } from 'react'
+import { Columns3Icon, ListIcon, PlusIcon, SearchIcon } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
@@ -40,6 +25,7 @@ import {
   type WorkspaceFilters,
 } from '../model/workspaceSelectors'
 import { ApplicantBoard } from './ApplicantBoard'
+import { FilterBox, FilterReset } from './FilterBox'
 import { StatusPill } from './StatusPill'
 
 // Below this width the position strip is a select and the board is one stage at a time.
@@ -123,22 +109,10 @@ export function ApplicantsView({
   const total = isBoard ? boardApplicants.length : pagination.total
   const focusedRowControl = useRef<HTMLElement | null>(null)
   const search = useRef<HTMLInputElement>(null)
-  const filterBox = useRef<HTMLDivElement>(null)
-  const filterToggle = useRef<HTMLButtonElement>(null)
-  const [filterOpen, setFilterOpen] = useState(false)
   const changed =
     Boolean(filters.name) ||
     FILTER_BOX.some(([key]) => filters[key] !== EMPTY_FILTERS[key])
   const selectPosition = (id: string) => setFilters({ ...filters, positionId: id, role: 'ALL' })
-
-  useEffect(() => {
-    if (!filterOpen) return
-    const close = (event: PointerEvent) => {
-      if (!filterBox.current?.contains(event.target as Node)) setFilterOpen(false)
-    }
-    document.addEventListener('pointerdown', close)
-    return () => document.removeEventListener('pointerdown', close)
-  }, [filterOpen])
 
   useLayoutEffect(() => {
     if (
@@ -257,49 +231,20 @@ export function ApplicantsView({
             onChange={(event) => setFilters({ ...filters, name: event.target.value })}
           />
         </label>
-        <div
-          ref={filterBox}
-          className={styles.filter}
-          onKeyDown={(event) => {
-            if (event.key !== 'Escape' || !filterOpen) return
-            setFilterOpen(false)
-            filterToggle.current?.focus()
-          }}
-        >
-          <Button
-            ref={filterToggle}
-            type="button"
-            variant="outline"
-            size="icon"
-            aria-label="필터"
-            title="필터"
-            aria-expanded={filterOpen}
-            onClick={() => setFilterOpen(!filterOpen)}
-          >
-            <ListFilterIcon aria-hidden="true" />
-          </Button>
-          {filterOpen && (
-            <div className={styles.floating}>
-              {FILTER_BOX.map(([key, label]) => (
-                <label key={key}>
-                  <input
-                    type="checkbox"
-                    checked={filters[key]}
-                    onChange={(event) => setFilters({ ...filters, [key]: event.target.checked })}
-                  />
-                  {label}
-                </label>
-              ))}
-            </div>
-          )}
-        </div>
+        <FilterBox>
+          {FILTER_BOX.map(([key, label]) => (
+            <label key={key}>
+              <input
+                type="checkbox"
+                checked={filters[key]}
+                onChange={(event) => setFilters({ ...filters, [key]: event.target.checked })}
+              />
+              {label}
+            </label>
+          ))}
+        </FilterBox>
         {changed && (
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            aria-label="필터 초기화"
-            title="필터 초기화"
+          <FilterReset
             onClick={() => {
               setFilters({
                 ...filters,
@@ -311,9 +256,7 @@ export function ApplicantsView({
               // The button leaves with the last changed filter.
               search.current?.focus()
             }}
-          >
-            <RotateCcwIcon aria-hidden="true" />
-          </Button>
+          />
         )}
         <div className={styles.toolbarEnd}>
           {!narrow && (

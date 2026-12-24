@@ -326,7 +326,7 @@ const dueEvaluations = (days: Array<[number, Applicant['owner']]>): Applicant[] 
     }
   })
 
-test('the today tab is one list in 지연, 오늘 and 예정 without summary cards, and its count is the acting user\'s own', async () => {
+test("the today tab is one list in 지연, 오늘 and 예정 without summary cards, and its count is the acting user's own", async () => {
   window.history.replaceState(null, '', '/?view=today')
   const applicants = dueEvaluations([
     [-2, '김하나'],
@@ -336,7 +336,10 @@ test('the today tab is one list in 지연, 오늘 and 예정 without summary car
   ])
   renderApp(applicants)
   const table = () => within(screen.getByRole('table', { name: '오늘 할 일' }))
-  const groups = () => table().getAllByRole('rowheader').map((group) => group.textContent)
+  const groups = () =>
+    table()
+      .getAllByRole('rowheader')
+      .map((group) => group.textContent)
   await waitFor(() => expect(groups()).toEqual(['지연1', '예정1']))
   expect(screen.queryByRole('region', { name: '요약 지표' })).not.toBeInTheDocument()
   expect(screen.getByRole('heading', { level: 2, name: '오늘 할 일' })).toHaveClass('sr-only')
@@ -399,7 +402,7 @@ test('a today row opens the detail from its name or anywhere on it, its work ope
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
 })
 
-test('orders calendar week buttons as previous, today, next', async () => {
+test('orders the calendar week buttons as previous, next, today', async () => {
   renderApp()
   await screen.findByRole('table', { name: '지원자 목록' })
   fireEvent.click(
@@ -407,9 +410,143 @@ test('orders calendar week buttons as previous, today, next', async () => {
       name: /^캘린더/,
     }),
   )
-  const names = ['이전 주', '오늘', '다음 주'].map((name) => screen.getByRole('button', { name }))
+  const names = ['이전 주', '다음 주', '오늘'].map((name) => screen.getByRole('button', { name }))
   expect(names[0].compareDocumentPosition(names[1]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   expect(names[1].compareDocumentPosition(names[2]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  // The start date is no longer typed in.
+  expect(screen.queryByLabelText('표시 시작일')).not.toBeInTheDocument()
+})
+
+const daysFromToday = (offset: number) => {
+  const date = new Date()
+  date.setDate(date.getDate() + offset)
+  return getLocalDateString(date)
+}
+// Tomorrow on the calendar: an evaluation of 김하나's applicant, an interview of 이서준's with its own evaluation, and 박민지's applicant still without an interview date.
+const calendarApplicants = (): Applicant[] => {
+  const [first, second, third] = createSeedApplicants(3)
+  const pending = (id: string, type: 'SCREEN' | 'INTERVIEW') => ({
+    id,
+    type,
+    status: 'PENDING' as const,
+    dueDate: daysFromToday(1),
+    reviewer: '박민지' as const,
+    active: true,
+  })
+  const blank = { dueDate: undefined, followUps: [], schedule: null }
+  return [
+    {
+      ...first!,
+      ...blank,
+      stage: 'DOCUMENT_REVIEW',
+      owner: '김하나',
+      evaluations: [pending('evaluation-1', 'SCREEN')],
+    },
+    {
+      ...second!,
+      ...blank,
+      stage: 'INTERVIEW',
+      owner: '이서준',
+      schedule: {
+        date: daysFromToday(1),
+        startTime: '15:00',
+        endTime: '16:00',
+        format: 'VIDEO',
+        interviewer: '박민지',
+      },
+      evaluations: [pending('evaluation-2', 'INTERVIEW')],
+    },
+    { ...third!, ...blank, stage: 'INTERVIEW', owner: '박민지', evaluations: [] },
+  ]
+}
+const calendarDay = (offset: number) =>
+  screen.findByRole('region', { name: daysFromToday(offset).replaceAll('-', '.') })
+const eventsOf = (day: HTMLElement) =>
+  within(day)
+    .queryAllByRole('button')
+    .map((button) => button.textContent)
+const calendarFilter = (name: string) => {
+  const toggle = screen.getByRole('button', { name: '필터' })
+  if (toggle.getAttribute('aria-expanded') === 'false') fireEvent.click(toggle)
+  return screen.getByRole('combobox', { name })
+}
+
+test("the calendar lists a day's deadlines over its interviews, marks today, and counts the acting user's own", async () => {
+  window.history.replaceState(null, '', '/?view=calendar&mine=0')
+  const applicants = calendarApplicants()
+  renderApp(applicants)
+  const tomorrow = await calendarDay(1)
+  const interview = `15:00 화상 면접이하은${applicants[1]!.role}`
+  // A deadline has no time: name over type. The interview comes after them: time and format, name, role.
+  expect(eventsOf(tomorrow)).toEqual(['김민지평가 마감', '이하은평가 마감', interview])
+  expect(screen.getAllByRole('region', { name: /^\d{4}\.\d{2}\.\d{2}$/ })).toHaveLength(7)
+  expect(await calendarDay(0)).toHaveAttribute('aria-current', 'date')
+  expect(tomorrow).not.toHaveAttribute('aria-current')
+  const short = (offset: number) => daysFromToday(offset).slice(5).replace('-', '.')
+  expect(screen.getByText(`${short(0)} – ${short(6)}`)).toBeInTheDocument()
+  expect(screen.getByRole('heading', { level: 2, name: '캘린더' })).toHaveClass('sr-only')
+  expect(screen.getByText('면접 일정 미정')).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: /^일정 미정 상세 보기: 최현우/ })).toHaveTextContent(
+    `최현우 ${applicants[2]!.role}`,
+  )
+  // The tab counts the acting user's events, whichever of 내 담당 | 전체 is shown.
+  const nav = within(screen.getByRole('navigation', { name: '주 메뉴' }))
+  const owners = within(screen.getByRole('group', { name: '담당자' }))
+  expect(nav.getByRole('button', { name: /^캘린더/ })).toHaveTextContent('1건')
+  fireEvent.click(owners.getByRole('button', { name: '내 담당' }))
+  expect(eventsOf(tomorrow)).toEqual(['김민지평가 마감'])
+  // 면접 일정 미정 leaves with its last applicant.
+  expect(screen.queryByText('면접 일정 미정')).not.toBeInTheDocument()
+  expect(new URLSearchParams(window.location.search).has('mine')).toBe(false)
+  expect(nav.getByRole('button', { name: /^캘린더/ })).toHaveTextContent('1건')
+  fireEvent.change(screen.getByLabelText('사용자'), { target: { value: '이서준' } })
+  expect(nav.getByRole('button', { name: /^캘린더/ })).toHaveTextContent('2건')
+  expect(eventsOf(tomorrow)).toEqual(['이하은평가 마감', interview])
+  // An event opens its applicant, and closing returns to the event.
+  const event = within(tomorrow).getByRole('button', { name: /^이하은 15:00 화상 면접/ })
+  fireEvent.click(event)
+  expect(screen.getByRole('dialog', { name: /이하은/ })).toBeInTheDocument()
+  closeDetail()
+  expect(document.activeElement).toBe(event)
+})
+
+test('the calendar filter box narrows by type, role and owner, keeps the owner for 전체, and resets', async () => {
+  window.history.replaceState(null, '', '/?view=calendar&mine=0')
+  const applicants = calendarApplicants()
+  renderApp(applicants)
+  const tomorrow = await calendarDay(1)
+  const interview = `15:00 화상 면접이하은${applicants[1]!.role}`
+  const unscheduled = () => screen.queryByRole('button', { name: /^일정 미정 상세 보기: 최현우/ })
+  expect(screen.queryByRole('button', { name: '필터 초기화' })).not.toBeInTheDocument()
+  fireEvent.change(calendarFilter('유형'), { target: { value: 'INTERVIEW' } })
+  expect(eventsOf(tomorrow)).toEqual([interview])
+  // An applicant without an interview date is interview work, so the same filters keep or drop it.
+  expect(unscheduled()).toBeInTheDocument()
+  fireEvent.change(calendarFilter('담당자'), { target: { value: '박민지' } })
+  expect(eventsOf(tomorrow)).toEqual([])
+  expect(unscheduled()).toBeInTheDocument()
+  fireEvent.change(calendarFilter('직무'), { target: { value: applicants[0]!.role } })
+  expect(unscheduled()).not.toBeInTheDocument()
+  fireEvent.change(calendarFilter('직무'), { target: { value: 'ALL' } })
+  fireEvent.change(calendarFilter('유형'), { target: { value: 'EVALUATION' } })
+  expect(eventsOf(tomorrow)).toEqual([])
+  expect(unscheduled()).not.toBeInTheDocument()
+  // On 내 담당 the owner filter is neither shown nor applied: 김하나 sees her own evaluation deadline.
+  const owners = within(screen.getByRole('group', { name: '담당자' }))
+  fireEvent.click(owners.getByRole('button', { name: '내 담당' }))
+  expect(screen.queryByRole('combobox', { name: '담당자' })).not.toBeInTheDocument()
+  expect(eventsOf(tomorrow)).toEqual(['김민지평가 마감'])
+  // Escape closes the box and returns to its button.
+  fireEvent.keyDown(calendarFilter('유형'), { key: 'Escape' })
+  expect(screen.queryByRole('combobox', { name: '유형' })).not.toBeInTheDocument()
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: '필터' }))
+  // The reset clears every filter, the hidden owner too, and leaves focus on the filter button.
+  fireEvent.click(screen.getByRole('button', { name: '필터 초기화' }))
+  expect(screen.queryByRole('button', { name: '필터 초기화' })).not.toBeInTheDocument()
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: '필터' }))
+  fireEvent.click(owners.getByRole('button', { name: '전체' }))
+  expect(eventsOf(tomorrow)).toEqual(['김민지평가 마감', '이하은평가 마감', interview])
+  expect(calendarFilter('담당자')).toHaveValue('ALL')
 })
 
 test('archive: combines owner, no-schedule, and overdue filters and resets them', async () => {
@@ -659,7 +796,7 @@ test('exposes Today, Calendar, and Positions operations views', async () => {
 
   fireEvent.click(screen.getByRole('button', { name: /^캘린더/ }))
   expect(screen.getByRole('heading', { name: '캘린더' })).toBeInTheDocument()
-  expect(screen.getByText('일정 미정')).toBeInTheDocument()
+  expect(screen.getByText('면접 일정 미정')).toBeInTheDocument()
 
   fireEvent.click(
     within(screen.getByRole('navigation', { name: '주 메뉴' })).getByRole('button', {

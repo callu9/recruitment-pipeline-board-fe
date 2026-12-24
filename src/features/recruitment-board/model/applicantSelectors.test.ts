@@ -479,7 +479,10 @@ test('today groups, the date of a row: the oldest missed date, else the earlier 
   // Nothing missed: the interview today comes before the evaluation due later, and needs no date of its own.
   expect(
     todayRows([
-      interview({ schedule: interviewAt(TODAY, '10:00', 'ONSITE'), evaluations: [pendingInterview] }),
+      interview({
+        schedule: interviewAt(TODAY, '10:00', 'ONSITE'),
+        evaluations: [pendingInterview],
+      }),
     ]),
   ).toEqual([{ label: '오늘', rows: ['row / 평가 작성 / 2026-10-07 / 10:00 대면 면접'] }])
   // An interview on another day does not date the row; its own date leads its line.

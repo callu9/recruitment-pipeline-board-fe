@@ -105,7 +105,8 @@ export interface CalendarEvent {
   role: ApplicantRole
   owner: string
   date: string
-  time: string
+  /** The start of an interview. A deadline has a day but no time. */
+  time?: string
   type: 'INTERVIEW' | 'EVALUATION' | 'OFFER' | 'START_DATE' | 'FOLLOW_UP'
   label: string
 }
@@ -309,7 +310,6 @@ export function getCalendarEvents(applicants: Applicant[]): CalendarEvent[] {
         role: applicant.role,
         owner: applicant.owner ?? '미지정',
         date: applicant.reconnectDate,
-        time: '09:00',
         type: 'FOLLOW_UP',
         label: '인재풀 재연락',
       })
@@ -322,7 +322,6 @@ export function getCalendarEvents(applicants: Applicant[]): CalendarEvent[] {
           role: applicant.role,
           owner: applicant.owner ?? '미지정',
           date: task.dueDate,
-          time: '09:00',
           type: 'FOLLOW_UP',
           label: task.label,
         })
@@ -336,7 +335,6 @@ export function getCalendarEvents(applicants: Applicant[]): CalendarEvent[] {
         role: applicant.role,
         owner: applicant.owner ?? '미지정',
         date: applicant.offer!.responseDueDate,
-        time: '17:00',
         type: 'OFFER',
         label: '오퍼 응답 기한',
       })
@@ -348,7 +346,6 @@ export function getCalendarEvents(applicants: Applicant[]): CalendarEvent[] {
         role: applicant.role,
         owner: applicant.owner ?? '미지정',
         date: applicant.employment!.plannedStartDate,
-        time: '09:00',
         type: 'START_DATE',
         label: '입사 예정',
       })
@@ -361,7 +358,6 @@ export function getCalendarEvents(applicants: Applicant[]): CalendarEvent[] {
           role: applicant.role,
           owner: applicant.owner ?? '미지정',
           date: task.dueDate,
-          time: '09:00',
           type: 'FOLLOW_UP',
           label: task.label,
         })
@@ -378,7 +374,7 @@ export function getCalendarEvents(applicants: Applicant[]): CalendarEvent[] {
         date: applicant.schedule.date,
         time: applicant.schedule.startTime,
         type: 'INTERVIEW',
-        label: `면접 · ${applicant.schedule.format === 'VIDEO' ? '화상' : '대면'}`,
+        label: `${applicant.schedule.format === 'VIDEO' ? '화상' : '대면'} 면접`,
       })
     }
     for (const evaluation of (applicant.evaluations ?? []).filter(
@@ -389,11 +385,11 @@ export function getCalendarEvents(applicants: Applicant[]): CalendarEvent[] {
         applicantId: applicant.id,
         applicantName: applicant.name,
         role: applicant.role,
-        owner: evaluation.reviewer,
+        // The recruiter who owns the applicant writes the evaluation, whoever it was planned for.
+        owner,
         date: evaluation.dueDate,
-        time: '09:00',
         type: 'EVALUATION',
-        label: `평가 · ${evaluation.status === 'PENDING' ? '대기' : '완료'}`,
+        label: '평가 마감',
       })
     }
     // A sent offer is already on the calendar by its own response date.
@@ -405,13 +401,15 @@ export function getCalendarEvents(applicants: Applicant[]): CalendarEvent[] {
         role: applicant.role,
         owner,
         date: applicant.dueDate,
-        time: '17:00',
         type: 'OFFER',
         label: '오퍼 응답 기한',
       })
     }
   }
-  return events.sort((a, b) => `${a.date}${a.time}`.localeCompare(`${b.date}${b.time}`))
+  // A day lists its deadlines first, in the order they were found, then its interviews by time.
+  return events.sort(
+    (a, b) => a.date.localeCompare(b.date) || (a.time ?? '').localeCompare(b.time ?? ''),
+  )
 }
 
 export function getPositionSummaries(positions: Position[], applicants: Applicant[]) {

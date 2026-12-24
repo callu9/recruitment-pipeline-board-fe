@@ -252,21 +252,45 @@ test('creates a real application through the intake form and exposes it in the q
     positionId: 'position-frontend',
   })
 })
-test('navigates calendar beyond today plus seven days', async () => {
+test('moves the calendar a week at a time beyond today plus seven days, and back to today', async () => {
+  const day = (offset: number) => {
+    const date = new Date()
+    date.setDate(date.getDate() + offset)
+    return getLocalDateString(date)
+  }
+  const range = (from: number) =>
+    [from, from + 6].map((offset) => day(offset).slice(5).replace('-', '.')).join(' – ')
   const applicant = createSeedApplicants(2, '2026-10-07')[1]
-  saveApplicants([{ ...applicant, schedule: { ...applicant.schedule!, date: '2026-12-01' } }])
+  saveApplicants([{ ...applicant, schedule: { ...applicant.schedule!, date: day(15) } }])
   await start()
   fireEvent.click(
     within(screen.getByRole('navigation', { name: '주 메뉴' })).getByRole('button', {
       name: /^캘린더/,
     }),
   )
-  fireEvent.change(screen.getByLabelText('표시 시작일'), { target: { value: '2026-12-01' } })
-  expect(screen.getByRole('button', { name: /이하은 면접/ })).toBeInTheDocument()
+  // The applicant is another recruiter's.
+  fireEvent.click(screen.getByRole('button', { name: '전체' }))
+  const interview = () =>
+    screen.queryByRole('button', { name: /^이하은 \d\d:\d\d (대면|화상) 면접/ })
+  expect(screen.getByText(range(0))).toBeInTheDocument()
+  expect(interview()).not.toBeInTheDocument()
   fireEvent.click(screen.getByRole('button', { name: '다음 주' }))
-  expect(screen.getByLabelText('표시 시작일')).toHaveValue('2026-12-08')
+  fireEvent.click(screen.getByRole('button', { name: '다음 주' }))
+  expect(screen.getByText(range(14))).toBeInTheDocument()
+  expect(interview()).toBeInTheDocument()
+  // Today is not in the week shown, so no day is marked.
+  expect(
+    screen.getAllByRole('region').filter((region) => region.hasAttribute('aria-current')),
+  ).toEqual([])
   fireEvent.click(screen.getByRole('button', { name: '이전 주' }))
-  expect(screen.getByLabelText('표시 시작일')).toHaveValue('2026-12-01')
+  expect(screen.getByText(range(7))).toBeInTheDocument()
+  expect(interview()).not.toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: '오늘' }))
+  expect(screen.getByText(range(0))).toBeInTheDocument()
+  expect(screen.getByRole('region', { name: day(0).replaceAll('-', '.') })).toHaveAttribute(
+    'aria-current',
+    'date',
+  )
 })
 test('excludes paused applications from workspace active counts', async () => {
   saveApplicants([{ ...loadApplicants()[0], lifecycle: 'ON_HOLD', lifecycleReason: '검토 보류' }])
@@ -491,14 +515,18 @@ test('applies calendar role owner and type filters to unscheduled interviews', a
   )
   await start()
   fireEvent.click(screen.getByRole('button', { name: /^캘린더/ }))
-  fireEvent.change(screen.getByLabelText('캘린더 직무 필터'), {
-    target: { value: '프론트엔드 개발자' },
-  })
+  // 내 담당 is the first view: the acting user's applicant alone. The owner filter is for 전체.
   expect(screen.getAllByRole('button', { name: /^일정 미정 상세 보기:/ })).toHaveLength(1)
-  fireEvent.change(screen.getByLabelText('캘린더 담당자 필터'), { target: { value: '박민지' } })
+  fireEvent.click(screen.getByRole('button', { name: '전체' }))
+  expect(screen.getAllByRole('button', { name: /^일정 미정 상세 보기:/ })).toHaveLength(2)
+  fireEvent.click(screen.getByRole('button', { name: '필터' }))
+  const filter = (name: string) => screen.getByRole('combobox', { name })
+  fireEvent.change(filter('직무'), { target: { value: '프론트엔드 개발자' } })
+  expect(screen.getAllByRole('button', { name: /^일정 미정 상세 보기:/ })).toHaveLength(1)
+  fireEvent.change(filter('담당자'), { target: { value: '박민지' } })
   expect(screen.queryByRole('button', { name: /^일정 미정 상세 보기:/ })).not.toBeInTheDocument()
-  fireEvent.change(screen.getByLabelText('캘린더 담당자 필터'), { target: { value: 'ALL' } })
-  fireEvent.change(screen.getByLabelText('이벤트 유형 필터'), { target: { value: 'OFFER' } })
+  fireEvent.change(filter('담당자'), { target: { value: 'ALL' } })
+  fireEvent.change(filter('유형'), { target: { value: 'OFFER' } })
   expect(screen.queryByRole('button', { name: /^일정 미정 상세 보기:/ })).not.toBeInTheDocument()
 })
 
