@@ -519,14 +519,13 @@ function App() {
             today={today}
           />
         )}
-        {readyView === 'insights' && <RecruitmentInsights applicants={applicants} />}
         {readyView === 'today' && (
           <TodayView applicants={applicants} onSelect={selectApplicant} today={today} />
         )}
         {readyView === 'calendar' && (
           <CalendarView applicants={applicants} onSelect={selectApplicant} today={today} />
         )}
-        {readyView === 'positions' &&
+        {(readyView === 'positions' || readyView === 'insights') &&
           (positionsError ? (
             <div className={styles.errorState} role="alert">
               <h2>포지션 정보를 불러오지 못했습니다.</h2>
@@ -538,8 +537,15 @@ function App() {
             <div className={styles.loadingState} role="status" aria-busy="true">
               <h2>포지션 정보를 불러오는 중입니다.</h2>
             </div>
-          ) : (
+          ) : readyView === 'positions' ? (
             <PositionsView
+              positions={positions}
+              applicants={applicants}
+              onNavigate={navigateToPosition}
+              today={today}
+            />
+          ) : (
+            <RecruitmentInsights
               positions={positions}
               applicants={applicants}
               onNavigate={navigateToPosition}

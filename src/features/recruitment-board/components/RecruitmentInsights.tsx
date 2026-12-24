@@ -1,81 +1,206 @@
-import type { Applicant } from '../model/applicant.types'
-import { countReasons, getRecruitmentInsights } from '../model/recruitmentInsights'
-import { STAGES } from '../model/stages'
+import type { CSSProperties } from 'react'
 import styles from '../../../App.module.css'
-const label = (code: string) => STAGES.find((stage) => stage.code === code)?.label ?? code
-const average = (values: number[]) =>
-  values.length
-    ? `${(values.reduce((sum, value) => sum + value, 0) / values.length).toFixed(1)}일 (${values.length}건)`
-    : '데이터 없음'
-export function RecruitmentInsights({ applicants }: { applicants: Applicant[] }) {
-  const insights = getRecruitmentInsights(applicants)
+import type { Applicant, Position } from '../model/applicant.types'
+import { shortDate } from '../model/applicantSelectors'
+import { getPositionInsights, getStageInsights, REPORT_STAGES } from '../model/recruitmentInsights'
+
+const PARTS = [
+  ['passed', '통과'],
+  ['active', '진행'],
+  ['ended', '종료'],
+] as const
+
+export function RecruitmentInsights({
+  positions,
+  applicants,
+  onNavigate,
+  today,
+}: {
+  positions: Position[]
+  applicants: Applicant[]
+  onNavigate: (positionId: string) => void
+  today: string
+}) {
+  const rows = getPositionInsights(positions, applicants, today)
+  const { stages, hiringDays } = getStageInsights(applicants)
   return (
-    <section className={styles.view} aria-labelledby="insights-heading">
-      <div className={styles.viewHeader}>
-        <div>
-          <h2 id="insights-heading">리포트</h2>
-          <p>
-            단계별 전환율과 단계별 소요 기간은 단계 변경 이력이 있는 지원자{' '}
-            {insights.measuredApplicants}명 기준입니다.
-          </p>
-        </div>
-      </div>
-      <div className={styles.reportCards}>
-        <div className={styles.queueSection}>
-          <h3>단계별 전환율</h3>
-          <p>
-            한 단계에서 나간 이동 중 각 경로가 차지한 비율입니다. 전체 지원자 합격률과는 다릅니다.
-          </p>
-          {insights.transitions.length ? (
-            <ul>
-              {insights.transitions.map((row) => (
-                <li key={`${row.from}-${row.to}`}>
-                  {label(row.from)} → {label(row.to)}: {row.count}건 ·{' '}
-                  {(row.observedRate * 100).toFixed(1)}%
-                </li>
+    <section className={styles.report} aria-labelledby="insights-heading">
+      <h2 id="insights-heading" className="sr-only text-sm">
+        리포트
+      </h2>
+      <section aria-labelledby="report-stages">
+        <header>
+          <h3 id="report-stages">단계별 현황</h3>
+          {hiringDays !== undefined && <p>지원부터 합격까지 평균 {hiringDays}일</p>}
+          <ul className={styles.reportLegend} aria-hidden="true">
+            {PARTS.map(([part, name]) => (
+              <li key={part}>
+                <i data-part={part} />
+                {name}
+              </li>
+            ))}
+          </ul>
+        </header>
+        {/* On a phone a row is laid out as a grid; the roles keep it a table for browsers that drop them with the table layout. */}
+        <table className={styles.reportStages} role="table" aria-labelledby="report-stages">
+          <thead role="rowgroup">
+            <tr role="row">
+              <th role="columnheader" scope="col">
+                <span className="sr-only">단계</span>
+              </th>
+              <th role="columnheader" scope="col">
+                <span className="sr-only">지원자 수</span>
+              </th>
+              <th role="columnheader" scope="col">
+                통과율
+              </th>
+              <th role="columnheader" scope="col">
+                평균 기간
+              </th>
+              <th role="columnheader" scope="col">
+                종료 사유
+              </th>
+            </tr>
+          </thead>
+          <tbody role="rowgroup">
+            {stages.map((row) => (
+              <tr role="row" key={row.stage}>
+                <th role="rowheader" scope="row">
+                  {row.label}
+                </th>
+                <td role="cell">
+                  <span className="sr-only">
+                    {PARTS.map(([part, name]) => `${name} ${row[part]}명`).join(', ')}
+                  </span>
+                  <span
+                    className={styles.reportBar}
+                    style={{ '--share': row.share } as CSSProperties}
+                    aria-hidden="true"
+                  >
+                    {PARTS.map(
+                      ([part, name]) =>
+                        row[part] > 0 && (
+                          <i
+                            key={part}
+                            data-part={part}
+                            style={{ '--count': row[part] } as CSSProperties}
+                            title={`${name} ${row[part]}명`}
+                          >
+                            {row[part]}
+                          </i>
+                        ),
+                    )}
+                  </span>
+                </td>
+                <td role="cell">
+                  <span className={styles.reportNarrow}>통과 </span>
+                  {row.passRate === undefined ? '–' : `${row.passRate}%`}
+                </td>
+                <td role="cell">
+                  <span className={styles.reportNarrow}>평균 </span>
+                  {row.averageDays === undefined ? '–' : `${row.averageDays}일`}
+                </td>
+                <td role="cell">
+                  <ul>
+                    {row.reasons.map(({ reason, count }) => (
+                      <li key={reason}>
+                        {reason} {count}
+                      </li>
+                    ))}
+                  </ul>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </section>
+      <section aria-labelledby="report-positions">
+        <header>
+          <h3 id="report-positions">포지션별 현황</h3>
+        </header>
+        <table className={styles.reportPositions} aria-labelledby="report-positions">
+          <thead>
+            <tr>
+              <th scope="col">
+                <span className="sr-only">포지션</span>
+              </th>
+              <th scope="col">마감</th>
+              <th scope="col">합격 / 목표</th>
+              {REPORT_STAGES.map(({ code, label }) => (
+                // On a phone the first two letters name the stage: 서류, 면접, 처우.
+                <th scope="col" key={code}>
+                  {label.slice(0, 2)}
+                  <span className={styles.reportWide}>{label.slice(2)}</span>
+                </th>
               ))}
-            </ul>
-          ) : (
-            <p>데이터 없음</p>
-          )}
-        </div>
-        <div className={styles.queueSection}>
-          <h3>단계별 소요 기간</h3>
-          <p>각 단계에 머문 기간입니다. 보류 기간을 포함합니다.</p>
-          {STAGES.map((stage) => (
-            <p key={stage.code}>
-              {stage.label}:{' '}
-              {average(
-                insights.dwellDays
-                  .filter(({ stage: value }) => value === stage.code)
-                  .map(({ days }) => days),
-              )}
-            </p>
-          ))}
-          <p>접수 → 최종 합격: {average(insights.hiringDays)}</p>
-          <p>
-            접수 → 입사: {average(insights.startDays)}
-            {insights.invalidStarts > 0 &&
-              ` · 입사일이 접수일보다 이른 ${insights.invalidStarts}건 제외`}
-          </p>
-          <p>단계 수정 {insights.correctionCount}건은 전환율에서 제외했습니다.</p>
-        </div>
-        <div className={styles.queueSection}>
-          <h3>종료 사유</h3>
-          <p>삭제한 지원자는 집계하지 않습니다.</p>
-          {insights.reasons.length ? (
-            <ul>
-              {countReasons(insights.reasons).map(({ reason, count }) => (
-                <li key={reason}>
-                  {reason} · {count}건
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p>데이터 없음</p>
-          )}
-        </div>
-      </div>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((position) => {
+              // A position that is not hiring shows its status in the positions tab's words.
+              const due =
+                position.status === 'OPEN'
+                  ? shortDate(position.deadline)
+                  : position.status === 'PAUSED'
+                    ? '일시 중지'
+                    : '마감'
+              const hired = (
+                <>
+                  {position.hiredCount} / {position.requiredCount}
+                </>
+              )
+              return (
+                <tr key={position.id}>
+                  <th scope="row">
+                    <button type="button" onClick={() => onNavigate(position.id)}>
+                      {position.title}
+                    </button>
+                    <small>
+                      {position.department}
+                      <span className={styles.reportNarrow}> · {due}</span>
+                    </small>
+                  </th>
+                  <td>{due}</td>
+                  <td>
+                    {/* A goal too large for seats shows the number alone, which wraps like other text. */}
+                    {position.seats.length ? (
+                      <div className={styles.reportFill}>
+                        <span aria-hidden="true">
+                          {position.seats.map((filled, seat) => (
+                            <i key={seat} data-filled={filled || undefined} />
+                          ))}
+                        </span>
+                        {hired}
+                      </div>
+                    ) : (
+                      hired
+                    )}
+                  </td>
+                  {position.stages.map(({ count, longestDays, late }, index) => (
+                    <td key={REPORT_STAGES[index]!.code} data-empty={!count || undefined}>
+                      {count ? (
+                        <b>
+                          {count}
+                          {/* Read aloud, the count must not run into the days: 4명 42일, not 442일. */}
+                          <span className="sr-only">명</span>
+                        </b>
+                      ) : (
+                        '–'
+                      )}
+                      {longestDays !== undefined && (
+                        <span data-late={late || undefined}>
+                          {count > 1 && <span className={styles.reportWide}>최장 </span>}
+                          {longestDays}일
+                        </span>
+                      )}
+                    </td>
+                  ))}
+                </tr>
+              )
+            })}
+          </tbody>
+        </table>
+      </section>
     </section>
   )
 }
