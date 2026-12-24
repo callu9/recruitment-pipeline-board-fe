@@ -1628,7 +1628,7 @@ details[open] > .operationSummary svg {
   animation: pop var(--duration-float) var(--ease);
 }
 
-/* Report tab: each position against its goal, then the stages as a funnel. Sizes, gaps, corners and colors are tokens; the raw values left are 1px lines, the 2px gaps and corners of the seat, bar and legend marks, and column widths. */
+/* Report tab: the stages as a funnel, then each position against its goal. Sizes, gaps, corners and colors are tokens; the raw values left are 1px lines, the 2px gaps and corners of the seat, bar and legend marks, and column widths. */
 .report {
   display: grid;
   grid-template-columns: minmax(0, 1fr);

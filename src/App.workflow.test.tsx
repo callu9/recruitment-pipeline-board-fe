@@ -857,9 +857,12 @@ test('a position name in the report opens its applicants like 지원자 보기, 
       key: 'Escape',
     })
     fireEvent.click(nav.getByRole('button', { name: '리포트' }))
-    const name = within(await screen.findByRole('table', { name: '포지션' })).getByRole('button', {
-      name: title,
-    })
+    const name = within(await screen.findByRole('table', { name: '포지션별 현황' })).getByRole(
+      'button',
+      {
+        name: title,
+      },
+    )
     confirm.mockClear()
     confirm.mockReturnValue(false)
     fireEvent.click(name)

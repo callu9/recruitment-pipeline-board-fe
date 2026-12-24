@@ -469,9 +469,9 @@ test('the report tab says positions failed in the words of the positions tab and
   // Without positions neither table is drawn: the stage table alone would read as the whole report.
   expect(screen.queryByRole('table')).not.toBeInTheDocument()
   fireEvent.click(within(notice).getByRole('button', { name: '다시 시도' }))
-  const positions = await screen.findByRole('table', { name: '포지션' })
+  const positions = await screen.findByRole('table', { name: '포지션별 현황' })
   expect(within(positions).getAllByRole('row')).toHaveLength(SEED_POSITIONS.length + 1)
-  expect(screen.getByRole('table', { name: '단계' })).toBeInTheDocument()
+  expect(screen.getByRole('table', { name: '단계별 현황' })).toBeInTheDocument()
 })
 
 test('opens the detail from a unique applicant card and moves focus into the mobile-safe dialog', async () => {

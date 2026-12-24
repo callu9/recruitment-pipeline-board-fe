@@ -20,12 +20,12 @@ const show = (applicants: Applicant[], shown = positions) => {
 }
 /** The text of each cell of the position table, row by row, as a screen reader gets it: `4명최장 42일` is 4 people, the longest stay 42 days. 명 is not drawn. */
 const positionRows = () =>
-  within(screen.getByRole('table', { name: '포지션' }))
+  within(screen.getByRole('table', { name: '포지션별 현황' }))
     .getAllByRole('row')
     .map((row) => [...row.children].map((cell) => cell.textContent))
 /** Each row of the stage table: name, the bar as a screen reader hears it, the pieces drawn, rate, average and reasons. */
 const stageRows = () =>
-  within(screen.getByRole('table', { name: '단계' }))
+  within(screen.getByRole('table', { name: '단계별 현황' }))
     .getAllByRole('row')
     .slice(1)
     .map((row) => {
@@ -48,10 +48,17 @@ const seats = (title: string) =>
     (seat) => seat.hasAttribute('data-filled'),
   )
 
-test('shows the seed applicants as the two tables of the approved mock', () => {
+test('shows the seed applicants as the two tables of the approved mock, the stages first', () => {
   show(createSeedApplicants(30, TODAY))
   // The tab already names the page: its heading is left for screen readers.
   expect(screen.getByRole('heading', { name: '리포트' })).toHaveClass('sr-only')
+  // Read and tabbed in the order drawn: the stages, then the positions.
+  expect(
+    screen.getAllByRole('heading', { level: 3 }).map((heading) => heading.textContent),
+  ).toEqual(['단계별 현황', '포지션별 현황'])
+  expect(
+    screen.getAllByRole('table').map((table) => table.getAttribute('aria-labelledby')),
+  ).toEqual(['report-stages', 'report-positions'])
   // The team line also carries the deadline, which a phone shows in place of the 마감 column.
   expect(positionRows()).toEqual([
     ['포지션', '마감', '합격 / 목표', '서류검토', '면접', '처우협의'],
@@ -72,9 +79,14 @@ test('shows the seed applicants as the two tables of the approved mock', () => {
   expect(seats('프론트엔드 개발자')).toEqual([false, false, false])
   expect(seats('프로덕트 매니저')).toEqual([true, true])
 
-  expect(screen.getByText('지원부터 합격까지 평균 21일')).toBeInTheDocument()
+  // The average and the legend stay beside the title of the stages.
+  const stageHeader = within(screen.getByRole('heading', { name: '단계별 현황' }).parentElement!)
+  expect(stageHeader.getByText('지원부터 합격까지 평균 21일')).toBeInTheDocument()
   expect(
-    within(screen.getByRole('table', { name: '단계' }))
+    stageHeader.getAllByRole('listitem', { hidden: true }).map((item) => item.textContent),
+  ).toEqual(['통과', '진행', '종료'])
+  expect(
+    within(screen.getByRole('table', { name: '단계별 현황' }))
       .getAllByRole('columnheader')
       .map((heading) => heading.textContent),
   ).toEqual(['단계', '지원자 수', '통과율', '평균 기간', '종료 사유'])

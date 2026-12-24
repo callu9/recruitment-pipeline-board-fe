@@ -28,9 +28,95 @@ export function RecruitmentInsights({
       <h2 id="insights-heading" className="sr-only text-sm">
         리포트
       </h2>
+      <section aria-labelledby="report-stages">
+        <header>
+          <h3 id="report-stages">단계별 현황</h3>
+          {hiringDays !== undefined && <p>지원부터 합격까지 평균 {hiringDays}일</p>}
+          <ul className={styles.reportLegend} aria-hidden="true">
+            {PARTS.map(([part, name]) => (
+              <li key={part}>
+                <i data-part={part} />
+                {name}
+              </li>
+            ))}
+          </ul>
+        </header>
+        {/* On a phone a row is laid out as a grid; the roles keep it a table for browsers that drop them with the table layout. */}
+        <table className={styles.reportStages} role="table" aria-labelledby="report-stages">
+          <thead role="rowgroup">
+            <tr role="row">
+              <th role="columnheader" scope="col">
+                <span className="sr-only">단계</span>
+              </th>
+              <th role="columnheader" scope="col">
+                <span className="sr-only">지원자 수</span>
+              </th>
+              <th role="columnheader" scope="col">
+                통과율
+              </th>
+              <th role="columnheader" scope="col">
+                평균 기간
+              </th>
+              <th role="columnheader" scope="col">
+                종료 사유
+              </th>
+            </tr>
+          </thead>
+          <tbody role="rowgroup">
+            {stages.map((row) => (
+              <tr role="row" key={row.stage}>
+                <th role="rowheader" scope="row">
+                  {row.label}
+                </th>
+                <td role="cell">
+                  <span className="sr-only">
+                    {PARTS.map(([part, name]) => `${name} ${row[part]}명`).join(', ')}
+                  </span>
+                  <span
+                    className={styles.reportBar}
+                    style={{ '--share': row.share } as CSSProperties}
+                    aria-hidden="true"
+                  >
+                    {PARTS.map(
+                      ([part, name]) =>
+                        row[part] > 0 && (
+                          <i
+                            key={part}
+                            data-part={part}
+                            style={{ '--count': row[part] } as CSSProperties}
+                            title={`${name} ${row[part]}명`}
+                          >
+                            {row[part]}
+                          </i>
+                        ),
+                    )}
+                  </span>
+                </td>
+                <td role="cell">
+                  <span className={styles.reportNarrow}>통과 </span>
+                  {row.passRate === undefined ? '–' : `${row.passRate}%`}
+                </td>
+                <td role="cell">
+                  <span className={styles.reportNarrow}>평균 </span>
+                  {row.averageDays === undefined ? '–' : `${row.averageDays}일`}
+                </td>
+                <td role="cell">
+                  <ul>
+                    {row.reasons.map(({ reason, count }) => (
+                      <li key={reason}>
+                        {reason} {count}
+                      </li>
+                    ))}
+                  </ul>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </section>
       <section aria-labelledby="report-positions">
         <header>
-          <h3 id="report-positions">포지션</h3>
+          <h3 id="report-positions">포지션별 현황</h3>
         </header>
         <table className={styles.reportPositions} aria-labelledby="report-positions">
           <thead>
@@ -112,92 +198,6 @@ export function RecruitmentInsights({
                 </tr>
               )
             })}
-          </tbody>
-        </table>
-      </section>
-      <section aria-labelledby="report-stages">
-        <header>
-          <h3 id="report-stages">단계</h3>
-          {hiringDays !== undefined && <p>지원부터 합격까지 평균 {hiringDays}일</p>}
-          <ul className={styles.reportLegend} aria-hidden="true">
-            {PARTS.map(([part, name]) => (
-              <li key={part}>
-                <i data-part={part} />
-                {name}
-              </li>
-            ))}
-          </ul>
-        </header>
-        {/* On a phone a row is laid out as a grid; the roles keep it a table for browsers that drop them with the table layout. */}
-        <table className={styles.reportStages} role="table" aria-labelledby="report-stages">
-          <thead role="rowgroup">
-            <tr role="row">
-              <th role="columnheader" scope="col">
-                <span className="sr-only">단계</span>
-              </th>
-              <th role="columnheader" scope="col">
-                <span className="sr-only">지원자 수</span>
-              </th>
-              <th role="columnheader" scope="col">
-                통과율
-              </th>
-              <th role="columnheader" scope="col">
-                평균 기간
-              </th>
-              <th role="columnheader" scope="col">
-                종료 사유
-              </th>
-            </tr>
-          </thead>
-          <tbody role="rowgroup">
-            {stages.map((row) => (
-              <tr role="row" key={row.stage}>
-                <th role="rowheader" scope="row">
-                  {row.label}
-                </th>
-                <td role="cell">
-                  <span className="sr-only">
-                    {PARTS.map(([part, name]) => `${name} ${row[part]}명`).join(', ')}
-                  </span>
-                  <span
-                    className={styles.reportBar}
-                    style={{ '--share': row.share } as CSSProperties}
-                    aria-hidden="true"
-                  >
-                    {PARTS.map(
-                      ([part, name]) =>
-                        row[part] > 0 && (
-                          <i
-                            key={part}
-                            data-part={part}
-                            style={{ '--count': row[part] } as CSSProperties}
-                            title={`${name} ${row[part]}명`}
-                          >
-                            {row[part]}
-                          </i>
-                        ),
-                    )}
-                  </span>
-                </td>
-                <td role="cell">
-                  <span className={styles.reportNarrow}>통과 </span>
-                  {row.passRate === undefined ? '–' : `${row.passRate}%`}
-                </td>
-                <td role="cell">
-                  <span className={styles.reportNarrow}>평균 </span>
-                  {row.averageDays === undefined ? '–' : `${row.averageDays}일`}
-                </td>
-                <td role="cell">
-                  <ul>
-                    {row.reasons.map(({ reason, count }) => (
-                      <li key={reason}>
-                        {reason} {count}
-                      </li>
-                    ))}
-                  </ul>
-                </td>
-              </tr>
-            ))}
           </tbody>
         </table>
       </section>
