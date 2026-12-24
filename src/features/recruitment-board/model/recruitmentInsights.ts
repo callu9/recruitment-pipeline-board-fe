@@ -6,8 +6,8 @@ import { getPositionSummaries } from './workspaceSelectors'
 /** A stay in a stage longer than this many days shows as late. */
 export const LATE_STAGE_DAYS = 30
 
-/** A goal of more people than this shows its number only. A goal has no upper limit, and a seat each can be more than a page or an array holds. */
-export const MAX_SEATS = 10
+/** A goal of more people than this shows its number only. A goal has no upper limit, and a seat each can be more than a page or an array holds. Eight fit on one line at 1280px. */
+export const MAX_SEATS = 8
 
 /** The stages an applicant goes through before a result: 서류검토, 면접, 처우협의. */
 export const REPORT_STAGES = STAGES.filter(({ code }) => !isTerminalStage(code))
@@ -101,10 +101,12 @@ export function getStageInsights(applicants: Applicant[]) {
       } else if (index === order) row.active += 1
     })
 
-    // Days to 최종합격 are of those hired now, up to their last real move there: a hire that a correction took back leaves no number.
+    // Days to 최종합격 are of those hired now, up to their last real move there: a record that names the stage it left and is not a correction. A hire that a correction took back leaves no number.
     const hiredAt =
       applicant.stage === 'HIRED' &&
-      applicant.timeline?.findLast((event) => event.toStage === 'HIRED' && !event.correction)?.at
+      applicant.timeline?.findLast(
+        (event) => event.fromStage && event.toStage === 'HIRED' && !event.correction,
+      )?.at
     if (hiredAt) {
       const days = daysBetween(applicant.appliedAt, hiredAt)
       if (Number.isFinite(days) && days >= 0) hiringDays.push(days)

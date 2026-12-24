@@ -243,6 +243,23 @@ describe('stage table', () => {
     expect(getStageInsights([correct(offer, 'HIRED', 12)]).hiringDays).toBeUndefined()
   })
 
+  test('does not count the days to a record of 최종합격 that names no stage it came from', () => {
+    const offer = move(move(base, 'INTERVIEW', 4), 'OFFER', 9)
+    // Damaged stored data, dated the 20th: the app writes both stages of every move.
+    const damaged = (applicant: Applicant): Applicant => ({
+      ...applicant,
+      stage: 'HIRED',
+      timeline: [
+        ...applicant.timeline!,
+        { id: 'damaged', at: day(20), toStage: 'HIRED', label: '최종합격' },
+      ],
+    })
+    // That record alone is no move to count to: counted, it would be 19 days.
+    expect(getStageInsights([damaged(offer)]).hiringDays).toBeUndefined()
+    // After a real hire on the 12th it is passed over: 10.6 days, not the 18.6 to the 20th.
+    expect(getStageInsights([damaged(move(offer, 'HIRED', 12))]).hiringDays).toBe(11)
+  })
+
   test('has no rate, no average and no bar with nobody in it', () => {
     expect(getStageInsights([])).toEqual({
       hiringDays: undefined,
@@ -333,9 +350,9 @@ describe('position table', () => {
   test(`draws no seats for a goal of more than ${MAX_SEATS}, however large, and keeps its number`, () => {
     const row = (requiredCount: number) =>
       getPositionInsights([{ ...position, requiredCount }], [], TODAY)[0]!
-    expect(MAX_SEATS).toBe(10)
-    expect(row(10).seats).toEqual(Array(10).fill(false))
-    expect(row(11).seats).toEqual([])
+    expect(MAX_SEATS).toBe(8)
+    expect(row(8).seats).toEqual(Array(8).fill(false))
+    expect(row(9).seats).toEqual([])
     // 2 ** 32 is one more than an array can hold: a seat each would throw.
     expect(row(4294967296)).toMatchObject({ seats: [], requiredCount: 4294967296 })
   })

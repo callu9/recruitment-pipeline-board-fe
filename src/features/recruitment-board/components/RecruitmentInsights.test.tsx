@@ -113,25 +113,25 @@ test('shows the seed applicants as the two tables of the approved mock', () => {
   ).toEqual(['1', '0.6', String(8 / 30)])
 })
 
-test('draws a seat each up to a goal of ten, and above it the number alone', () => {
-  const [ten, eleven, huge] = positions
+test('draws a seat each up to a goal of eight, and above it the number alone', () => {
+  const [eight, nine, huge] = positions
   show(
     [],
     [
-      { ...ten!, requiredCount: 10 },
-      { ...eleven!, requiredCount: 11 },
+      { ...eight!, requiredCount: 8 },
+      { ...nine!, requiredCount: 9 },
       // A goal has no upper limit: a seat each would be more than an array can hold.
       { ...huge!, requiredCount: 4294967296 },
     ],
   )
   const fill = (title: string) =>
     screen.getByRole('button', { name: title }).closest('tr')!.children[2]!
-  expect(seats(ten!.title)).toEqual(Array(10).fill(false))
-  expect(seats(eleven!.title)).toEqual([])
+  expect(seats(eight!.title)).toEqual(Array(8).fill(false))
+  expect(seats(nine!.title)).toEqual([])
   expect(seats(huge!.title)).toEqual([])
-  expect([ten, eleven, huge].map((position) => fill(position!.title).textContent)).toEqual([
-    '0 / 10',
-    '0 / 11',
+  expect([eight, nine, huge].map((position) => fill(position!.title).textContent)).toEqual([
+    '0 / 8',
+    '0 / 9',
     '0 / 4294967296',
   ])
   // Nothing but the text in the cell: no empty box of seats beside the number, which can then wrap.
