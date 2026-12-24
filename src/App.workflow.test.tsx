@@ -5,7 +5,7 @@ if (!HTMLDialogElement.prototype.show)
 import { http, HttpResponse } from 'msw'
 import { server } from './test/server'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, fireEvent, within, waitFor } from '@testing-library/react'
+import { act, render, screen, fireEvent, within, waitFor } from '@testing-library/react'
 import { beforeEach, afterEach, expect, test, vi } from 'vitest'
 import { toast } from 'sonner'
 import App from './App'
@@ -13,6 +13,7 @@ import { saveApplicants, loadApplicants, POSITIONS_STORAGE_KEY } from './mocks/m
 import { createSeedApplicants, SEED_POSITIONS } from './mocks/seedApplicants'
 import { resetMockApiTestConfig, setMockApiTestConfig } from './mocks/mockConfig'
 import { getLocalDateString } from './features/recruitment-board/model/stages'
+import { positionsQueryKey } from './features/recruitment-board/api/usePositionsQuery'
 
 if (!HTMLDialogElement.prototype.showModal)
   HTMLDialogElement.prototype.showModal = function () {
@@ -1056,6 +1057,65 @@ test('the position panel opens from + and from a row, saves into the table, and 
   expect(screen.queryByRole('dialog', { name: '새 포지션' })).not.toBeInTheDocument()
   expect(add).toHaveFocus()
   expect(nav.getByRole('button', { name: /^포지션/ })).toHaveTextContent('7개')
+})
+// The list is in the cache; from here on only its refetch fails. The screen hears of it one timer later, so that timer is waited for too.
+const failPositionsRefetch = async (queryClient: QueryClient) => {
+  server.use(
+    http.get('*/api/positions', () => HttpResponse.json({ message: 'fail' }, { status: 503 })),
+  )
+  await act(async () => {
+    await queryClient.refetchQueries({ queryKey: positionsQueryKey })
+    await new Promise((resolve) => setTimeout(resolve))
+  })
+  expect(queryClient.getQueryState(positionsQueryKey)?.status).toBe('error')
+}
+test('PR #50 R1: a failed refetch of positions keeps the table, its count and the open panel with what was typed, and the save still goes through', async () => {
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  render(
+    <QueryClientProvider client={queryClient}>
+      <App />
+    </QueryClientProvider>,
+  )
+  await screen.findByRole('heading', { name: /^지원자 \d/ })
+  const nav = within(screen.getByRole('navigation', { name: '주 메뉴' }))
+  fireEvent.click(nav.getByRole('button', { name: /^포지션/ }))
+  const { title } = SEED_POSITIONS[0]!
+  fireEvent.click(await screen.findByRole('button', { name: `${title} 수정` }))
+  change(screen.getByRole('dialog', { name: title }), '목표 인원', '5')
+  await failPositionsRefetch(queryClient)
+  // No error screen takes the place of the list it already has.
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  const table = within(screen.getByRole('table', { name: '포지션 목록' }))
+  expect(table.getAllByRole('row')).toHaveLength(SEED_POSITIONS.length + 1)
+  expect(nav.getByRole('button', { name: /^포지션/ })).toHaveTextContent(
+    `${SEED_POSITIONS.length}개`,
+  )
+  const panel = screen.getByRole('dialog', { name: title })
+  expect(within(panel).getByLabelText('목표 인원')).toHaveValue(5)
+  fireEvent.click(within(panel).getByRole('button', { name: '저장' }))
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: title })).not.toBeInTheDocument())
+  expect(table.getByRole('row', { name: new RegExp(`^${title}`) })).toHaveTextContent('0 / 5')
+})
+test('PR #50 R1: the report keeps its tables after a failed refetch of positions', async () => {
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  render(
+    <QueryClientProvider client={queryClient}>
+      <App />
+    </QueryClientProvider>,
+  )
+  await screen.findByRole('heading', { name: /^지원자 \d/ })
+  fireEvent.click(
+    within(screen.getByRole('navigation', { name: '주 메뉴' })).getByRole('button', {
+      name: '리포트',
+    }),
+  )
+  const rows = () =>
+    within(screen.getByRole('table', { name: '포지션별 현황' })).getAllByRole('row')
+  await waitFor(() => expect(rows()).toHaveLength(SEED_POSITIONS.length + 1))
+  await failPositionsRefetch(queryClient)
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  expect(rows()).toHaveLength(SEED_POSITIONS.length + 1)
+  expect(screen.getByRole('table', { name: '단계별 현황' })).toBeInTheDocument()
 })
 test('Form sync D2: a late contact save for one applicant does not disturb the contact form of another', async () => {
   const [a, b] = createSeedApplicants(2, '2026-10-07')

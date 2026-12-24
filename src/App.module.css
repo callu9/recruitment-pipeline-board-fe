@@ -2484,7 +2484,7 @@ textarea:focus-visible {
     padding: var(--space-2) var(--space-4);
     border: 0;
   }
-  /* Positions: of the headings only the + stays, at the right of its own line; the count keeps its width. */
+  /* Positions: of the headings only the + is seen, at the right of its own line; the count keeps its width. */
   .positionsTable thead {
     display: block;
     border-bottom: 1px solid var(--color-border);
@@ -2493,11 +2493,17 @@ textarea:focus-visible {
     justify-content: flex-end;
     border: 0;
   }
-  .positionsTable th {
-    display: none;
+  /* 포지션 and 합격 / 목표 still name their cells for screen readers. */
+  .positionsTable th:not(:last-child) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    clip-path: inset(50%);
   }
   .positionsTable th:last-child {
-    display: block;
     height: auto;
     padding: var(--space-2) var(--space-4);
   }

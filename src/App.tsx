@@ -74,6 +74,8 @@ function App() {
     data: positions = [],
     isPending: positionsPending,
     isError: positionsError,
+    // No list to show. A refetch that fails keeps the list it had, so the screen over it must stay.
+    isLoadingError: positionsMissing,
     refetch: refetchPositions,
   } = usePositionsQuery()
   const [intakeOpen, setIntakeOpen] = useState(false)
@@ -328,7 +330,7 @@ function App() {
     {
       id: 'positions',
       label: '포지션',
-      count: positionsPending || positionsError ? undefined : positions.length,
+      count: positionsPending || positionsMissing ? undefined : positions.length,
       unit: '개',
     },
     {
@@ -486,7 +488,7 @@ function App() {
           />
         )}
         {(readyView === 'positions' || readyView === 'insights') &&
-          (positionsError ? (
+          (positionsMissing ? (
             <div className={styles.errorState} role="alert">
               <h2>포지션 정보를 불러오지 못했습니다.</h2>
               <Button variant="outline" type="button" onClick={() => void refetchPositions()}>
