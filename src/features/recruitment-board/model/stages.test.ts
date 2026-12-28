@@ -7,6 +7,7 @@ import {
   getCurrentStageEvaluation,
   getLocalDateString,
   isHired,
+  isInProgress,
   submitApplicantEvaluation,
 } from './stages'
 
@@ -339,4 +340,19 @@ test('counts as hired only an applicant in 최종합격 who has not withdrawn or
   // Another stage is not hired, whatever the lifecycle.
   for (const stage of ['DOCUMENT_REVIEW', 'INTERVIEW', 'OFFER', 'REJECTED'] as const)
     expect(isHired({ ...hired, stage })).toBe(false)
+})
+
+test('issue #51 2: in progress is every stage before a result, on hold included; withdrawn, declined, ended or archived is not', () => {
+  const screening = createSeedApplicants(1, '2026-12-28')[0]!
+  for (const stage of ['DOCUMENT_REVIEW', 'INTERVIEW', 'OFFER'] as const) {
+    expect(isInProgress({ ...screening, stage })).toBe(true)
+    expect(isInProgress({ ...screening, stage, lifecycle: 'ACTIVE' })).toBe(true)
+    // On hold is still in progress, as hasLeft says.
+    expect(isInProgress({ ...screening, stage, lifecycle: 'ON_HOLD' })).toBe(true)
+    expect(isInProgress({ ...screening, stage, lifecycle: 'WITHDRAWN' })).toBe(false)
+    expect(isInProgress({ ...screening, stage, lifecycle: 'OFFER_DECLINED' })).toBe(false)
+    expect(isInProgress({ ...screening, stage, archivedAt: '2026-12-20' })).toBe(false)
+  }
+  for (const stage of ['HIRED', 'REJECTED'] as const)
+    expect(isInProgress({ ...screening, stage })).toBe(false)
 })

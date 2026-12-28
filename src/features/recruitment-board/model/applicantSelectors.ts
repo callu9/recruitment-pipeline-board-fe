@@ -16,6 +16,7 @@ import {
   evaluationSaveLabel,
   getCurrentStageEvaluation,
   getLocalDateString,
+  isInProgress,
   isTerminalStage,
   STAGES,
 } from './stages'
@@ -29,7 +30,6 @@ import {
   hasActiveSchedule,
   isArchiveOrTalentPool,
   isPendingFollowUp,
-  isRecruiting,
   type WorkspaceFilters,
 } from './workspaceSelectors'
 
@@ -301,12 +301,22 @@ export function filterPipelineApplicants(
   )
 }
 
-/** Rows of the list: applicants in recruiting, and the ended ones too when asked for or searched by name. */
+/** Rows of the list: applicants in progress, and the ended ones too when asked for or searched by name. */
 export function getListApplicants(
   applicants: Applicant[],
   filters: Pick<WorkspaceFilters, 'name' | 'closed'>,
 ) {
-  return filters.closed || filters.name.trim() ? applicants : applicants.filter(isRecruiting)
+  return filters.closed || filters.name.trim() ? applicants : applicants.filter(isInProgress)
+}
+
+/** Cards of the board: as in the list, those who withdrew or declined leave the columns before a result unless asked for or searched by name. 최종합격 and 불합격 keep everyone. */
+export function getBoardApplicants(
+  applicants: Applicant[],
+  filters: Pick<WorkspaceFilters, 'name' | 'closed'>,
+) {
+  return filters.closed || filters.name.trim()
+    ? applicants
+    : applicants.filter((applicant) => isTerminalStage(applicant.stage) || isInProgress(applicant))
 }
 
 /** Cells of the position strip: positions still hiring, plus the selected one when it is not. */

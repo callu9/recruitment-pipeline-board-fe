@@ -55,6 +55,10 @@ export const hasLeft = ({ lifecycle }: Applicant) =>
 /** Hired: in 최종합격 and not withdrawn or declined since. On hold still counts. Every count of the hired uses this. */
 export const isHired = (applicant: Applicant) => applicant.stage === 'HIRED' && !hasLeft(applicant)
 
+/** In progress: in a stage before a result, not withdrawn, declined or archived. On hold still counts. Every count and default listing of those in progress uses this; what can be done with an applicant is isRecruiting's to say. */
+export const isInProgress = (applicant: Applicant) =>
+  !applicant.archivedAt && !isTerminalStage(applicant.stage) && !hasLeft(applicant)
+
 export function hasActiveOffer(applicant: Applicant) {
   return (
     !applicant.archivedAt &&

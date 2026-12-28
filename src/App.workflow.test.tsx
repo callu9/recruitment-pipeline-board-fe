@@ -293,7 +293,7 @@ test('moves the calendar a week at a time beyond today plus seven days, and back
     'date',
   )
 })
-test('excludes paused applications from workspace active counts', async () => {
+test('issue #51 2: counts a paused application as in progress in the position strip', async () => {
   saveApplicants([{ ...loadApplicants()[0], lifecycle: 'ON_HOLD', lifecycleReason: '검토 보류' }])
   await start()
   openDetail()
@@ -303,7 +303,7 @@ test('excludes paused applications from workspace active counts', async () => {
     within(screen.getByRole('group', { name: '포지션' })).getByRole('button', {
       name: /^전체 포지션/,
     }),
-  ).toHaveTextContent('진행 0')
+  ).toHaveTextContent('진행 1')
 })
 test('counts as 합격 in the position strip only those who have not withdrawn or declined the offer', async () => {
   const [first, second, third] = createSeedApplicants(3, '2026-10-07')

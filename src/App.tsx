@@ -18,6 +18,7 @@ import { ApplicantsView } from './features/recruitment-board/components/Applican
 import { ArchiveView } from './features/recruitment-board/components/ArchiveView'
 import {
   filterPipelineApplicants,
+  getBoardApplicants,
   getListApplicants,
   getPositionStrip,
   getSelectedPositionId,
@@ -433,7 +434,7 @@ function App() {
               setIntakeOpen(true)
             }}
             applicants={openApplicants}
-            boardApplicants={pipelineApplicants}
+            boardApplicants={getBoardApplicants(pipelineApplicants, filters)}
             pagination={pagination}
             layout={layout}
             onLayoutChange={setLayout}

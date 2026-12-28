@@ -15,12 +15,10 @@ import { applicantsQueryKey } from './features/recruitment-board/api/useApplican
 import { sortByUrgency } from './features/recruitment-board/model/applicantSelectors'
 import {
   getLocalDateString,
+  isInProgress,
   STAGE_EVALUATION_TYPES,
 } from './features/recruitment-board/model/stages'
-import {
-  getTodayActionableApplicants,
-  isRecruiting,
-} from './features/recruitment-board/model/workspaceSelectors'
+import { getTodayActionableApplicants } from './features/recruitment-board/model/workspaceSelectors'
 import { positionsQueryKey } from './features/recruitment-board/api/usePositionsQuery'
 import { resetMockApiTestConfig, setMockApiTestConfig } from './mocks/mockConfig'
 import { createSeedApplicants as seedApplicants, SEED_POSITIONS } from './mocks/seedApplicants'
@@ -1598,7 +1596,7 @@ test('allows page navigation while pending, blocks the same ID, and rolls back o
   expect(app.applicantRequests()).toBe(1)
 }, 15_000)
 
-test('counts applicants in recruiting in the position strip', async () => {
+test('counts applicants in progress in the position strip', async () => {
   const applicants = createSeedApplicants(240)
   renderApp(applicants)
   await screen.findByRole('table', { name: '지원자 목록' })
@@ -1610,7 +1608,7 @@ test('counts applicants in recruiting in the position strip', async () => {
     within(screen.getByRole('group', { name: '포지션' })).getByRole('button', {
       name: /^전체 포지션/,
     }),
-  ).toHaveTextContent(`진행 ${applicants.filter(isRecruiting).length}`)
+  ).toHaveTextContent(`진행 ${applicants.filter(isInProgress).length}`)
 })
 
 test('opens detail from a general cell, the row, and Enter or Space on the row, but not while text is selected', async () => {

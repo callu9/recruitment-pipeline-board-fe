@@ -8,6 +8,7 @@ import {
   getApplicantRoles,
   getApplicantStatus,
   getArchiveRows,
+  getBoardApplicants,
   getDueTag,
   getLatestJudgements,
   getListApplicants,
@@ -891,6 +892,36 @@ test('list rows: ended applicants appear only when asked for or searched by name
   expect(getListApplicants(source, { name: '', closed: false })).toEqual([late2])
   expect(getListApplicants(source, { name: '', closed: true })).toEqual(source)
   expect(getListApplicants(source, { name: '민지', closed: false })).toEqual(source)
+})
+
+test('issue #51 2: the list and the board show an applicant on hold, and one who withdrew or declined only when asked for or searched by name', () => {
+  const held = person('held', { stage: 'INTERVIEW', lifecycle: 'ON_HOLD' })
+  const withdrawn = person('withdrawn', { lifecycle: 'WITHDRAWN' })
+  const declined = person('declined', { stage: 'OFFER', lifecycle: 'OFFER_DECLINED' })
+  // 최종합격 and 불합격 keep everyone on the board, whatever happened since.
+  const hiredThenDeclined = person('hired-declined', {
+    stage: 'HIRED',
+    lifecycle: 'OFFER_DECLINED',
+  })
+  const rejected = person('rejected', { stage: 'REJECTED' })
+  const source = [late2, held, withdrawn, declined, hired, hiredThenDeclined, rejected]
+  const ids = (people: Applicant[]) => people.map(({ id }) => id)
+  const quiet = { name: '', closed: false }
+  expect(ids(getListApplicants(source, quiet))).toEqual(['late-2', 'held'])
+  expect(ids(getBoardApplicants(source, quiet))).toEqual([
+    'late-2',
+    'held',
+    'hired',
+    'hired-declined',
+    'rejected',
+  ])
+  for (const asked of [
+    { name: '', closed: true },
+    { name: ' 민지 ', closed: false },
+  ]) {
+    expect(getListApplicants(source, asked)).toEqual(source)
+    expect(getBoardApplicants(source, asked)).toEqual(source)
+  }
 })
 
 test('an old role link opens the position of that role only when there is exactly one', () => {

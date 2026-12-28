@@ -12,7 +12,7 @@ import { resetMockApiTestConfig, setMockApiTestConfig } from '../../../mocks/moc
 import { saveApplicants } from '../../../mocks/mockDb'
 import { createSeedApplicants, SEED_POSITIONS } from '../../../mocks/seedApplicants'
 import { server } from '../../../test/server'
-import type { ApplicantStage } from '../model/applicant.types'
+import type { Applicant, ApplicantStage } from '../model/applicant.types'
 import { shortDate, sortByUrgency } from '../model/applicantSelectors'
 
 if (!HTMLDialogElement.prototype.showModal)
@@ -32,11 +32,13 @@ const renderBoard = (
   count = 2,
   url = '/?mine=0',
   stage: ApplicantStage | ((index: number) => ApplicantStage) = 'DOCUMENT_REVIEW',
+  extra: (index: number) => Partial<Applicant> = () => ({}),
 ) => {
   window.history.replaceState(null, '', url)
   const applicants = createSeedApplicants(count).map((item, index) => ({
     ...item,
     ...OPEN,
+    ...extra(index),
     stage: typeof stage === 'function' ? stage(index) : stage,
     appliedAt: `2026-09-0${index + 1}`,
     // A submitted screening review lets the move go through without a confirmation dialog.
@@ -628,4 +630,55 @@ test('PR #40 R2: below 760px a name search with no match in the chosen stage sho
   search('없는 이름')
   expect(pressed()).toEqual(['불합격 0'])
   expect(within(screen.getByRole('region', { name: '불합격 0명' })).getByText('없음')).toBeVisible()
+})
+
+test('issue #51 2: one on hold stays on the board, in the list and in the strip count; one who withdrew leaves the columns before a result until 종료 포함 or a name search asks', async () => {
+  const [active, held, withdrawn] = renderBoard(
+    3,
+    '/?layout=board&mine=0',
+    'DOCUMENT_REVIEW',
+    (index) =>
+      [
+        {},
+        { lifecycle: 'ON_HOLD' as const, lifecycleReason: '지원자 요청으로 2주 보류' },
+        { lifecycle: 'WITHDRAWN' as const, lifecycleReason: '다른 회사 입사 결정' },
+      ][index]!,
+  )
+  const gone = () =>
+    screen.queryByRole('button', { name: new RegExp(`상세 보기: ${withdrawn.name}`) })
+  await screen.findByRole('region', { name: '서류검토 2명' })
+  expect(card(active)).toBeVisible()
+  expect(card(held)).toBeVisible()
+  expect(gone()).toBeNull()
+  expect(
+    within(screen.getByRole('group', { name: '포지션' })).getByRole('button', {
+      name: /^전체 포지션/,
+    }),
+  ).toHaveTextContent('진행 2')
+
+  fireEvent.change(screen.getByLabelText('이름 검색'), { target: { value: withdrawn.name } })
+  expect(within(column('서류검토 1명')).getByRole('button', { name: /상세 보기/ })).toBe(
+    card(withdrawn),
+  )
+  fireEvent.change(screen.getByLabelText('이름 검색'), { target: { value: '' } })
+  expect(column('서류검토 2명')).toBeInTheDocument()
+
+  fireEvent.click(screen.getByRole('button', { name: '필터' }))
+  fireEvent.click(screen.getByRole('checkbox', { name: '종료 포함' }))
+  expect(within(column('서류검토 3명')).getAllByRole('button', { name: /상세 보기/ })).toContain(
+    card(withdrawn),
+  )
+  fireEvent.click(screen.getByRole('checkbox', { name: '종료 포함' }))
+  expect(column('서류검토 2명')).toBeInTheDocument()
+
+  // The list has the same two by default.
+  fireEvent.click(
+    within(screen.getByRole('group', { name: '보기 방식' })).getByRole('button', { name: '목록' }),
+  )
+  const table = await screen.findByRole('table', { name: '지원자 목록' })
+  expect(
+    [...table.querySelectorAll('[data-applicant-id]')]
+      .map((row) => row.getAttribute('data-applicant-id'))
+      .sort(),
+  ).toEqual([active.id, held.id].sort())
 })

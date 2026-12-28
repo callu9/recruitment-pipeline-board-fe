@@ -3,6 +3,7 @@ import {
   canRecordEmployment,
   hasActiveOffer,
   isHired,
+  isInProgress,
   getLocalDateString,
   STAGE_EVALUATION_TYPES,
   isTerminalStage,
@@ -368,7 +369,7 @@ export function getPositionSummaries(positions: Position[], applicants: Applican
         (applicant) =>
           applicant.employment?.active !== false && applicant.employment?.actualStartDate,
       ).length,
-      activeCount: matching.filter((applicant) => isRecruiting(applicant)).length,
+      activeCount: matching.filter(isInProgress).length,
     }
   })
 }

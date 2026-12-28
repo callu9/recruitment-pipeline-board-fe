@@ -1,6 +1,13 @@
 import type { Applicant, Position } from './applicant.types'
 import { dayNumber } from './applicantSelectors'
-import { getLocalDateString, hasLeft, isHired, isTerminalStage, STAGES } from './stages'
+import {
+  getLocalDateString,
+  hasLeft,
+  isHired,
+  isInProgress,
+  isTerminalStage,
+  STAGES,
+} from './stages'
 import { getPositionSummaries } from './workspaceSelectors'
 
 /** A stay in a stage longer than this many days shows as late. */
@@ -75,7 +82,7 @@ export function getPositionInsights(
             (applicant) =>
               applicant.positionId === position.id &&
               applicant.stage === code &&
-              !hasLeft(applicant),
+              isInProgress(applicant),
           )
           .map((applicant) => getDaysInStage(applicant, today))
         const known = days.filter((value) => value !== undefined)
