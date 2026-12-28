@@ -3,13 +3,9 @@ import type { Applicant } from './applicant.types'
 import { getApplicantWork } from './applicantWork'
 import { createSeedApplicants, SEED_POSITIONS } from '../../../mocks/seedApplicants'
 import {
-  EMPTY_FILTERS,
-  filterWorkspaceApplicants,
   paginateApplicants,
-  sortWorkspaceApplicants,
   getCalendarEvents,
   getPositionSummaries,
-  getStageCounts,
   getTodayActionableApplicants,
   getTodayInterviews,
   getUnscheduledApplicants,
@@ -29,32 +25,9 @@ test('builds the local workspace week through Sunday without UTC date drift', ()
   ])
 })
 
-test('filters workspace rows by owner, stage, schedule, and overdue status', () => {
+test('derives today and unscheduled queues from applicant data', () => {
   const applicants = createSeedApplicants(30, '2026-09-07')
-  applicants.push({ ...applicants[0], id: 'reschedule-filter', stage: 'INTERVIEW', schedule: null })
-  const filtered = filterWorkspaceApplicants(
-    applicants,
-    {
-      ...EMPTY_FILTERS,
-      name: '',
-      role: 'ALL',
-      owner: '김하나',
-      stage: 'INTERVIEW',
-      noSchedule: true,
-      overdue: true,
-      positionId: '',
-    },
-    '2026-09-07',
-  )
 
-  expect(filtered.map(({ id }) => id)).toEqual(['reschedule-filter'])
-})
-
-test('derives stage counts and today/unscheduled queues from applicant data', () => {
-  const applicants = createSeedApplicants(30, '2026-09-07')
-  const counts = getStageCounts(applicants)
-
-  expect(Object.values(counts).reduce((sum, count) => sum + count, 0)).toBe(applicants.length)
   expect(
     getTodayInterviews(applicants, '2026-09-07').every(
       (applicant) => applicant.schedule?.date === '2026-09-07',
@@ -109,9 +82,9 @@ test('creates typed calendar events and position counts without mutating source 
   const events = getCalendarEvents(applicants)
   const summaries = getPositionSummaries(SEED_POSITIONS, applicants)
 
-  // The seeded offers and planned start dates are on the calendar too.
+  // The seeded offers, planned start dates and the talent pool's days to be contacted again are on the calendar too.
   expect(new Set(events.map((event) => event.type))).toEqual(
-    new Set(['INTERVIEW', 'EVALUATION', 'OFFER', 'START_DATE']),
+    new Set(['INTERVIEW', 'EVALUATION', 'OFFER', 'START_DATE', 'FOLLOW_UP']),
   )
   expect(summaries.every((position) => position.applicantCount >= position.hiredCount)).toBe(true)
   expect(applicants[0]?.stage).toBe('DOCUMENT_REVIEW')
@@ -183,64 +156,122 @@ test.each([20, 50, 100] as const)(
   },
 )
 
-const sortIds = (
-  items: ReturnType<typeof createSeedApplicants>,
-  sort: 'APPLIED' | 'DUE' | 'OVERDUE',
-) => sortWorkspaceApplicants(items, sort, '2026-10-07').map(({ id }) => id)
-
-test('sorts latest applications with deterministic ID ties without mutating source', () => {
-  const items = createSeedApplicants(3).map((item, i) => ({
-    ...item,
-    id: ['b', 'a', 'c'][i],
-    appliedAt: ['2026-10-01', '2026-10-01', '2026-10-03'][i],
-  }))
-  const before = structuredClone(items)
-  expect(sortIds(items, 'APPLIED')).toEqual(['c', 'a', 'b'])
-  expect(items).toEqual(before)
-  expect(sortWorkspaceApplicants([], 'APPLIED')).toEqual([])
-})
-
-test('sorts active deadlines first, then no date and terminal applicants by application and ID', () => {
-  const items = createSeedApplicants(5).map((item, i) => ({
-    ...item,
-    id: String(i),
+test('calendar events: only an interview has a time, and a day lists its deadlines first, then its interviews by time', () => {
+  const base = createSeedApplicants(1, '2026-10-07')[0]!
+  const person = (id: string, name: string, extra: Partial<Applicant>): Applicant => ({
+    ...base,
+    id,
+    name,
+    owner: '김하나',
+    dueDate: undefined,
+    schedule: null,
     evaluations: [],
-    stage: i === 3 ? ('HIRED' as const) : ('DOCUMENT_REVIEW' as const),
-    appliedAt: ['2026-10-02', '2026-10-03', '2026-10-04', '2026-10-05', '2026-10-03'][i],
-    dueDate: ['2026-10-09', '2026-10-08', undefined, '2026-10-01', '2026-10-08'][i],
-  }))
-  expect(sortIds(items, 'DUE')).toEqual(['1', '4', '0', '3', '2'])
+    followUps: [],
+    offer: undefined,
+    employment: undefined,
+    ...extra,
+  })
+  const interview = (startTime: string, format: 'VIDEO' | 'ONSITE') => ({
+    date: '2026-10-08',
+    startTime,
+    endTime: '23:00',
+    format,
+    interviewer: '박민지',
+  })
+  const pending = (id: string, type: 'SCREEN' | 'INTERVIEW') => ({
+    id,
+    type,
+    status: 'PENDING' as const,
+    dueDate: '2026-10-08',
+    // Planned for someone else: the deadline is still the owner's.
+    reviewer: '이서준' as const,
+  })
+  const offer = {
+    conditions: '연봉 5,800만 원',
+    proposedAt: '2026-10-01',
+    responseDueDate: '2026-10-08',
+    status: 'SENT' as const,
+    reason: '',
+  }
+  const events = getCalendarEvents([
+    person('a', '오후 면접', {
+      stage: 'INTERVIEW',
+      schedule: interview('15:00', 'VIDEO'),
+      evaluations: [pending('evaluation-a', 'INTERVIEW')],
+    }),
+    person('b', '오전 면접', { stage: 'INTERVIEW', schedule: interview('10:00', 'ONSITE') }),
+    person('c', '서류 평가', {
+      evaluations: [pending('evaluation-c', 'SCREEN')],
+      followUps: [{ id: 'task-c', label: '서류 보완 요청', dueDate: '2026-10-08', done: false }],
+    }),
+    person('d', '오퍼 응답', { stage: 'OFFER', offer }),
+    person('e', '입사 예정', {
+      stage: 'HIRED',
+      offer: { ...offer, status: 'ACCEPTED' },
+      employment: { plannedStartDate: '2026-10-08', actualStartDate: '' },
+    }),
+    person('f', '인재풀', {
+      stage: 'REJECTED',
+      archivedAt: '2026-09-20T00:00:00.000Z',
+      talentPool: true,
+      reconnectDate: '2026-10-07',
+    }),
+  ])
+  expect(
+    events.map(({ date, time, applicantName, label }) => [date, time, applicantName, label]),
+  ).toEqual([
+    ['2026-10-07', undefined, '인재풀', '인재풀 재연락'],
+    // The deadlines of the day in the order the applicants are listed, then the interviews by time.
+    ['2026-10-08', undefined, '오후 면접', '평가 마감'],
+    ['2026-10-08', undefined, '서류 평가', '서류 보완 요청'],
+    ['2026-10-08', undefined, '서류 평가', '평가 마감'],
+    ['2026-10-08', undefined, '오퍼 응답', '오퍼 응답 기한'],
+    ['2026-10-08', undefined, '입사 예정', '입사 예정'],
+    ['2026-10-08', '10:00', '오전 면접', '대면 면접'],
+    ['2026-10-08', '15:00', '오후 면접', '화상 면접'],
+  ])
+  expect(events.filter(({ time }) => time).map(({ type }) => type)).toEqual([
+    'INTERVIEW',
+    'INTERVIEW',
+  ])
+  expect(new Set(events.map(({ owner }) => owner))).toEqual(new Set(['김하나']))
 })
 
-test('overdue priority excludes today, missing dates and terminal stages', () => {
-  const items = createSeedApplicants(5).map((item, i) => ({
-    ...item,
-    id: String(i),
-    evaluations: [],
-    stage: i === 3 ? ('REJECTED' as const) : ('INTERVIEW' as const),
-    appliedAt: ['2026-10-01', '2026-10-02', '2026-10-03', '2026-10-04', '2026-10-05'][i],
-    dueDate: ['2026-10-06', '2026-10-01', '2026-10-07', '2026-10-01', undefined][i],
-  }))
-  expect(sortIds(items, 'OVERDUE')).toEqual(['1', '0', '4', '3', '2'])
-})
-
-test('formats deadline urgency by calendar days across DST and year boundaries', async () => {
-  const workspace = await import('./workspaceSelectors')
-  expect(workspace.formatWorkspaceDueDate).toBeTypeOf('function')
-  expect(workspace.formatWorkspaceDueDate('2026-03-09', true, '2026-03-08')).toBe(
-    '2026.03.09 · 내일 마감',
+test('calendar events of the 30 seed: the week from the seed day reads the same whatever that day is', () => {
+  const week = (today: string) => {
+    const events = getCalendarEvents(createSeedApplicants(30, today))
+    return getWorkspaceWeekDays(today).map((day) =>
+      events
+        .filter(({ date }) => date === day)
+        .map(({ applicantName, time, label }) =>
+          [applicantName, time, label].filter(Boolean).join(' '),
+        ),
+    )
+  }
+  expect(week('2026-12-24')).toEqual([
+    ['이하은 평가 마감', '이하은 10:00 대면 면접'],
+    ['윤도현 평가 마감', '이지우 평가 마감', '이지우 11:00 화상 면접'],
+    ['양혜진 평가 마감', '김서연 오퍼 응답 기한', '양혜진 15:00 화상 면접'],
+    ['황승민 평가 마감'],
+    [],
+    ['전지호 평가 마감', '정승우 평가 마감', '전지호 11:00 화상 면접'],
+    [],
+  ])
+  expect(week('2027-03-02')).toEqual(week('2026-12-24'))
+  // The tab counts the acting user's own events, on every date.
+  const mine = (today: string) =>
+    getCalendarEvents(createSeedApplicants(30, today)).filter(({ owner }) => owner === '김하나')
+  expect(mine('2026-12-24').map(({ applicantName, label }) => `${applicantName} ${label}`)).toEqual(
+    [
+      '김민지 평가 마감',
+      // The day before the seed day, so not in the week above.
+      '강채원 인재풀 재연락',
+      '정승우 평가 마감',
+      '임우진 평가 마감',
+      '고민재 평가 마감',
+    ],
   )
-  expect(workspace.formatWorkspaceDueDate('2026-11-01', true, '2026-11-03')).toBe(
-    '2026.11.01 · 2일 지연',
-  )
-  expect(workspace.formatWorkspaceDueDate('2027-01-01', true, '2026-12-31')).toBe(
-    '2027.01.01 · 내일 마감',
-  )
-  expect(workspace.formatWorkspaceDueDate('2026-10-08', true, '2026-10-08')).toBe(
-    '2026.10.08 · 오늘 마감',
-  )
-  expect(workspace.formatWorkspaceDueDate('2026-10-08', false, '2026-10-10')).toBe('2026.10.08')
-  expect(workspace.formatWorkspaceDueDate(undefined, true, '2026-10-08')).toBe('미정')
+  expect(mine('2027-03-02')).toHaveLength(5)
 })
 
 test('G18: counts actual starts separately from company final passes per position', () => {

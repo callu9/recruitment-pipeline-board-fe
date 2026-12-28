@@ -911,7 +911,7 @@ export function validatePosition(position: Position) {
   if (!position || typeof position.id !== 'string')
     throw new Error('포지션 ID가 올바르지 않습니다.')
   requiredText(position.title, '포지션명')
-  requiredText(position.department, '부서')
+  requiredText(position.department, '팀')
   if (
     !Number.isInteger(position.requiredCount) ||
     position.requiredCount < 1 ||

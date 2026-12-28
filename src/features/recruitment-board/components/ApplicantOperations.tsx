@@ -49,6 +49,36 @@ const isField = (value: unknown): value is Field =>
   value instanceof HTMLTextAreaElement ||
   value instanceof HTMLSelectElement
 
+/** The folding section a form sits in. A form of a side panel is drawn without it. */
+function Fold({
+  title,
+  onOpen,
+  bare,
+  children,
+}: {
+  title: string
+  onOpen?: () => void
+  bare: boolean
+  children: ReactNode
+}) {
+  if (bare) return children
+  return (
+    <details
+      data-operation-title={title}
+      className={styles.detailSection}
+      onToggle={(event) => {
+        if (event.currentTarget.open) onOpen?.()
+      }}
+    >
+      <summary className={styles.operationSummary}>
+        {title}
+        <ChevronDownIcon aria-hidden="true" />
+      </summary>
+      {children}
+    </details>
+  )
+}
+
 export function OperationForm<T>({
   id,
   title,
@@ -60,9 +90,12 @@ export function OperationForm<T>({
   selection,
   stored,
   onOpen,
+  sheet,
 }: {
   /** The form was unfolded, by its own title or from outside. */
   onOpen?: () => void
+  /** The form is the body of a side panel, not a folding section: its fields scroll over a foot with the error and a button named `submit`. `onSaved` runs when a save of this record succeeded, also one sent by this panel before it was closed and opened again. */
+  sheet?: { submit: string; onSaved: () => void }
   id: string
   title: string
   pending: boolean
@@ -188,6 +221,7 @@ export function OperationForm<T>({
     if (cleared) persistDraft()
     if (result.id !== undefined && selectionRef.current && !fill(result.id, {}))
       waiting.current = { id: result.id, draft: {} }
+    sheet?.onSaved()
   }
   useEffect(() => {
     const listener = (changed: string) => {
@@ -271,20 +305,10 @@ export function OperationForm<T>({
     }
   }
   return (
-    <details
-      data-operation-title={title}
-      className={styles.detailSection}
-      onToggle={(event) => {
-        if (event.currentTarget.open) onOpen?.()
-      }}
-    >
-      <summary className={styles.operationSummary}>
-        {title}
-        <ChevronDownIcon aria-hidden="true" />
-      </summary>
+    <Fold title={title} onOpen={onOpen} bare={Boolean(sheet)}>
       <form
         ref={ref}
-        className={styles.feedbackForm}
+        className={sheet ? styles.sheetForm : styles.feedbackForm}
         aria-label={title}
         data-draft-error={draftError || undefined}
         aria-busy={pending}
@@ -347,14 +371,25 @@ export function OperationForm<T>({
         }}
       >
         <fieldset disabled={pending}>{children}</fieldset>
-        <small>작성 중인 내용은 자동 저장됩니다.</small>
-        {error && <p role="alert">{error}</p>}
-        {saved && <p role="status">저장했습니다.</p>}
-        <Button disabled={pending} type="submit">
-          {pending ? '저장 중' : `${title} 저장`}
-        </Button>
+        {sheet ? (
+          <div>
+            {error && <p role="alert">{error}</p>}
+            <Button disabled={pending} type="submit">
+              {pending ? '저장 중' : sheet.submit}
+            </Button>
+          </div>
+        ) : (
+          <>
+            <small>작성 중인 내용은 자동 저장됩니다.</small>
+            {error && <p role="alert">{error}</p>}
+            {saved && <p role="status">저장했습니다.</p>}
+            <Button disabled={pending} type="submit">
+              {pending ? '저장 중' : `${title} 저장`}
+            </Button>
+          </>
+        )}
       </form>
-    </details>
+    </Fold>
   )
 }
 const text = (data: FormData, key: string) => String(data.get(key) ?? '')

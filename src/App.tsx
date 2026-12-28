@@ -32,20 +32,14 @@ import {
   type ApplicantOwner,
   type ApplicantStage,
 } from './features/recruitment-board/model/applicant.types'
-import { getLocalDateString, isHired, STAGES } from './features/recruitment-board/model/stages'
+import { getLocalDateString, STAGES } from './features/recruitment-board/model/stages'
 import {
   EMPTY_FILTERS,
   isArchiveOrTalentPool,
-  filterWorkspaceApplicants,
-  sortWorkspaceApplicants,
-  type ApplicantSort,
   paginateApplicants,
   type ApplicantPageSize,
   getCalendarEvents,
-  getMissingEvaluations,
   getTodayActionableApplicants,
-  getTodayInterviews,
-  isRecruiting,
   type WorkspaceFilters,
 } from './features/recruitment-board/model/workspaceSelectors'
 import type { View } from './features/recruitment-board/model/useWorkspaceNavigation'
@@ -56,9 +50,7 @@ import { CalendarView } from './features/recruitment-board/components/CalendarVi
 import { PositionsView } from './features/recruitment-board/components/PositionsView'
 import { IntakeDialog } from './features/recruitment-board/components/IntakeDialog'
 import { MutationToaster } from './features/recruitment-board/components/MutationToaster'
-import { Metric } from './features/recruitment-board/components/Metric'
 import {
-  fullDateLabel,
   stageWithDirection,
   type MoveDetails,
   type PendingConfirmation,
@@ -82,6 +74,8 @@ function App() {
     data: positions = [],
     isPending: positionsPending,
     isError: positionsError,
+    // No list to show. A refetch that fails keeps the list it had, so the screen over it must stay.
+    isLoadingError: positionsMissing,
     refetch: refetchPositions,
   } = usePositionsQuery()
   const [intakeOpen, setIntakeOpen] = useState(false)
@@ -99,14 +93,12 @@ function App() {
     view,
     layout,
     filters,
-    sort,
     page,
     pageSize,
     selectedId,
     setView,
     setLayout,
     setFilters,
-    setSort,
     setPage,
     setPageSize,
     setSelectedId,
@@ -182,40 +174,25 @@ function App() {
     },
   })
   const selectedApplicant = applicants.find((applicant) => applicant.id === selectedId)
-  const activeApplicants = applicants.filter(isRecruiting)
-  const todayInterviews = getTodayInterviews(applicants, today)
-  const missingEvaluations = getMissingEvaluations(applicants)
-  const todayActionable = getTodayActionableApplicants(applicants, today)
-  const visibleApplicants = applicants.filter((applicant) =>
-    view === 'archive' ? isArchiveOrTalentPool(applicant) : !applicant.archivedAt,
-  )
+  // The applicants tab leaves out the archived, who are in the 보관·인재풀 tab.
+  const openApplicants = applicants.filter(({ archivedAt }) => !archivedAt)
   // The applicants tab: one position, the acting user's applicants by default, most urgent first.
   const positionId = getSelectedPositionId(filters, positions)
-  const pipelineApplicants =
-    view === 'archive'
-      ? []
-      : filterPipelineApplicants(visibleApplicants, filters, positionId, actor, today)
+  const pipelineApplicants = filterPipelineApplicants(
+    openApplicants,
+    filters,
+    positionId,
+    actor,
+    today,
+  )
   const pagination = paginateApplicants(
-    view === 'archive'
-      ? sortWorkspaceApplicants(
-          filterWorkspaceApplicants(
-            visibleApplicants,
-            // The archive holds ended records, so the "in recruiting" default reads as every stage there.
-            filters.stage === 'ACTIVE' ? { ...filters, stage: 'ALL' } : filters,
-            today,
-          ),
-          sort,
-          today,
-        )
-      : getListApplicants(pipelineApplicants, filters),
+    getListApplicants(pipelineApplicants, filters),
     page,
     pageSize,
   )
-  // The archive shares the page state with applicants, so only the applicants list may clamp it.
   useLayoutEffect(() => {
-    if (view !== 'archive' && !applicantsPending && !applicantsError && page !== pagination.page)
-      setPage(pagination.page)
-  }, [view, applicantsPending, applicantsError, page, pagination.page, setPage])
+    if (!applicantsPending && !applicantsError && page !== pagination.page) setPage(pagination.page)
+  }, [applicantsPending, applicantsError, page, pagination.page, setPage])
   const previousSelection = useRef(selectedId)
   const latestSelectedId = useRef(selectedId)
   latestSelectedId.current = selectedId
@@ -247,10 +224,6 @@ function App() {
   })
   function updateFilters(next: WorkspaceFilters) {
     setFilters(next)
-    setPage(1)
-  }
-  function updateSort(next: ApplicantSort) {
-    setSort(next)
     setPage(1)
   }
   function updatePageSize(size: ApplicantPageSize) {
@@ -339,13 +312,25 @@ function App() {
     setRetryingApplicants(false)
   }
   const tabs: Array<{ id: View; label: string; count?: number; unit?: string }> = [
-    { id: 'applicants', label: '지원자', count: applicants.length, unit: '명' },
-    { id: 'today', label: '오늘 할 일', count: todayActionable.length, unit: '명' },
-    { id: 'calendar', label: '캘린더', count: getCalendarEvents(applicants).length, unit: '건' },
+    { id: 'applicants', label: '지원자', count: openApplicants.length, unit: '명' },
+    // The today tab and the calendar count the acting user's own, whichever of 내 담당 | 전체 is shown.
+    {
+      id: 'today',
+      label: '오늘 할 일',
+      count: getTodayActionableApplicants(applicants, today).filter(({ owner }) => owner === actor)
+        .length,
+      unit: '명',
+    },
+    {
+      id: 'calendar',
+      label: '캘린더',
+      count: getCalendarEvents(applicants).filter(({ owner }) => owner === actor).length,
+      unit: '건',
+    },
     {
       id: 'positions',
       label: '포지션',
-      count: positionsPending || positionsError ? undefined : positions.length,
+      count: positionsPending || positionsMissing ? undefined : positions.length,
       unit: '개',
     },
     {
@@ -441,34 +426,13 @@ function App() {
             </Button>
           </div>
         )}
-        {readyView === 'today' && (
-          <section className={styles.metrics} aria-label="요약 지표">
-            <Metric label="전체 지원자" value={applicants.length} />
-            <Metric label="진행 중" value={activeApplicants.length} />
-            <Metric
-              label="오늘 면접"
-              value={todayInterviews.length}
-              detail={fullDateLabel(today)}
-            />
-            <Metric label="평가 대기" value={missingEvaluations.length} />
-            <Metric label="최종합격" value={applicants.filter(isHired).length} />
-          </section>
-        )}
-        {readyView === 'positions' && (
-          <RecruitmentManagement
-            actor={actor}
-            positions={positions}
-            applicants={applicants}
-            mode="positions"
-          />
-        )}
         {readyView === 'applicants' && (
           <ApplicantsView
             onIntake={(trigger) => {
               intakeTrigger.current = trigger
               setIntakeOpen(true)
             }}
-            applicants={visibleApplicants}
+            applicants={openApplicants}
             boardApplicants={pipelineApplicants}
             pagination={pagination}
             layout={layout}
@@ -496,34 +460,37 @@ function App() {
         )}
         {readyView === 'archive' && (
           <ArchiveView
-            applicants={visibleApplicants}
-            pagination={pagination}
-            pageSize={pageSize}
-            sort={sort}
-            onSortChange={updateSort}
-            onPageChange={setPage}
-            onPageSizeChange={updatePageSize}
-            headingRef={applicantsHeading}
-            hasOpenDialog={Boolean(selectedApplicant || confirmation)}
-            filters={filters}
-            setFilters={updateFilters}
-            onSelect={selectApplicant}
-            selectedId={selectedId}
-            pendingIds={busyApplicantIds}
+            applicants={applicants}
             positions={positions}
             positionsError={positionsError}
             refetchPositions={refetchPositions}
+            onSelect={selectApplicant}
             today={today}
           />
         )}
         {readyView === 'today' && (
-          <TodayView applicants={applicants} onSelect={selectApplicant} today={today} />
+          <TodayView
+            applicants={applicants}
+            positions={positions}
+            actor={actor}
+            mine={filters.mine}
+            onMineChange={(mine) => updateFilters({ ...filters, mine })}
+            onSelect={selectApplicant}
+            today={today}
+          />
         )}
         {readyView === 'calendar' && (
-          <CalendarView applicants={applicants} onSelect={selectApplicant} today={today} />
+          <CalendarView
+            applicants={applicants}
+            actor={actor}
+            mine={filters.mine}
+            onMineChange={(mine) => updateFilters({ ...filters, mine })}
+            onSelect={selectApplicant}
+            today={today}
+          />
         )}
         {(readyView === 'positions' || readyView === 'insights') &&
-          (positionsError ? (
+          (positionsMissing ? (
             <div className={styles.errorState} role="alert">
               <h2>포지션 정보를 불러오지 못했습니다.</h2>
               <Button variant="outline" type="button" onClick={() => void refetchPositions()}>
@@ -585,12 +552,7 @@ function App() {
           queueMicrotask(() => intakeTrigger.current?.isConnected && intakeTrigger.current.focus())
         }}
       >
-        <RecruitmentManagement
-          actor={actor}
-          positions={positions}
-          applicants={applicants}
-          mode="intake"
-        />
+        <RecruitmentManagement actor={actor} positions={positions} applicants={applicants} />
       </IntakeDialog>
       {confirmation && (
         <StageConfirmationDialog

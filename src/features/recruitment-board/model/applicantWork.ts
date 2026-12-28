@@ -1,12 +1,7 @@
 import { LIFECYCLE_LABELS, type Applicant, type ApplicantStage } from './applicant.types'
-import { getLocalDateString, isTerminalStage } from './stages'
+import { getLocalDateString } from './stages'
 import {
-  formatWorkspaceDate,
-  formatWorkspaceDueDate,
-  getWorkDueDates,
-  hasActiveSchedule,
   isActiveEvaluation,
-  isOverdue,
   isPendingFollowUp,
   isPendingOfferResponse,
   isPendingStart,
@@ -160,35 +155,6 @@ export function getApplicantWork(
       reason: '현재 전형의 업무를 확인한 뒤 다음 단계 진행을 검토하세요.',
     }
   return null
-}
-
-/** The next action line of the archive list. An ended stage gets none. */
-export function getApplicantWorkLine(applicant: Applicant, today = getLocalDateString()) {
-  const work = isTerminalStage(applicant.stage) ? null : getApplicantWork(applicant, today)
-  if (!work) return null
-  const late = isOverdue(applicant, today)
-  const interview =
-    hasActiveSchedule(applicant) && applicant.schedule
-      ? `${formatWorkspaceDate(applicant.schedule.date)} ${applicant.schedule.startTime} · ${
-          applicant.schedule.format === 'VIDEO' ? '화상 면접' : '대면 면접'
-        }`
-      : ''
-  const dates = getWorkDueDates(applicant)
-  // A late applicant shows the oldest missed date, which need not be this work's own.
-  const due = late ? dates[0] : (work.dueDate ?? dates[0])
-  // 면접 일정 확인 is due on the interview day, so the interview time stands in for the date.
-  const replaced = Boolean(interview) && !late && work.label === '면접 일정 확인'
-  return {
-    work,
-    late,
-    due: replaced
-      ? interview
-      : due
-        ? formatWorkspaceDueDate(due, isRecruiting(applicant), today)
-        : '',
-    /** The upcoming interview when `due` does not already show it. */
-    schedule: replaced ? '' : interview,
-  }
 }
 
 /** The line under the detail's head for an application that is on hold, ended or archived: empty while it is in progress, no empty reason. */

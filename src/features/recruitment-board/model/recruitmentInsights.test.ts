@@ -5,6 +5,7 @@ import { applyApplicantOperation } from './operations'
 import {
   countReasons,
   getPositionInsights,
+  getPositionRows,
   getStageInsights,
   LATE_STAGE_DAYS,
   MAX_SEATS,
@@ -382,6 +383,76 @@ describe('position table', () => {
       { ...position, id: 'a', title: '가', deadline: '2027-01-10', status: 'OPEN' },
     ]
     expect(getPositionInsights(positions, [], TODAY).map(({ id }) => id)).toEqual(['b', 'a', 'c'])
+  })
+
+  test('positions tab rows: hiring first, then paused, then closed, and in one status by deadline, then title', () => {
+    const positions: Position[] = [
+      { ...position, id: 'closed', title: '가', deadline: '2026-12-01', status: 'CLOSED' },
+      { ...position, id: 'paused', title: '나', deadline: '2026-12-02', status: 'PAUSED' },
+      { ...position, id: 'open-later', title: '가', deadline: '2027-01-10', status: 'OPEN' },
+      { ...position, id: 'open-b', title: '라', deadline: '2027-01-05', status: 'OPEN' },
+      { ...position, id: 'open-a', title: '다', deadline: '2027-01-05', status: 'OPEN' },
+      { ...position, id: 'paused-first', title: '하', deadline: '2026-11-30', status: 'PAUSED' },
+    ]
+    expect(getPositionRows(positions, [], TODAY).map(({ id }) => id)).toEqual([
+      'open-a',
+      'open-b',
+      'open-later',
+      'paused-first',
+      'paused',
+      'closed',
+    ])
+    // The order given is left as it was.
+    expect(positions[0]!.id).toBe('closed')
+  })
+
+  test('positions tab rows: only a hiring position past its deadline is late, and the seats are those of the report', () => {
+    const late = (status: Position['status'], deadline: string) =>
+      getPositionRows([{ ...position, status, deadline }], [], TODAY)[0]!.late
+    expect([
+      late('OPEN', day(23)),
+      late('OPEN', TODAY),
+      late('PAUSED', day(23)),
+      late('CLOSED', day(23)),
+    ]).toEqual([true, false, false, false])
+    const hired: Applicant = { ...base, stage: 'HIRED' }
+    const positions = [
+      { ...position, requiredCount: 2 },
+      { ...position, id: 'large', requiredCount: MAX_SEATS + 1 },
+    ]
+    expect(
+      getPositionRows(positions, [hired], TODAY).map(({ id, hiredCount, seats }) => [
+        id,
+        hiredCount,
+        seats,
+      ]),
+    ).toEqual(
+      getPositionInsights(positions, [hired], TODAY).map(({ id, hiredCount, seats }) => [
+        id,
+        hiredCount,
+        seats,
+      ]),
+    )
+    expect(getPositionRows(positions, [hired], TODAY)[0]!.seats).toEqual([true, false])
+  })
+
+  test('positions tab rows of the seed read the same whatever the seed day is', () => {
+    for (const today of [TODAY, '2027-02-28', '2028-02-29'])
+      expect(
+        getPositionRows(createSeedPositions(today), createSeedApplicants(30, today), today).map(
+          ({ title, status, late, activeCount, hiredCount, requiredCount, startedCount }) =>
+            [title, status, late, activeCount, `${hiredCount}/${requiredCount}`, startedCount].join(
+              ' ',
+            ),
+        ),
+      ).toEqual([
+        '데이터 분석가 OPEN false 3 0/1 0',
+        '프로덕트 디자이너 OPEN false 5 0/1 0',
+        '백엔드 개발자 OPEN false 4 0/2 0',
+        '프론트엔드 개발자 OPEN false 3 0/3 0',
+        '프로덕트 매니저 PAUSED false 1 3/2 0',
+        'QA 엔지니어 CLOSED false 4 0/1 0',
+      ])
   })
 
   test('fills a seat for each one hired, and every seat when more are hired than the goal', () => {

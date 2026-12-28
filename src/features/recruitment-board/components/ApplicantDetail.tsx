@@ -138,7 +138,10 @@ export function ApplicantDetail({
   // Only an applicant still in recruiting moves on.
   const nextStages = isRecruiting(applicant) ? getAllowedNextStages(applicant.stage) : []
   const [chosen, setChosen] = useState<{ stage: ApplicantStage; version: string } | null>(null)
-  const [openForm, setOpenForm] = useState<string | null>(null)
+  // Opened on the contact form, the panel starts with it as the open one: otherwise the effect that folds it for another form closes it again on the first pass.
+  const [openForm, setOpenForm] = useState<string | null>(
+    initialTarget === CONTACT ? CONTACT : null,
+  )
   const [menuOpen, setMenuOpen] = useState(false)
   const [memoError, setMemoError] = useState('')
   const menuBox = useRef<HTMLDivElement>(null)

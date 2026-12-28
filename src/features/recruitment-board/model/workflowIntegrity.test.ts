@@ -8,8 +8,6 @@ import {
   getCalendarEvents,
   getTodayActionableApplicants,
   getUnscheduledApplicants,
-  filterWorkspaceApplicants,
-  EMPTY_FILTERS,
 } from './workspaceSelectors'
 
 const source = () => createSeedApplicants(1, '2026-10-07')[0]!
@@ -95,9 +93,6 @@ test.each(['CANCELLED', 'POSTPONED', 'NO_SHOW', 'COMPLETED', 'CONFIRMED'] as con
     }
     const expected = ['CANCELLED', 'POSTPONED', 'NO_SHOW'].includes(status) ? [applicant] : []
     expect(getUnscheduledApplicants([applicant])).toEqual(expected)
-    expect(filterWorkspaceApplicants([applicant], { ...EMPTY_FILTERS, noSchedule: true })).toEqual(
-      expected,
-    )
   },
 )
 test('includes due offer responses and planned starts in Today until completed', () => {

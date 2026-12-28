@@ -17,7 +17,6 @@
   line-height: var(--line-height-sm);
   background: var(--color-surface);
 }
-.viewHeader h2,
 .detailHeader h2 {
   margin: 4px 0 0;
   letter-spacing: -0.04em;
@@ -78,124 +77,6 @@
 .workspaceBody {
   padding: var(--space-5) var(--gutter) var(--space-7);
 }
-.metrics {
-  display: grid;
-  grid-template-columns: repeat(5, 1fr);
-  gap: 12px;
-  margin: 6px 0 22px;
-}
-.metric {
-  min-width: 0;
-  padding: 16px 18px;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  background: var(--background);
-}
-.metric p,
-.metric span {
-  display: block;
-  margin: 0;
-  color: var(--muted-foreground);
-  font-size: 12px;
-  font-weight: 700;
-}
-.metric strong {
-  display: block;
-  margin: 7px 0 3px;
-  font-size: 25px;
-  letter-spacing: -0.05em;
-}
-.view {
-  min-width: 0;
-}
-.viewHeader {
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 24px;
-  margin: 12px 0 18px;
-}
-.viewHeader h2 {
-  font-size: 28px;
-}
-.viewHeader p {
-  margin: 7px 0 0;
-  color: var(--muted-foreground);
-  font-size: 13px;
-}
-.tableWrap {
-  overflow-x: auto;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  background: var(--background);
-}
-.positionsTable {
-  width: 100%;
-  min-width: 720px;
-  border-collapse: collapse;
-  text-align: left;
-}
-.positionsTable th {
-  padding: 11px 13px;
-  border-bottom: 1px solid var(--border);
-  color: var(--muted-foreground);
-  font-size: 12px;
-  font-weight: 800;
-  letter-spacing: 0.07em;
-  white-space: nowrap;
-}
-.positionsTable td {
-  padding: 14px 13px;
-  border-bottom: 1px solid var(--border);
-  font-size: 12px;
-  vertical-align: middle;
-}
-.positionsTable tbody tr:last-child td {
-  border-bottom: 0;
-}
-.positionsTable td strong {
-  display: block;
-  font-size: 12px;
-}
-.positionsTable td small {
-  margin-top: 3px;
-}
-.nameButton {
-  display: grid;
-  gap: 3px;
-  padding: 0;
-  border: 0;
-  color: var(--foreground);
-  text-align: left;
-  font: inherit;
-  background: transparent;
-  cursor: pointer;
-}
-.nameButton strong {
-  font-size: 13px;
-}
-.nameButton span,
-.positionsTable td small {
-  display: block;
-  color: var(--muted-foreground);
-  font-size: 12px;
-}
-.nameButton:hover strong {
-  text-decoration: underline;
-}
-.pill {
-  display: inline-flex;
-  align-items: center;
-  width: fit-content;
-  min-height: 22px;
-  padding: 0 8px;
-  border-radius: 999px;
-  color: var(--muted-foreground);
-  background: var(--color-control-hover);
-  font-size: 12px;
-  font-weight: 600;
-  white-space: nowrap;
-}
 .detailPanel button:not([data-variant]),
 .dialogActions button:not([data-variant]) {
   min-height: var(--height-md);
@@ -214,73 +95,8 @@
 .dialogActions button:not([data-variant]):hover {
   background: var(--color-control-hover);
 }
-.overdue {
-  color: var(--destructive) !important;
-  font-weight: 600;
-}
 .muted {
   color: var(--muted-foreground) !important;
-}
-
-/* Archive tab: the summary line and the list it has always had. */
-.summaryLine {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 4px 10px;
-  margin-bottom: 10px;
-}
-.summaryLine h2 {
-  margin: 0;
-  font-size: 16px;
-  font-weight: 650;
-}
-.summaryLine h2 span,
-.summaryLine p {
-  color: var(--muted-foreground);
-}
-.summaryLine h2 span {
-  font-weight: 400;
-}
-.summaryLine p {
-  margin: 0;
-  font-size: 13px;
-}
-.list {
-  overflow: hidden;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  background: var(--background);
-  animation: fade 200ms ease-out;
-}
-.list th {
-  height: 36px;
-  padding: 0 14px;
-  color: var(--muted-foreground);
-  font-size: 12px;
-  font-weight: 500;
-}
-.list td {
-  padding: 0 14px;
-}
-.list td strong {
-  font-weight: 600;
-}
-.list td small {
-  margin-left: 8px;
-  color: var(--muted-foreground);
-  font-size: 12px;
-}
-.list tbody tr {
-  cursor: pointer;
-}
-.list tbody tr:focus-visible {
-  outline: 2px solid var(--color-focus);
-  outline-offset: -2px;
-}
-.list .late {
-  color: var(--destructive);
-  font-weight: 600;
 }
 
 /* Applicants tab. Sizes, gaps, corners and colors are tokens; the raw values left are 1px lines, 2px marker lines and widths. */
@@ -822,6 +638,10 @@
   padding-inline: var(--space-2);
   color: var(--color-text-muted);
 }
+/* Alone in its row, as under the archive, it keeps the right end. */
+.pager [data-slot='pagination']:only-child {
+  margin-left: auto;
+}
 
 /* Nothing to show, a failed load, and the load itself. */
 .none {
@@ -887,8 +707,9 @@
   }
 }
 
-/* Applicant detail: a modal sheet that covers the right edge without moving the page behind it. */
-.detailPanel {
+/* Applicant detail: a modal sheet that covers the right edge without moving the page behind it. The position panel is the same sheet. */
+.detailPanel,
+.positionPanel {
   position: fixed;
   inset: 0 0 0 auto;
   display: flex;
@@ -911,17 +732,21 @@
   scroll-padding-bottom: calc(var(--height-md) + var(--space-6));
 }
 /* No fill mode: a transform left on the sheet would re-anchor the toasts fixed inside it. */
-.detailPanel[open] {
+.detailPanel[open],
+.positionPanel[open] {
   animation: sheetIn var(--duration-panel) var(--ease);
 }
-.detailPanel::backdrop {
+.detailPanel::backdrop,
+.positionPanel::backdrop {
   background: var(--color-backdrop);
   animation: fade 200ms ease-out;
 }
-.detailPanel[data-closing] {
+.detailPanel[data-closing],
+.positionPanel[data-closing] {
   animation: sheetOut var(--duration-float) ease-in forwards;
 }
-.detailPanel[data-closing]::backdrop {
+.detailPanel[data-closing]::backdrop,
+.positionPanel[data-closing]::backdrop {
   animation: fadeOut var(--duration-float) ease-in forwards;
 }
 /* The sheet comes in from 32px to the side. */
@@ -943,6 +768,7 @@
   }
 }
 .detailPanel:not([open]),
+.positionPanel:not([open]),
 .detailPanel [hidden] {
   display: none !important;
 }
@@ -1715,21 +1541,34 @@ details[open] > .operationSummary svg {
 .reportPositions tbody tr:hover {
   background: var(--color-canvas);
 }
-.reportPositions button {
+/* A name that opens something, here and in the tables of the other tabs: underlined on hover. */
+.reportPositions button,
+.nameButton,
+.workButton {
   max-width: 100%;
-  font-weight: var(--font-weight-semibold);
   text-align: left;
   text-decoration: underline transparent;
   text-underline-offset: var(--space-1);
   cursor: pointer;
   transition: text-decoration-color var(--duration-float);
 }
-.reportPositions button:hover {
+.reportPositions button,
+.nameButton {
+  font-weight: var(--font-weight-semibold);
+}
+.reportPositions button:hover,
+.nameButton:hover,
+.workButton:hover {
   text-decoration-color: currentColor;
 }
 /* The press of the shared Button (1px down). */
 @media (prefers-reduced-motion: no-preference) {
-  .reportPositions button:active {
+  .reportPositions button:active,
+  .nameButton:active,
+  .workButton:active,
+  .segments button:active,
+  .event:active,
+  .unscheduled [data-slot='button']:active {
     translate: 0 1px;
   }
 }
@@ -1876,142 +1715,407 @@ details[open] > .operationSummary svg {
   }
 }
 
-.todayGrid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 14px;
+/* Today, calendar, positions and archive tabs: a toolbar over one card. The root is .pipeline too, for its gap and 32px controls. Sizes, gaps, corners and colors are tokens; the raw values left are 1px lines, the 2px inset of the segments and column widths. */
+.tabView {
+  font-variant-numeric: tabular-nums;
 }
-.queueSection,
-.unscheduled {
-  padding: 16px;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  background: var(--background);
+/* Shown at one width only: .wideOnly from 760px, .narrowOnly below it. */
+.tabView .narrowOnly {
+  display: none;
 }
-.sectionHeading {
+/* The outlined icon buttons of the top row (week arrows, filter) are quieter than its text buttons. */
+.tabView [data-slot='button'][data-variant='outline'][data-size='icon'] {
+  color: var(--color-text-muted);
+}
+/* A row of buttons with one pressed: 내 담당 | 전체. */
+.segments {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  margin-bottom: 11px;
+  flex: none;
+  padding: 2px;
+  border-radius: var(--radius-md);
+  background: var(--color-lane);
 }
-.sectionHeading h3 {
-  margin: 0;
-  font-size: 13px;
-  letter-spacing: -0.02em;
+.segments button {
+  height: var(--height-sm);
+  padding: 0 var(--space-3);
+  border-radius: var(--radius-sm);
+  color: var(--color-text-muted);
+  font-weight: var(--font-weight-medium);
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background var(--duration-float),
+    box-shadow var(--duration-float),
+    color var(--duration-float);
 }
-.queue {
+.segments button:hover {
+  color: var(--color-text);
+}
+.segments button[aria-pressed='true'] {
+  color: var(--color-text);
+  background: var(--color-surface);
+  box-shadow:
+    var(--shadow-card),
+    0 0 0 1px var(--color-border);
+}
+.tabCard {
+  overflow: hidden;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+  animation: rise var(--duration-card) var(--ease) backwards;
+}
+.tabEmpty {
   display: grid;
-  gap: 4px;
+  place-items: center;
+  min-height: calc(var(--space-7) * 4);
+  color: var(--color-text-label);
 }
-.queueItem {
-  display: flex;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 10px 0;
-  border-top: 1px solid var(--border);
+/* Tables of the tabs: 40px of headings, 56px rows, 24px at both ends, the last column to the right. */
+.tabCard table {
+  width: 100%;
+  table-layout: fixed;
 }
-.queueItem:first-child {
+.tabCard th {
+  height: var(--height-row);
+  padding: 0 var(--space-2);
+  color: var(--color-text-label);
+  font-size: var(--font-size-xs);
+  line-height: var(--line-height-xs);
+  font-weight: var(--font-weight-regular);
+  text-align: left;
+}
+.tabCard td {
+  height: calc(var(--height-row) + var(--space-4));
+  padding: var(--space-2);
+  border-top: 1px solid var(--color-border);
+}
+.tabCard :is(th, td):first-child {
+  padding-left: var(--space-5);
+}
+.tabCard :is(th, td):last-child {
+  padding-right: var(--space-5);
+  text-align: right;
+}
+.tabCard small,
+.segments small {
+  color: var(--color-text-label);
+  font-size: var(--font-size-xs);
+  line-height: var(--line-height-xs);
+  font-weight: var(--font-weight-regular);
+}
+.tabCard small {
+  display: block;
+}
+.segments small {
+  margin-left: var(--space-1);
+}
+.faint {
+  color: var(--color-text-label);
+}
+/* Applicant rows of the today tab and the archive: name, position and team, what the row is about, owner, date. */
+.peopleTable col:nth-child(1) {
+  width: 18%;
+}
+.peopleTable col:nth-child(2) {
+  width: 24%;
+}
+.peopleTable col:nth-child(4) {
+  width: 14%;
+}
+.peopleTable col:nth-child(5) {
+  width: 12%;
+}
+/* The heading row of a group: 지연 in red, its count beside it. */
+.tabCard .groupRow th {
+  padding-block: var(--space-2);
+  border-top: 1px solid var(--color-border);
+  color: var(--color-text);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-sm);
+  font-weight: var(--font-weight-semibold);
+  text-align: start;
+  background: var(--color-canvas);
+}
+.tabCard .groupRow[data-late] th {
+  color: var(--color-late-text);
+}
+.tabCard tbody:first-of-type .groupRow th {
   border-top: 0;
 }
-.queueMeta {
-  display: grid;
-  justify-items: end;
-  gap: 5px;
-  color: var(--muted-foreground);
-  font-size: 12px;
-  white-space: nowrap;
+.tabCard .groupRow small {
+  display: inline;
+  margin-left: var(--space-1);
 }
-.calendarFilters {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  gap: 6px;
-}
-.calendarFilters > div {
-  display: contents;
-}
-.calendarFilters label {
-  display: grid;
-  gap: 2px;
-  color: var(--muted-foreground);
-  font-size: 12px;
-  font-weight: 700;
-}
-.calendarGrid {
-  display: grid;
-  grid-template-columns: repeat(7, minmax(105px, 1fr));
-  overflow-x: auto;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  background: var(--background);
-}
-.calendarDay {
-  min-height: 240px;
-  border-right: 1px solid var(--border);
-}
-.calendarDay:last-child {
-  border-right: 0;
-}
-.calendarDay header {
-  display: flex;
-  justify-content: space-between;
-  padding: 11px 10px;
-  border-bottom: 1px solid var(--border);
-  color: var(--muted-foreground);
-  font-size: 12px;
-}
-.calendarDay header strong {
-  color: var(--foreground);
-}
-.calendarEvent {
-  display: grid;
-  width: calc(100% - 12px);
-  gap: 2px;
-  margin: 6px;
-  padding: 7px;
-  border: 0;
-  border-left: 3px solid var(--color-border-strong);
-  border-radius: 4px;
-  color: var(--foreground);
-  text-align: left;
-  background: var(--color-canvas);
+/* A row that opens its applicant wherever it is pressed. A row that comes in fades in. */
+.pressRow {
   cursor: pointer;
+  transition: background var(--duration-float);
+  animation: fade var(--duration-float) ease-out;
 }
-.calendarEvent strong {
-  font-size: 12px;
+.pressRow:hover {
+  background: var(--color-canvas);
 }
-.calendarEvent span {
+
+/* Positions tab: a row per position under 48px of headings, the + at their end and a pencil at the end of each row. */
+.positionsTable col:nth-child(1) {
+  width: 20%;
+}
+.positionsTable col:nth-child(2) {
+  width: 10%;
+}
+.positionsTable col:nth-child(3),
+.positionsTable col:nth-child(5) {
+  width: 9%;
+}
+.positionsTable col:nth-child(6) {
+  width: 15%;
+}
+.positionsTable col:nth-child(7) {
+  width: calc(var(--space-7) + var(--space-5));
+}
+.positionsTable th {
+  height: var(--space-7);
+}
+/* The requirements on one line, cut where the column ends. */
+.positionsTable td:nth-child(4) {
   overflow: hidden;
-  font-size: 12px;
-  font-weight: 800;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.calendarEvent small {
-  color: var(--muted-foreground);
-  font-size: 12px;
+.positionsTable td[data-late] {
+  color: var(--color-late-text);
 }
+/* The + and the save button: the brand color to the edge. The shared button clips its fill inside a transparent border. */
+.positionsTable th [data-slot='button'],
+.sheetForm [data-slot='button'] {
+  border-color: var(--color-brand);
+}
+.positionsTable th [data-slot='button']:hover,
+.sheetForm [data-slot='button']:hover {
+  border-color: var(--color-brand-hover);
+}
+/* Position panel: the sheet of the applicant detail at 480px. A title row, then the form: its fields scroll over the row of its button. */
+.positionPanel {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: 0;
+  width: min(480px, 100%);
+  overflow: hidden;
+  border-left: 0;
+  box-shadow: var(--shadow-sheet);
+}
+.positionPanel header,
+.sheetForm > div {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-5);
+}
+.positionPanel header {
+  justify-content: space-between;
+  border-bottom: 1px solid var(--color-border);
+}
+.positionPanel h2 {
+  overflow: hidden;
+  font-size: var(--font-size-md);
+  line-height: var(--line-height-md);
+  font-weight: var(--font-weight-semibold);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sheetForm {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  min-height: 0;
+}
+/* Two columns of fields, one where a date would not fit in half the width (under 368px); .wide takes both. */
+.sheetForm > fieldset {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(152px, 1fr));
+  gap: var(--space-4);
+  align-content: start;
+  min-width: 0;
+  padding: var(--space-5);
+  overflow: auto;
+}
+.sheetForm > div {
+  justify-content: flex-end;
+  border-top: 1px solid var(--color-border);
+}
+.sheetForm p[role='alert'] {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  color: var(--color-danger);
+  font-weight: var(--font-weight-semibold);
+}
+/* A field: its name over its input. */
+.sheetForm label,
+.sheetForm .wide {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-xs);
+  line-height: var(--line-height-xs);
+}
+.sheetForm .wide {
+  grid-column: 1 / -1;
+}
+/* The name of the status buttons, as wide as its text. */
+.sheetForm .wide > span {
+  justify-self: start;
+}
+.sheetForm [data-slot='native-select-wrapper'] {
+  width: 100%;
+}
+.sheetForm [data-slot='input'],
+.sheetForm [data-slot='native-select'],
+.sheetForm textarea {
+  padding: var(--space-1) var(--space-2);
+  color: var(--color-text);
+}
+/* The arrow of the shared select sits in this room. */
+.sheetForm [data-slot='native-select'] {
+  padding-right: var(--space-6);
+}
+.sheetForm textarea {
+  width: 100%;
+  min-height: var(--height-md);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-md);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-sm);
+  background: var(--color-surface);
+  resize: vertical;
+}
+.sheetForm .segments {
+  width: max-content;
+}
+.sheetForm .segments button {
+  font-size: var(--font-size-sm);
+}
+.sheetForm hr {
+  grid-column: 1 / -1;
+  width: 100%;
+  margin: 0;
+  border: 0;
+  border-top: 1px solid var(--color-border);
+}
+
+/* Calendar tab: seven days from the first one shown, each with its deadlines over its interviews. */
+.weekRange {
+  margin: 0 0 0 var(--space-2);
+  font-size: var(--font-size-md);
+  line-height: var(--line-height-md);
+  font-weight: var(--font-weight-semibold);
+}
+/* Labelled selects of a filter box, the label over its select. */
+.floating .filterField {
+  display: grid;
+  gap: var(--space-1);
+  color: var(--color-text-muted);
+  font-size: var(--font-size-xs);
+  line-height: var(--line-height-xs);
+  cursor: default;
+}
+.floating .filterField [data-slot='native-select-wrapper'] {
+  width: 100%;
+}
+/* At the right end of a bar the box opens leftwards, inside the page. */
+.filter[data-end] .floating {
+  right: 0;
+  left: auto;
+}
+.week {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+}
+.day {
+  min-width: 0;
+  min-height: calc(var(--height-row) * 8);
+  padding: var(--space-2);
+  border-left: 1px solid var(--color-border);
+}
+.day:first-child {
+  border-left: 0;
+}
+.day h3 {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  height: var(--height-md);
+  margin: 0 0 var(--space-2);
+  padding: 0 var(--space-1);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-sm);
+  font-weight: var(--font-weight-semibold);
+}
+/* Today is the day in the filled square; aria-current says so without the color. */
+.day[aria-current='date'] h3 span {
+  display: grid;
+  place-items: center;
+  min-width: var(--height-xs);
+  height: var(--height-xs);
+  border-radius: var(--radius-sm);
+  color: var(--color-surface);
+  background: var(--color-brand);
+}
+/* A deadline is a white cell: name over type. An interview is a tinted one: time and format, name, role. */
+.event {
+  display: block;
+  width: 100%;
+  margin-bottom: var(--space-1);
+  padding: var(--space-2);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  text-align: left;
+  background: var(--color-surface);
+  cursor: pointer;
+  transition: border-color var(--duration-float);
+  animation: fade var(--duration-float) ease-out;
+}
+.event:hover {
+  border-color: var(--color-border-strong);
+}
+.event b {
+  display: block;
+  font-weight: var(--font-weight-semibold);
+}
+.event b,
+.event small:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.event[data-interview] {
+  border-color: transparent;
+  background: var(--color-brand-bg);
+}
+.event[data-interview]:hover {
+  border-color: var(--color-brand-soft);
+}
+.event[data-interview] small:first-child {
+  color: var(--color-brand-text);
+  font-weight: var(--font-weight-medium);
+}
+/* Interview-stage applicants without an interview date, on one line under the week. */
 .unscheduled {
-  margin-top: 14px;
-}
-.chipList {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-5);
+  border-top: 1px solid var(--color-border);
 }
-.chipList button:not([data-variant]) {
-  padding: 7px 9px;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  color: var(--foreground);
-  font: inherit;
-  font-size: 12px;
-  background: var(--background);
-  cursor: pointer;
+.unscheduled > span {
+  color: var(--color-text-label);
+  font-size: var(--font-size-xs);
+  line-height: var(--line-height-xs);
 }
-.chipList button:hover {
-  background: var(--color-control-hover);
+.tabCard .unscheduled small {
+  display: inline;
 }
 
 /* Loading and load failure on the other tabs: one line of text and an ordinary retry button. */
@@ -2107,15 +2211,6 @@ details[open] > .operationSummary svg {
 .confirmationDialog [data-slot='button'] {
   padding-inline: var(--space-3);
 }
-.srOnly {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip: rect(0 0 0 0);
-  white-space: nowrap;
-  clip-path: inset(50%);
-}
 button:focus-visible,
 input:focus-visible,
 select:focus-visible,
@@ -2154,92 +2249,9 @@ textarea:focus-visible {
   padding-bottom: 0;
 }
 
-@media (max-width: 900px) {
-  .metrics {
-    grid-template-columns: repeat(3, 1fr);
-  }
-  .todayGrid {
-    grid-template-columns: 1fr;
-  }
-  .calendarGrid {
-    grid-template-columns: repeat(7, 125px);
-  }
-}
-@media (max-width: 639px) {
-  /* The archive list gives the next action more room: tighter cells, the role under the name. */
-  .list th,
-  .list td {
-    padding: 0 10px;
-  }
-  .list td small {
-    display: block;
-    margin-left: 0;
-  }
-}
 @media (max-width: 560px) {
-  .metrics {
-    grid-template-columns: repeat(2, 1fr);
-    gap: 8px;
-  }
-  .metric {
-    padding: 12px;
-  }
-  .metric strong {
-    font-size: 21px;
-  }
-  .viewHeader {
-    align-items: flex-start;
-    flex-direction: column;
-    gap: 10px;
-  }
   .intakeDialog {
     padding: 16px;
-  }
-  .calendarFilters {
-    width: 100%;
-  }
-  .positionsTable {
-    min-width: 780px;
-  }
-}
-/* One row of seven controls needs about 1120px; below that use two rows, never three. */
-@media (max-width: 1120px) {
-  .calendarFilters {
-    flex-direction: column;
-    align-items: stretch;
-  }
-  .calendarFilters > div {
-    display: flex;
-    align-items: flex-end;
-    gap: 6px;
-  }
-  .calendarFilters label {
-    flex: 1;
-    min-width: 0;
-  }
-  .calendarFilters [data-slot='native-select-wrapper'] {
-    flex: 1 1 0;
-    min-width: 0;
-  }
-}
-/* From 561px the full text fits; on phones the controls share the row instead of scrolling the page. */
-@media (min-width: 561px) and (max-width: 1120px) {
-  .calendarFilters label {
-    min-width: 9.5rem;
-  }
-  .calendarFilters [data-slot='native-select-wrapper'] {
-    min-width: 7rem;
-  }
-}
-/* The heading and the two-row toolbar need about 730px side by side; below that the calendar toolbar gets its own line (other screens keep the 560px rule). */
-@media (max-width: 760px) {
-  .calendarHeader {
-    align-items: flex-start;
-    flex-direction: column;
-    gap: 10px;
-  }
-  .calendarFilters {
-    width: 100%;
   }
 }
 /* Below 760px: 16px sides, one column of cards, the panel in one column. */
@@ -2363,7 +2375,8 @@ textarea:focus-visible {
     display: block;
   }
   /* The headings stay for screen readers. */
-  .reportStages thead {
+  .reportStages thead,
+  .peopleTable thead {
     position: absolute;
     width: 1px;
     height: 1px;
@@ -2415,5 +2428,116 @@ textarea:focus-visible {
   /* Centered, a piece needs no room beside its number. */
   .reportBar i::after {
     content: none;
+  }
+  /* The other tabs: the toolbar wraps, and a table row is one line of its narrow cells, 16px from the sides, the date in 80px. */
+  .tabView .toolbar {
+    flex-wrap: wrap;
+  }
+  /* The archive's search takes a line of its own with the filter button, whose box opens leftwards from there. */
+  .tabView .search {
+    flex-basis: 200px;
+  }
+  .tabView .filter .floating {
+    right: 0;
+    left: auto;
+  }
+  .tabView .wideOnly {
+    display: none;
+  }
+  .tabView .narrowOnly {
+    display: block;
+  }
+  .tabView span.narrowOnly {
+    display: inline;
+  }
+  .tabCard table,
+  .tabCard tbody {
+    display: block;
+  }
+  .tabCard tr {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    border-top: 1px solid var(--color-border);
+  }
+  .tabCard tbody:first-of-type tr:first-child {
+    border-top: 0;
+  }
+  .tabCard td {
+    flex: 1;
+    min-width: 0;
+    height: auto;
+    padding: var(--space-3) 0;
+    border: 0;
+  }
+  .tabCard td:first-child {
+    flex: 1.2;
+    padding-left: var(--space-4);
+  }
+  .tabCard td:last-child {
+    flex: 0 0 80px;
+    padding-right: var(--space-4);
+  }
+  .tabCard .groupRow th {
+    flex: 1;
+    height: auto;
+    padding: var(--space-2) var(--space-4);
+    border: 0;
+  }
+  /* Positions: of the headings only the + is seen, at the right of its own line; the count keeps its width. */
+  .positionsTable thead {
+    display: block;
+    border-bottom: 1px solid var(--color-border);
+  }
+  .positionsTable thead tr {
+    justify-content: flex-end;
+    border: 0;
+  }
+  /* 포지션 and 합격 / 목표 still name their cells for screen readers. */
+  .positionsTable th:not(:last-child) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    clip-path: inset(50%);
+  }
+  .positionsTable th:last-child {
+    height: auto;
+    padding: var(--space-2) var(--space-4);
+  }
+  .positionsTable td:nth-child(6) {
+    flex: none;
+  }
+  /* The week as a list: the day at the left of its events, and no row for a day without any. */
+  .week {
+    display: block;
+  }
+  .week[data-empty],
+  .day[data-empty] {
+    display: none;
+  }
+  .day {
+    display: grid;
+    grid-template-columns: calc(var(--space-7) + var(--space-2)) minmax(0, 1fr);
+    min-height: 0;
+    padding: var(--space-3) var(--space-4);
+    border-left: 0;
+  }
+  .day:not([data-empty]) ~ .day:not([data-empty]) {
+    border-top: 1px solid var(--color-border);
+  }
+  .day h3 {
+    margin: 0;
+  }
+  .event {
+    grid-column: 2;
+  }
+  .event:last-child {
+    margin-bottom: 0;
+  }
+  .unscheduled {
+    padding-inline: var(--space-4);
   }
 }

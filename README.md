@@ -40,12 +40,12 @@ Object.keys(sessionStorage)
 
 | 탭 | 내용 |
 | --- | --- |
-| 지원자 | 지원자 목록, 검색·필터·정렬, 상세 패널, 단계 이동, 지원 접수 |
-| 오늘 할 일 | 오늘 면접, 평가 작성, 면접 일정 등록, 오퍼 응답·입사 확인, 기한 초과 같은 처리 대기 목록 |
-| 캘린더 | 주 단위 면접·평가·오퍼·입사 일정과 일정 미정 목록 |
-| 포지션 | 포지션별 충원 현황, 마감일, 상태 |
+| 지원자 | 보관하지 않은 지원자 목록, 검색·필터·정렬, 상세 패널, 단계 이동, 지원 접수 |
+| 오늘 할 일 | 할 일이 있는 지원자를 한 사람에 한 줄씩 `지연`·`오늘`·`예정`으로 묶은 목록. `내 담당`과 `전체` 중 하나를 고른다 |
+| 캘린더 | 오늘부터 7일의 면접과 평가·오퍼·입사 마감, 면접 일정 미정 지원자. `내 담당`과 `전체` 중 하나를 고르고 유형·직무·담당자로 거른다 |
+| 포지션 | 포지션별 상태, 마감일, 필수 요건, 진행 중 인원, 합격 / 목표 인원. 이름을 누르면 그 포지션의 지원자 목록으로 가고, `+`와 연필로 여는 오른쪽 패널에서 포지션을 등록·수정한다 |
 | 리포트 | 단계별 통과·진행·종료 인원과 통과율·평균 기간·종료 사유, 포지션별 합격 / 목표 인원과 단계별 인원·최장 체류 일수 |
-| 보관·인재풀 | 보관한 지원자와 인재풀 |
+| 보관·인재풀 | 보관했거나 인재풀에 있는 지원자의 포지션, 종료 단계와 사유, 담당자, 재연락일. `전체`·`인재풀`·`보관` 중 하나를 고르고 이름·직무·담당자로 거른다. 재연락일이 된 지원자는 상세가 `연락 기록`이 열린 채로 뜬다 |
 
 지원자 탭에서는 `표`와 `보드` 중 하나를 고른다. 기본은 `표`이고, `보드`를 고르면 서류검토·면접·처우협의·최종합격·불합격 다섯 컬럼에 지원자 카드가 나온다. 고른 쪽은 주소(`?layout=board`)에 남는다. 표는 한 번에 20명(20·50·100 중 선택)씩 보이고, 보드는 컬럼마다 50장을 그린 뒤 `더 보기`로 50장씩 늘린다.
 
@@ -58,7 +58,7 @@ Object.keys(sessionStorage)
 | Must 1. 보드·컬럼·카드 (이름, 직무, 지원일, 현재 단계) | 구현 | `features/recruitment-board/components/ApplicantBoard.tsx`, `model/applicantBoard.ts` | `ApplicantBoard.test.tsx` "switches to the board and shows five columns with applicant cards" |
 | Must 2. 단계 이동(명시적 버튼), 새로고침 후 유지 | 구현 | `components/ApplicantsView.tsx`의 `StageActionButtons`, `api/useMoveApplicantStage.ts`, `src/mocks/handlers.ts`, `mockDb.ts` | `handlers.test.ts` "persists a successful PATCH", "keeps two successful PATCH changes after a later GET". 브라우저 새로고침 확인은 `미검증` |
 | Must 3. 낙관적 업데이트, 실패 시 복구와 알림 | 구현 | `api/useMoveApplicantStage.ts`, `model/applicantCache.ts`, `App.tsx`(토스트) | `applicantCache.test.ts`, `App.test.tsx` "keeps optimistic rollback scoped to the failed applicant", `ApplicantBoard.test.tsx` "returns the same card to its column with focus and a failure alert when the move fails" |
-| Must 4. 이름 검색, 직무 필터 | 구현 | `components/ApplicantsView.tsx`, `model/workspaceSelectors.ts`의 `filterWorkspaceApplicants` | 이름 검색: `App.test.tsx` "resets same-count searches and preserves tab context", `ApplicantBoard.test.tsx` "applies the name search to board cards". 직무 필터: 조건식은 `workspaceSelectors.ts:227`에 있다. `App.test.tsx`의 "resets the page at the %s change event"는 직무를 바꾸면 페이지가 1로 돌아가는 것만 확인하고, 직무를 골라 걸러진 결과를 확인하는 테스트는 없다(`미검증`) |
+| Must 4. 이름 검색, 직무 필터 | 구현 | `components/ApplicantsView.tsx`와 `model/applicantSelectors.ts`의 `filterPipelineApplicants`, 보관·인재풀 탭은 `components/ArchiveView.tsx`와 `filterArchiveRows` | 이름 검색: `App.test.tsx` "resets same-count searches and preserves tab context", `ApplicantBoard.test.tsx` "applies the name search to board cards". 직무 필터: 직무를 고르는 칸은 보관·인재풀 탭의 필터 상자에 있고 지원자 탭은 포지션으로 거른다. `applicantSelectors.test.ts` "archive filter: the segment, a trimmed name whatever its case, the role and the owner narrow together", `App.test.tsx` "the archive search and filter box narrow the rows without the address, say when nothing matches, and reset to the search" |
 | Must 4. 200건 이상에서 체감 지연 없음 | 일부 | 표 페이지네이션(`model/workspaceSelectors.ts`의 `paginateApplicants`), 보드 컬럼당 50장 | `App.test.tsx` "pages all 240 IDs once without fetching or changing the full cache/storage"는 동작만 확인한다. 체감 지연은 이 저장소의 현재 코드 기준 측정이 없어 `미검증` |
 | Must 5. 상세 보기 | 구현 | `components/ApplicantDetail.tsx` | 표 행에서 열기: `App.test.tsx` "opens the context-preserving detail panel and restores trigger focus". 보드 카드에서 열기: `ApplicantBoard.test.tsx` "starts on the board when the URL has layout=board and opens the detail panel" |
 | Must 6. 로딩·오류·빈 상태 | 구현 | `App.tsx`(로딩·오류), `components/ApplicantsView.tsx`(빈 상태) | `App.test.tsx` "renders the header and tabs before applicants load, with empty tab badges", "keeps the header and tabs when applicants fail to load", "retries applicants after one initial failure and exposes the active refetch", "preserves the dedicated original-empty state" |
@@ -75,7 +75,7 @@ Object.keys(sessionStorage)
 - 저장: 성공한 변경은 `localStorage`에 쓴다. 지원자는 `recruitment-pipeline-board:applicants:v3`(1,000건 모드는 `:1000`을 붙인 키), 포지션은 `recruitment-pipeline-board:positions:v3`이다. 포지션 키는 1,000건 모드도 같다.
 - 단계 이동 규칙(`model/stages.ts`): 서류검토 → 면접·불합격, 면접 → 처우협의·불합격, 처우협의 → 최종합격·불합격. 최종합격과 불합격은 끝난 상태다. 보통은 다음 단계 버튼(예: `면접 진행`)이나 행 메뉴의 `불합격 처리`로 옮긴다. 이동이 허용되는 경우에는 경고가 없는 보통 이동이 바로 시작되고, 최종합격·불합격으로 옮길 때, 미작성 평가 같은 경고가 있을 때, 단계를 정정할 때는 확인 창이 열린다. 허용되지 않는 이동(예: 실제 입사한 지원자의 단계 정정)은 확인 창 없이 오류 알림만 띄운다(`src/App.tsx:245-267`, `App.workflow.test.tsx` "requires rationale for missing evaluation and persists the confirmed transition").
 - 실패를 강제로 재현하려면 `.env.local`(저장소에 올라가지 않는다)에 `VITE_MOCK_FAILURE_RATE`를 적고 개발 서버를 다시 시작한다. `0`은 항상 성공, `1`은 항상 실패다. 0~1 밖의 값은 범위로 잘리고 숫자가 아니면 기본값 0.15를 쓴다(`resolveFailureRate`).
-- 시드 데이터는 처음 만들 때의 오늘 날짜를 기준으로 계산한다(`src/mocks/seedApplicants.ts`). 지원일은 오늘로부터 7~56일 전, 면접은 오늘 또는 1~7일 뒤, 평가 기한은 2일 전 또는 1~12일 뒤, 포지션 마감은 대부분 10~45일 뒤이고 한 곳은 10일 전이다. 한 번 저장된 뒤에는 날짜가 바뀌지 않는다. 기본 시드는 지원자 30명(`DEFAULT_APPLICANT_SEED_SIZE`)이다.
+- 시드 데이터는 처음 만들 때의 오늘 날짜를 기준으로 계산한다(`src/mocks/seedApplicants.ts`). 지원일은 오늘로부터 7~56일 전, 면접은 오늘 또는 1~7일 뒤, 평가 기한은 2일 전 또는 1~12일 뒤, 포지션 마감은 대부분 10~45일 뒤이고 한 곳은 10일 전이다. 한 번 저장된 뒤에는 날짜가 바뀌지 않는다. 기본 시드는 지원자 30명(`DEFAULT_APPLICANT_SEED_SIZE`)이다. 불합격자 가운데 다섯 명은 불합격 처리한 날 보관한 상태이고, 그중 세 명은 인재풀에 있다(재연락일은 어제, 22일 뒤, 39일 뒤). 1,000건 모드에서도 보관한 지원자는 이 다섯 명뿐이다(`SEED_ARCHIVE`).
 
 ## 1,000건 모드
 
@@ -139,6 +139,5 @@ npm run preview                         # 빌드 결과 확인
 - 사용자 수동 검증: 이번 개선 작업의 모든 scope에서 하지 않았다. 사용자가 미검증을 수락한 것도 아니며 수락 여부는 사용자 확인을 기다린다(`[ci-node-version]`, `[code-format]`, `[view-split]`, `[board-view]`, `[seed-relative-dates]`, `[ui-copy]`, `[applicant-actions-detail]`, `[workspace-shell]`, `[submission-review]`).
 - 스크린리더와 실기기 모바일: 확인하지 않았다(`[recruitment-workspace-ux]`, `[workspace-ui-audit]`, `[workspace-workflow]`, `[workspace-shell]`).
 - 1,000건 성능: 현재 코드에서 측정하지 않았다(`[recruitment-workspace-ux]`, `[board-view]`, `[seed-relative-dates]`).
-- 폭 320px 캘린더 화면: 날짜 입력과 담당자 필터의 글자가 일부 잘린다(`[workspace-shell]`).
-- 예전 저장 데이터: 이전에 저장된 지원자는 자기 값을 그대로 유지한다. 담당자, 포지션, 다음 행동, 기한, 일정, 평가 중 저장 데이터에 없는 값만 시드 템플릿에서 채운다(`src/mocks/mockDb.ts:102`, `[seed-relative-dates]`).
+- 예전 저장 데이터: 이전에 저장된 지원자는 자기 값을 그대로 유지한다. 담당자, 포지션, 다음 행동, 기한, 일정, 평가 중 저장 데이터에 없는 값만 시드 템플릿에서 채운다(`src/mocks/mockDb.ts:102`, `[seed-relative-dates]`). 보관·인재풀 값은 채우지 않는다. 시드의 보관 지원자 다섯 명이 생기기 전에 저장된 데이터에서는 보관·인재풀 탭이 비어 있고, "데모 데이터를 처음 상태로 되돌리기"의 지원자 키를 지워야 새 시드가 보인다(`[archive-redesign]`).
 - 테스트 시간 초과: CI의 `verify` 작업이 `src/App.workflow.test.tsx`의 기본 5초 제한 초과로 실패한 적이 있다(`dev` 푸시 실행 50976880116, 51482084675의 1차). 코드 차이 없이 느린 러너에서 걸렸고, 기본 제한을 15초로 늘렸다(`vite.config.ts`, `[test-timeout]`). `src/App.test.tsx`의 `keeps failure A after success B expires …`는 CI에서 최대 12.9초가 걸려 15초에도 여유가 적다.
