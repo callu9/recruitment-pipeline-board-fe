@@ -241,10 +241,10 @@ test('scrolls the current tab into view again once the badges appear', async () 
   }
 })
 
-test('scrolls the current tab into view again when badges return after a failed refetch', async () => {
+test('scrolls the current tab into view again when the badges arrive after a failed first load', async () => {
   const scrollIntoView = vi.fn()
   Element.prototype.scrollIntoView = scrollIntoView
-  let fail = false
+  let fail = true
   server.use(
     http.get('*/api/applicants', () =>
       fail
@@ -253,19 +253,16 @@ test('scrolls the current tab into view again when badges return after a failed 
     ),
     http.get('*/api/positions', () => HttpResponse.json(SEED_POSITIONS)),
   )
-  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   try {
     render(
-      <QueryClientProvider client={queryClient}>
+      <QueryClientProvider
+        client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+      >
         <App />
       </QueryClientProvider>,
     )
-    await screen.findByRole('table', { name: '지원자 목록' })
-    const nav = within(screen.getByRole('navigation', { name: '주 메뉴' }))
-    expect(nav.getByRole('button', { name: /^지원자/ })).toHaveTextContent('12명')
-    fail = true
-    void queryClient.refetchQueries({ queryKey: applicantsQueryKey })
     expect(await screen.findByRole('alert')).toBeInTheDocument()
+    const nav = within(screen.getByRole('navigation', { name: '주 메뉴' }))
     expect(nav.getByRole('button', { name: '지원자' })).toBeInTheDocument()
     const callsWithoutBadges = scrollIntoView.mock.calls.length
     fail = false
@@ -275,6 +272,49 @@ test('scrolls the current tab into view again when badges return after a failed 
     expect(scrollIntoView.mock.calls.length).toBeGreaterThan(callsWithoutBadges)
     expect(scrollIntoView.mock.contexts.at(-1)).toBe(nav.getByRole('button', { name: /^지원자/ }))
   } finally {
+    // @ts-expect-error jsdom has no scrollIntoView; remove the stub
+    delete Element.prototype.scrollIntoView
+  }
+})
+
+test('issue #51 4-4: scrolls the current tab into view again whenever a tab changes its width', async () => {
+  const scrollIntoView = vi.fn()
+  Element.prototype.scrollIntoView = scrollIntoView
+  // jsdom has no ResizeObserver: this one keeps what it was asked to watch and is fired by hand.
+  const observers: Array<{ fire: () => void; watched: Element[] }> = []
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      watched: Element[] = []
+      fire: () => void
+      constructor(callback: () => void) {
+        this.fire = callback
+        observers.push(this)
+      }
+      observe(element: Element) {
+        this.watched.push(element)
+      }
+      disconnect() {
+        this.watched = []
+      }
+    },
+  )
+  try {
+    renderApp(createSeedApplicants(12))
+    await screen.findByRole('table', { name: '지원자 목록' })
+    const nav = within(screen.getByRole('navigation', { name: '주 메뉴' }))
+    fireEvent.click(nav.getByRole('button', { name: /^포지션/ }))
+    const tabs = nav.getAllByRole('button')
+    const watching = observers.filter(({ watched }) => watched.length)
+    // One observer at a time, on every tab: a count or the web font can widen any of them.
+    expect(watching).toHaveLength(1)
+    expect(watching[0]!.watched).toEqual(tabs)
+    const calls = scrollIntoView.mock.calls.length
+    watching[0]!.fire()
+    expect(scrollIntoView).toHaveBeenCalledTimes(calls + 1)
+    expect(scrollIntoView.mock.contexts.at(-1)).toBe(nav.getByRole('button', { name: /^포지션/ }))
+  } finally {
+    vi.unstubAllGlobals()
     // @ts-expect-error jsdom has no scrollIntoView; remove the stub
     delete Element.prototype.scrollIntoView
   }

@@ -372,7 +372,7 @@ export async function getApplicants(signal?: AbortSignal): Promise<Applicant[]>;
 ### 조회 상태 우선순위
 
 1. `isPending` → 로딩 상태
-2. `isError` → 조회 오류 상태
+2. `isLoadingError`(받은 목록이 없음) → 조회 오류 상태. 목록이 있는 재조회 실패(`isError`)는 아래 상태의 화면을 유지하고 본문 위에 `불러오기 실패` 안내만 더한다
 3. 원본 목록 길이 0 → 전체 빈 상태
 4. 필터 결과 길이 0 → 검색 결과 빈 상태
 5. 그 외 → 보드

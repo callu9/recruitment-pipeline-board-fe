@@ -14,6 +14,7 @@ import { createSeedApplicants, SEED_POSITIONS } from './mocks/seedApplicants'
 import { resetMockApiTestConfig, setMockApiTestConfig } from './mocks/mockConfig'
 import { getLocalDateString } from './features/recruitment-board/model/stages'
 import { positionsQueryKey } from './features/recruitment-board/api/usePositionsQuery'
+import { applicantsQueryKey } from './features/recruitment-board/api/useApplicantsQuery'
 
 if (!HTMLDialogElement.prototype.showModal)
   HTMLDialogElement.prototype.showModal = function () {
@@ -1508,4 +1509,133 @@ test('Form sync R11: a today row with a missed date shows how late the oldest on
   expect(table.getByRole('rowheader', { name: /^지연/ })).toHaveTextContent('지연1')
   expect(table.getByRole('row', { name: /김민지/ })).toHaveTextContent(`${days}일 지연`)
   expect(table.queryByRole('rowheader', { name: /^오늘/ })).toBeNull()
+})
+// The applicants are in the cache; from here on their refetch fails until the handlers are reset.
+const failApplicantsRefetch = async (queryClient: QueryClient) => {
+  server.use(
+    http.get('*/api/applicants', () => HttpResponse.json({ message: 'fail' }, { status: 503 })),
+  )
+  await act(async () => {
+    await queryClient.refetchQueries({ queryKey: applicantsQueryKey })
+    await new Promise((resolve) => setTimeout(resolve))
+  })
+  expect(queryClient.getQueryState(applicantsQueryKey)?.status).toBe('error')
+}
+test('issue #51 4-1: a failed refetch of applicants keeps the screen and the open position panel under a notice, and its retry keeps them too', async () => {
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  render(
+    <QueryClientProvider client={queryClient}>
+      <App />
+    </QueryClientProvider>,
+  )
+  await screen.findByRole('heading', { name: /^지원자 \d/ })
+  const nav = within(screen.getByRole('navigation', { name: '주 메뉴' }))
+  fireEvent.click(nav.getByRole('button', { name: /^포지션/ }))
+  const { title } = SEED_POSITIONS[0]!
+  fireEvent.click(await screen.findByRole('button', { name: `${title} 수정` }))
+  change(screen.getByRole('dialog', { name: title }), '목표 인원', '5')
+  await failApplicantsRefetch(queryClient)
+  // The list it already has stays: the table, the counts of the tabs and the panel with what was typed.
+  const typed = () =>
+    within(screen.getByRole('dialog', { name: title })).getByLabelText('목표 인원')
+  const kept = () => {
+    expect(screen.getByRole('table', { name: '포지션 목록' })).toBeInTheDocument()
+    expect(nav.getByRole('button', { name: /^지원자/ })).toHaveTextContent('1명')
+    expect(typed()).toHaveValue(5)
+  }
+  expect(screen.getByRole('alert')).toHaveTextContent(/^불러오기 실패다시 시도$/)
+  kept()
+  // The retry runs over the same screen; a success takes the notice away.
+  server.resetHandlers()
+  setMockApiTestConfig({ delayMs: 60, failureRate: 0 })
+  const retry = within(screen.getByRole('alert')).getByRole('button', { name: '다시 시도' })
+  fireEvent.click(retry)
+  await waitFor(() => expect(retry).toBeDisabled())
+  expect(screen.getByRole('alert')).toHaveAttribute('aria-busy', 'true')
+  kept()
+  await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument())
+  kept()
+})
+test('issue #51 4-1: every tab keeps its screen after a failed refetch of applicants, and the open detail stays', async () => {
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  render(
+    <QueryClientProvider client={queryClient}>
+      <App />
+    </QueryClientProvider>,
+  )
+  await screen.findByRole('heading', { name: /^지원자 \d/ })
+  openDetail()
+  await failApplicantsRefetch(queryClient)
+  expect(screen.getByRole('dialog', { name: '김민지' })).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: '상세 패널 닫기' }))
+  const nav = within(screen.getByRole('navigation', { name: '주 메뉴' }))
+  // The tab and the heading its screen is under.
+  for (const [tab, heading] of [
+    [/^지원자/, 'applicants-heading'],
+    [/^오늘 할 일/, 'today-heading'],
+    [/^캘린더/, 'calendar-heading'],
+    [/^포지션/, 'positions-heading'],
+    [/^리포트/, 'insights-heading'],
+    [/^보관·인재풀/, 'archive-heading'],
+  ] as const) {
+    fireEvent.click(nav.getByRole('button', { name: tab }))
+    await waitFor(() => expect(document.getElementById(heading)).toBeInTheDocument())
+    expect(screen.getByRole('alert')).toHaveTextContent(/^불러오기 실패다시 시도$/)
+  }
+})
+const goBack = async () => {
+  const popped = new Promise((resolve) =>
+    window.addEventListener('popstate', resolve, { once: true }),
+  )
+  window.history.back()
+  await popped
+}
+test('issue #51 4-2: closing the detail takes its place in the history, so back does not open it again', async () => {
+  window.history.replaceState(null, '', '?e2eHistory=anchor')
+  await start()
+  openDetail()
+  expect(new URLSearchParams(window.location.search).get('applicant')).toBe('applicant-001')
+  fireEvent.click(screen.getByRole('button', { name: '상세 패널 닫기' }))
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+  expect(new URLSearchParams(window.location.search).has('applicant')).toBe(false)
+  await goBack()
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  expect(new URLSearchParams(window.location.search).has('applicant')).toBe(false)
+  // Open, back closes it and forward opens it again, as before.
+  openDetail()
+  await goBack()
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+  const forward = new Promise((resolve) =>
+    window.addEventListener('popstate', resolve, { once: true }),
+  )
+  window.history.forward()
+  await forward
+  expect(await screen.findByRole('dialog', { name: '김민지' })).toBeInTheDocument()
+})
+test('issue #51 4-2: a detail closed by deleting its applicant leaves no way back to the deleted one', async () => {
+  const [a, b] = createSeedApplicants(2, '2026-10-07')
+  saveApplicants([
+    { ...a!, stage: 'REJECTED', archivedAt: '2026-10-07T00:00:00.000Z', followUps: [] },
+    b!,
+  ])
+  await start()
+  fireEvent.click(
+    within(screen.getByRole('navigation', { name: '주 메뉴' })).getByRole('button', {
+      name: /^보관·인재풀/,
+    }),
+  )
+  fireEvent.click(
+    within(screen.getByRole('table', { name: '보관·인재풀' })).getByRole('row', {
+      name: new RegExp(a!.name),
+    }),
+  )
+  expect(new URLSearchParams(window.location.search).get('applicant')).toBe(a!.id)
+  const form = openForm('지원 건 삭제')
+  change(form, '삭제할 지원 건 ID 확인', a!.id)
+  change(form, '삭제 사유', '보존 기한 만료')
+  save(form, '지원 건 삭제')
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+  expect(loadApplicants().some(({ id }) => id === a!.id)).toBe(false)
+  await goBack()
+  expect(new URLSearchParams(window.location.search).has('applicant')).toBe(false)
 })
