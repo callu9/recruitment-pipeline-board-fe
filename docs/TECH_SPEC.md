@@ -5,7 +5,7 @@
 - 과제(`docs/ASSIGNMENT.md`)는 단계별 컬럼 보드 하나를 요구했다.
 - 이 구현은 탭 여섯 개(지원자, 오늘 할 일, 캘린더, 포지션, 리포트, 보관·인재풀)의 채용 운영 화면으로 넓혔다.
 - 지원자 탭은 표가 기본이고, `보드` 보기로 바꾸면 과제의 컬럼 보드가 나온다.
-- 이 문서의 본문은 넓어지기 전에 쓴 부분을 그대로 두었다. 9장(검색·필터)의 선택 함수는 `filterApplicants`로 적혀 있지만 현재 화면은 `filterWorkspaceApplicants`(`model/workspaceSelectors.ts`)를 쓴다. 10장(UI 컴포넌트)은 `RecruitmentBoard` 컬럼 보드 하나를 기준으로 하고, 현재는 탭 여섯 개와 표 기본 화면이 있다. 0장의 `applicants-workspace-ux` 절과 끝의 `workspace-workflow` 절이 이후 구현을 설명한다.
+- 이 문서의 본문은 넓어지기 전에 쓴 부분을 그대로 두었다. 9장(검색·필터)의 선택 함수는 `filterApplicants`로 적혀 있지만 현재 지원자 탭은 `filterPipelineApplicants`(`model/applicantSelectors.ts`)를 쓴다. 10장(UI 컴포넌트)은 지금 컴포넌트 이름과 역할로 다시 적었다. 0장의 `applicants-workspace-ux` 절과 끝의 `workspace-workflow` 절이 이후 구현을 설명한다.
 - 범위를 넓힌 이유와 보기 전환을 둔 경위는 `DECISIONS.md`의 5번에 있다.
 
 ## 0. 기술 기준안
@@ -21,15 +21,15 @@
 
 ### Applicants UIUX 기반 (`applicants-workspace-ux`)
 
-- 필요한 UI만 shadcn Radix 기반으로 도입한다. CLI `4.21.3`으로 Button, Pagination, Native Select, Table, Badge, Input, Collapsible, Dropdown Menu, Sonner 소스를 생성했다. Sonner만 추가 런타임으로 사용하며 미사용 next-themes는 제거했다. Tailwind v4 Vite plugin과 `@/* -> ./src/*` alias를 병합하며 배포 base와 Vitest 설정을 유지한다.
+- 필요한 UI만 shadcn Radix 기반으로 도입한다. CLI `4.21.3`으로 Button, Pagination, Native Select, Table, Badge, Input, Dropdown Menu, Sonner 소스를 생성했다. 함께 만든 Collapsible은 고급 조건 접기를 없앤 뒤 지웠다. Sonner만 추가 런타임으로 사용하며 미사용 next-themes는 제거했다. Tailwind v4 Vite plugin과 `@/* -> ./src/*` alias를 병합하며 배포 base와 Vitest 설정을 유지한다.
 - `@shadcn/lint` `0.2.0`을 기존 `npm run lint`에 연결한다. 새 `src/features/recruitment-board/components/**`와 `src/components/ui/**`의 TS/TSX에 여섯 디자인 규칙을 error로 적용한다. UI 정의 내부의 no-restyle/no-arbitrary-values/require-static-classes만 해제한다. 기존 App CSS Modules는 디자인 lint 적용 대상이 아니다.
-- `App`의 로컬 page/pageSize/sort는 필터와 같은 수명을 가진다. `paginateApplicants(applicants, page, pageSize)`는 `filterWorkspaceApplicants → sortWorkspaceApplicants → paginateApplicants` 순서의 결과를 clamp/slice하며 원본을 변경하지 않는다. 크기는 `20 | 50 | 100`이고 빈 결과는 page=1/totalPages=0/from=0/to=0이다.
+- 탭, 보기 방식, 필터, page, pageSize, 선택 지원자는 `useWorkspaceNavigation`이 주소에서 읽고 쓴다. 정렬 값은 없다. `paginateApplicants(applicants, page, pageSize)`는 `filterPipelineApplicants`(조건으로 거르고 급한 순으로 정렬) → `getListApplicants`(종료 포함이나 이름 검색이 없으면 진행 중만) → `paginateApplicants` 순서의 결과를 clamp/slice하며 원본을 변경하지 않는다. 크기는 `20 | 50 | 100`이고 빈 결과는 page=1/totalPages=0/from=0/to=0이다.
 - 필터·정렬 변경 이벤트와 Positions 진입에서 page=1을 함께 설정한다. 결과 개수 변화만으로 필터 변경을 추론하지 않는다. 조회 성공 후 cache 변경으로 범위를 벗어나면 layout effect에서 보정값을 state와 URL에 반영한다. 최초 조회 중에는 URL의 페이지를 빈 cache로 보정하지 않는다.
 - ApplicantsView는 현재 페이지 행만 렌더한다. 상세 선택 ID는 전체 cache에서 찾고 pending guard와 rollback은 기존 hook을 유지한다. 페이지 이동 때문에 GET/PATCH나 localStorage 갱신을 실행하지 않는다.
 - `지원자 N`·진행/평가 요약은 전체 cache를 계산한다. 표 위 왼쪽 `총 N명 · A–B명`, 오른쪽 표시 크기 select를 스크롤 밖에 둔다. 표 뒤 footer는 중앙 정렬·상하 16px·간격 8px이며 이전/다음은 80×44px 이상이다.
-- Collapsible의 고급 조건은 접어도 filter state에 남는다. 활성 조건 칩 제거 후 남은 칩 또는 검색에 focus하고, 내부 focus를 가진 상태에서 접으면 toggle로 복원한다.
-- `sortWorkspaceApplicants`는 배열을 복사해 비교한다. APPLIED는 지원일 역순/ID순, DUE는 활성 dueDate 우선/오름차순, OVERDUE는 활성 date < today 우선/오름차순이다. 우선 그룹 밖과 동률은 APPLIED 비교를 사용한다.
-- TableRow의 클릭은 interactive ancestor와 비어 있지 않은 selection을 제외한다. 이름 button을 상세 trigger로 저장한다. 공유 StageActionButtons의 Dropdown Menu portal은 trigger의 가장 가까운 native dialog를 container로 사용한다.
+- `필터` 버튼이 여는 상자(`FilterBox`)에 `내 담당만`·`급한 것만`·`종료 포함`이 있고, 상자를 닫아도 조건은 filter state에 남는다. 상자 밖을 누르거나 `Esc`로 닫으며 `Esc`는 버튼에 focus를 돌려준다. 조건이 기본값과 다르면 `필터 초기화`가 나오고, 누르면 이름과 세 조건을 되돌린 뒤 검색 입력에 focus한다. 조건 칩은 없다.
+- `sortByUrgency`는 배열을 복사해 비교한다. `getApplicantStatus`의 rank가 큰 순이다(기한이 지난 날수 + 1, 오늘이 기한이면 1, 그 밖은 0). 동률은 지원일 역순/ID순이다. 정렬 방식을 고르는 UI는 없다.
+- TableRow의 클릭은 interactive ancestor와 비어 있지 않은 selection을 제외한다. 이름 button을 상세 trigger로 저장한다. 행에는 단계 이동 control이 없고, 이동은 상세 패널과 보드 카드에서 한다.
 - mutation 결과는 App instance·지원자·작업별 toast ID를 사용한다. success duration=4000, stage error duration=Infinity다. Sonner는 한 번 mount하며 createPortal의 고정 host를 가장 마지막 native dialog 또는 body로 옮긴다. 큰 z-index만으로 top layer를 우회하지 않는다. form/query 오류의 기존 inline alert는 유지한다.
 - 명시적 페이지 이동은 제목 focus/scroll, 행 제거는 유실된 focus에만 제목 fallback을 적용한다. dialog가 열려 있으면 배경 focus를 옮기지 않는다. 페이지 상태는 이름 있는 role=status로 범위와 페이지를 함께 알린다.
 
@@ -373,9 +373,7 @@ export async function getApplicants(signal?: AbortSignal): Promise<Applicant[]>;
 
 1. `isPending` → 로딩 상태
 2. `isLoadingError`(받은 목록이 없음) → 조회 오류 상태. 목록이 있는 재조회 실패(`isError`)는 아래 상태의 화면을 유지하고 본문 위에 `불러오기 실패` 안내만 더한다
-3. 원본 목록 길이 0 → 전체 빈 상태
-4. 필터 결과 길이 0 → 검색 결과 빈 상태
-5. 그 외 → 보드
+3. 그 외 → 고른 탭의 화면. 지원자 탭은 보드(기본) 또는 목록이다. 보여 줄 지원자가 없으면 목록 자리와 보드의 빈 컬럼에 `없음`만 표시하고, 원본이 빈 것과 조건에 맞는 지원자가 없는 것을 나누지 않는다
 
 ## 8. 단계 이동과 낙관적 업데이트 명세
 
@@ -506,84 +504,26 @@ export function groupApplicantsByStage(
 
 ## 10. UI 컴포넌트 명세
 
-### `RecruitmentBoard`
+처음 설계한 컬럼 보드 한 장의 컴포넌트(`RecruitmentBoard`, `BoardToolbar`, `StageColumn`, `ApplicantCard`, `StageMoveForm`, `ApplicantDetailDialog`, `StageChangeConfirmationDialog`, `BoardStatus`)는 지금 없다. 화면은 `src/App.tsx`와 `src/features/recruitment-board/components/`의 다음 컴포넌트로 이뤄진다.
 
-책임:
+- `App`: 조회 상태 분기, 탭과 주소 상태(`useWorkspaceNavigation`), 단계 이동 요청과 확인(`requestMove`), 상세 선택, 결과 토스트.
+- `ApplicantsView`: 지원자 탭. 포지션 줄, 이름 검색, 필터 상자, 보기 방식, 지원 접수 버튼, 보드 또는 목록 표와 페이지 탐색.
+- `ApplicantBoard`와 그 안의 `Card`: 다섯 단계 컬럼과 카드. 카드는 상세를 여는 버튼과 단계 이동 폼을 따로 둔다. 종료 단계 컬럼은 접혀 있다.
+- `ApplicantDetail`: 오른쪽에서 덮는 native `<dialog>` 상세 패널. 지원 정보, 단계에 맞는 할 일 블록, 평가, 기록, 단계 선택과 `이동`, ⋯ 메뉴.
+- `ApplicantOperations`와 `OperationForm`: 상세에서 여는 업무 폼(면접 일정, 오퍼, 입사, 연락, 후속 업무, 보관·복원 등)과 그 공통 틀.
+- `FeedbackForm`, `EvaluationRecord`, `RequirementList`: 현재 전형의 평가 작성, 제출한 평가 읽기, 포지션 요건별 최신 판정.
+- `StageConfirmationDialog`: 최종합격·불합격으로 옮길 때, 경고가 있는 이동, 단계 정정의 확인 창.
+- `TodayView`, `CalendarView`, `PositionsView`, `RecruitmentInsights`, `ArchiveView`: 오늘 할 일, 캘린더, 포지션, 리포트, 보관·인재풀 탭.
+- `IntakeDialog`, `RecruitmentManagement`, `PositionPanel`: 지원 접수와 일괄 가져오기 창, 포지션 등록·수정 패널.
+- `MutationToaster`: 단계 이동과 평가 저장 결과 토스트(Sonner).
+- `FilterBox`, `Segments`, `Pager`, `PressRow`, `StatusPill`, `HireFill`: 여러 탭이 같이 쓰는 필터 상자, 구분 버튼, 페이지 탐색, 눌러서 여는 표 행, 상태 띠, 합격 / 목표 표시.
 
-- query 상태 분기
-- 검색·필터 상태
-- 필터링·그룹화 결과 계산
-- 상세 선택 ID
-- 성공·진행 상태와 실패 알림
-- 이동 mutation을 하위 컴포넌트에 전달
+처음 설계에서 그대로 지키는 규칙:
 
-하지 않는 일:
-
-- HTTP 세부 구현
-- localStorage 직접 접근
-- 카드 마크업 세부 구현
-
-### `BoardToolbar`
-
-- 이름 검색 input
-- 직무 select
-- 필터 초기화 button
-- 전체/필터 결과 수 표시
-- 모든 컨트롤에 label 제공
-
-### `StageColumn`
-
-- 단계 제목과 결과 수
-- 카드 리스트
-- 컬럼별 빈 상태
-
-### `ApplicantCard`
-
-구조:
-
-```html
-<article>
-  <button type="button">지원자 상세 열기 영역</button>
-  <form>단계 선택 + 이동 버튼</form>
-</article>
-```
-
-- 전체 article을 button으로 만들지 않는다.
-- 내부에 중첩 버튼이 생기지 않도록 상세 열기 영역과 이동 form을 분리한다.
-- 이동 중에는 카드에 처리 중 상태를 표시한다.
-
-### `StageMoveForm`
-
-- 현재 단계에서 허용된 다음 단계만 옵션으로 제공
-- 선택되지 않았거나 현재 단계이면 submit 불가
-- submit은 상위에 확인 요청을 전달하며, 실제 mutation은 확인 handler에서만 실행
-- pending이면 select와 button 비활성화
-- 이벤트가 카드 상세 열기로 전파되지 않도록 구조적으로 분리
-
-### `ApplicantDetailDialog`
-
-- 네이티브 `<dialog>`를 우측 sheet처럼 스타일링
-- `aria-labelledby`로 제목 연결
-- 닫기 버튼 제공
-- `showModal()` 사용
-- 닫은 뒤 trigger focus 복귀 검증
-- 열고 닫는 동안 검색어, 직무 필터, 보드 스크롤 상태를 변경하지 않음
-- 상세 패널 내부에서 단계 이동은 Must에 포함하지 않음. 카드의 이동 흐름을 단일화한다.
-
-### `StageChangeConfirmationDialog`
-
-- native `<dialog>`와 `showModal()`을 사용하고 제목을 `aria-labelledby`로 연결
-- 지원자명·현재 단계·변경 단계를 사람이 읽는 라벨로 표시
-- 취소 button과 Esc는 dialog만 닫고 trigger로 focus를 복귀하며 cache·localStorage·mutation을 변경하지 않음
-- 확인 handler만 기존 `useMoveApplicantStage.move()`를 호출하며, 새 modal abstraction이나 전역 상태는 만들지 않음
-
-### `BoardStatus`
-
-- 성공·진행: `role="status"`, `aria-live="polite"`
-- 실패: `role="alert"`
-- 성공 상태와 실패 알림을 별도 상태로 두어, 다른 지원자의 성공 메시지가 실패 알림을 즉시 덮지 않게 한다.
-- 실패 문구에는 지원자 이름을 포함해 연속 실패도 각각 새로운 알림으로 갱신되게 한다.
-- 화면에 보이는 텍스트와 스크린리더 메시지가 모순되지 않음
+- 카드나 행 전체를 button으로 만들지 않는다. 상세를 여는 버튼과 이동 폼을 나눠 버튼이 겹치지 않게 한다.
+- 상세와 확인 창은 `showModal()`로 열고 제목을 `aria-labelledby`로 잇는다. 닫으면 연 요소로 포커스가 돌아간다.
+- 취소와 `Esc`는 창만 닫고 cache·localStorage·mutation을 바꾸지 않는다. 실제 저장은 확인 handler가 `useMoveApplicantStage`의 `move()`를 부를 때만 일어난다.
+- 성공과 실패 알림은 지원자와 작업마다 따로 두어, 다른 지원자의 성공이 실패 알림을 덮지 않는다.
 
 ## 11. 로딩·오류·빈 상태 명세
 

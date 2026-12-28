@@ -7835,3 +7835,69 @@ PR #50 배포 뒤, 조율 세션이 재연락한 지원자가 오늘 할 일에 
   ```
 
 - 해시: 최종 동기화 대기
+
+## [current-screens] 문서의 지운 화면·함수 설명을 지금 화면에 맞춤
+
+### 기록 출처
+
+- hook 생성 기록이 아니다. 이 세션에는 `PROMPT_LOG_SESSION_ID` hook이 없어 수동으로 기록한다. 가짜 ID나 다른 세션 로그를 쓰지 않고, 에픽 #36의 "사용자 프롬프트" 20번과 21번 원문과 거기 적힌 맥락 설명만 그대로 옮긴다. 번호는 에픽의 번호다.
+- `[work-dates]`와 같은 프롬프트다. 이슈 #51의 커밋 일곱 개가 이 두 문장에 걸친다.
+
+### 프롬프트 20 — 네 탭의 구현 전후 화면을 본 뒤
+
+조율 세션이 네 탭의 구현 전후 화면을 보여 주고 "화면이 괜찮으면 PR #50을 머지할까요?"라고 묻자 사용자가 답한 문장이다.
+
+```text
+ㅇㅇ
+```
+
+### 프롬프트 21 — PR #50 배포 뒤 재연락 문제를 들은 뒤
+
+PR #50 배포 뒤, 조율 세션이 재연락한 지원자가 오늘 할 일에 남는 문제를 설명하고 "이 재연락 문제를 다음 작업으로 고칠까요?"라고 묻자 사용자가 답한 문장이다.
+
+```text
+문제 없을 때까지 알아서 계속해
+```
+
+### 작업 지시
+
+- 작업 지시: https://github.com/callu9/recruitment-pipeline-board-fe/issues/51 (에픽 #36). 이 절은 그중 "7. `docs(current-screens)` 문서" 네 항목이다. 코드는 바꾸지 않는다.
+- `README.md` 요구 대응표의 없는 이름(`StageActionButtons` 두 곳, 테스트 이름 다섯 개)을 지금 코드로 바꾸고, 표의 모든 파일·함수·테스트 이름이 실제로 있는지 스크립트로 확인한다.
+- `DECISIONS.md` 28줄의 단계 이동 위치를 지금 화면(상세 패널의 단계 선택과 이동)으로 고친다. 사이의 경위는 지우지 않는다.
+- `docs/PRD.md`(52, 145, 146, 159, 160, 450줄과 FR-11)와 `docs/TECH_SPEC.md`(8, 24, 26, 30, 31줄, 7장의 조회 상태 우선순위, 10장)의 지운 화면·함수 설명을 지금 동작에 맞춘다. 이 이슈에서 정한 규칙 넷은 `docs/decision-log.md`에 짧은 항목 하나로 적는다.
+
+### AI 출력 요지
+
+- `README.md` 요구 대응표: `StageActionButtons`를 적던 두 칸(Must 2, 웹 접근성)을 상세 패널의 단계 선택과 `이동` 버튼(`components/ApplicantDetail.tsx`), 보드 카드의 이동 폼(`components/ApplicantBoard.tsx`의 `Card`)으로 바꿨다. 없는 테스트 이름 다섯 개는 같은 것을 확인하는 지금 테스트로 바꿨다. 보드 첫 화면은 "opens on the board with the acting user's cards, folded ended columns, and switches to the list", 실패 복구는 "returns the same card to its column with a failure alert when the move fails, and focus on close", 빈 상태는 "an empty list and each empty column say 없음", 키보드로 상세 열기는 "opening the detail from a focused row with the keyboard keeps focus in the panel and returns it on Escape", 이동 뒤 포커스는 "moves a card optimistically from its detail, keeps it after success, and returns focus to it"다. 마지막 테스트도 버튼에 포커스를 준 뒤 `fireEvent.click`으로 눌러서, 키보드 입력 자체는 확인하지 않는다는 표의 설명은 그대로 맞다.
+- `DECISIONS.md` 4번: 결정 문장을 "상세 패널에서 이동할 단계를 고르고 `이동`을 누른다, 보드 카드의 화살표 버튼도 같은 선택과 `이동`을 카드 안에 연다"로 고쳤다. 경위에는 처음 자리(표의 행마다 있던 다음 단계 버튼과 행 메뉴의 `불합격 처리`)와 옮긴 때(`pipeline-redesign`)를 한 문장으로 더했고, 토스트 경위(D-010, D-017)는 그대로 두었다. 같은 문장의 `App.tsx` 줄 번호는 지금 위치(141-154)로 맞췄다.
+- `docs/PRD.md`: 3장 목표의 필터 문장(52줄), FR-02의 필터 표시 문장(145줄)과 정렬 문장(146줄), FR-03의 필터 목록, 18장 체크리스트의 필터 줄, FR-11의 상태 목록과 빈 상태 기준을 지금 화면으로 고쳤다. 지금 지원자 탭의 조건은 이름 검색, 포지션, `필터` 상자의 `내 담당만`·`급한 것만`·`종료 포함`이고, 정렬은 고르지 않고 항상 급한 순(`sortByUrgency`)이며, 보여 줄 지원자가 없으면 목록 자리와 보드의 빈 컬럼에 `없음`만 나온다.
+- `docs/TECH_SPEC.md`: 8줄의 함수 이름(`filterPipelineApplicants`)과 10장 설명, 24줄의 Collapsible(소스를 지웠다), 26줄의 순서(`filterPipelineApplicants` → `getListApplicants` → `paginateApplicants`, 상태는 `useWorkspaceNavigation`이 주소에서 읽고 씀), 30줄(`FilterBox`와 `필터 초기화`), 31줄(`sortByUrgency`의 순서), 32줄(행에는 단계 이동 control이 없음), 7장 조회 상태 우선순위의 3~5번(빈 상태를 나누지 않음)을 고쳤다. 10장은 없는 컴포넌트 여덟 개의 명세 80여 줄을 지금 컴포넌트 이름과 역할 목록, 처음 설계에서 그대로 지키는 규칙 네 줄로 바꿨다.
+- `docs/decision-log.md`에 D-023 한 항목을 더했다. 보류는 진행 중, 지금 단계의 일을 새 날짜로 저장하면 옛 업무 기한을 지움, 재개할 때 아직 오지 않은 예정·확정 면접만 되살림, 상세를 닫을 때 `replace`(그 대가로 같은 목록 주소가 기록에 둘 남음)다.
+
+### 리뷰 / 검증
+
+- 사용자 수동 검증: 대기. 조율 세션이 구현 화면의 전후 스크린샷을 사용자에게 보여 주고, 사용자가 확인한 뒤에만 머지한다.
+- 실행(Node v24.18.0, 문서를 마지막으로 고친 뒤의 작업 트리): `npm run lint` 종료 코드 0. `npm run test` 종료 코드 0, 26파일 580개 통과(48.53초, 직전 `uptime`의 1분 load average 2.56). `npm run build` 종료 코드 0(청크 500kB 초과 경고만). `node --test .agents/skills/prompt-record/prompt-record.test.mjs` 5개 통과. `git diff --check` 종료 코드 0.
+- README 표의 이름 확인(저장소 밖의 Node 스크립트, 의존성 없음): 표의 "구현 위치"와 "검증" 칸에서 백틱과 큰따옴표로 적힌 이름을 모두 읽어, 파일은 `src/` 아래(문서와 `.env`는 저장소 루트)에 하나 있는지, 테스트 이름은 바로 앞에 적힌 테스트 파일의 `test()`·`it()` 이름과 글자까지 같은지, 식별자는 "`파일`의 `이름`" 꼴이면 그 파일 안에(아니면 테스트가 아닌 소스 어딘가에) 있는지, `아래 "…"`와 "`문서`의 "…"" 꼴은 그 문서의 제목인지 본다. 줄이 네 칸이 아니거나 모르는 꼴의 이름을 만나면 멈춘다.
+  - 고치기 전의 README(`git show HEAD:README.md`): 68개 가운데 7개가 없어 종료 코드 1이다. `StageActionButtons` 두 곳과 테스트 이름 다섯 개로, 이슈가 든 것과 같다.
+  - 고친 뒤: 68개 모두 있고 종료 코드 0이다(파일 24, 테스트 파일 16, 테스트 이름 19, 식별자 6, 제목 2, glob 1).
+- 문서에 적은 사실은 코드에서 하나씩 확인했다. 필터 상자와 초기화(`FilterBox.tsx`, `ApplicantsView.tsx`의 `FILTER_BOX`와 초기화 handler), 포지션 줄과 좁은 화면의 select(`ApplicantsView.tsx`), 정렬(`sortByUrgency`와 `getApplicantStatus`의 rank), 목록 순서(`App.tsx`의 `filterPipelineApplicants` → `getListApplicants` → `paginateApplicants`), 빈 상태(`App.test.tsx` "an empty list and each empty column say 없음"), 재개 조건(`operations.ts`의 `lifecycle`), 버튼을 옮긴 커밋(`git log -S StageActionButtons`: `9a7df85`), Collapsible을 지운 커밋(`7bbebe0`)이다.
+- 확인 스크립트를 고친 일: 처음에는 `아래 "1,000건 모드"`와 "`DECISIONS.md`의 "기각한 것""을 테스트 이름으로, `button`을 식별자로 읽었다. 제목과 HTML 요소로 따로 다루게 고친 뒤 고치기 전 README에 다시 돌려 위 7개만 남는 것을 봤다.
+- 이슈가 정하지 않아 고른 것: (1) FR-03의 필터 목록은 159·160줄(`일정 없음`, `기한 초과`)만이 아니라 목록 전체를 지금 조건 다섯 개로 바꿨다. `직무`·`담당자`·`단계`도 지금 없는 필터다. (2) TECH_SPEC 32줄의 `StageActionButtons` 문장도 고쳤다. 이슈가 README에서 없는 이름으로 든 것과 같은 이름이다. (3) DECISIONS 4번의 경위에 예전 자리를 한 문장 더했다. (4) TECH_SPEC 10장은 표가 아니라 목록으로 적었다. (5) 확인 스크립트는 저장소에 넣지 않았다.
+- 고치지 않고 남긴 것(이슈 목록 밖의 옛 설명): `README.md` 50줄의 "기본은 `표`"와 50·62·66·92줄의 "컬럼당 50장"(지금은 보드가 기본이고 컬럼마다 6장씩 그린다), 76줄의 "다음 단계 버튼이나 행 메뉴의 `불합격 처리`". `DECISIONS.md` 5번과 `docs/PRD.md`·`docs/TECH_SPEC.md` 머리말의 "지원자 탭은 표가 기본". PRD의 FR-02 본문(단계 탭, 행 메뉴의 불합격), FR-03의 일부 수용 기준, FR-08의 액션 이름 표(`면접 집행` 등), TECH_SPEC 9장과 11장. 두 문서의 머리말은 본문에 넓어지기 전의 서술이 남아 있다고 이미 적고 있다.
+- 확인하지 않은 것(`미검증`): 고친 문서가 GitHub에서 그려진 모습.
+
+### 연결 커밋
+
+- 예정 메시지:
+
+  ```text
+  docs(current-screens): 문서의 지운 화면·함수 설명을 지금 화면에 맞춤
+
+  - README 요구 대응표의 없는 이름(StageActionButtons 두 곳, 테스트 이름 다섯 개)을 지금 코드의 이름으로 바꿈
+  - DECISIONS 4번의 단계 이동 위치를 상세 패널의 단계 선택과 이동, 보드 카드의 이동 폼으로 고치고 경위에 예전 자리를 남김
+  - PRD와 TECH_SPEC의 없어진 필터·정렬·빈 상태·컴포넌트 설명을 지금 동작으로 고침. TECH_SPEC 10장은 지금 컴포넌트 이름과 역할로 줄임
+  - 이 이슈에서 정한 규칙 넷(보류는 진행 중, 옛 업무 기한 지움, 재개할 때 면접, 닫을 때 replace)을 decision-log D-023에 적음
+  ```
+
+- 해시: 최종 동기화 대기
