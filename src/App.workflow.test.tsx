@@ -394,6 +394,52 @@ test('lists due offer responses and starts on the today tab and removes complete
   expect(screen.getByText('할 일이 없습니다.')).toBeInTheDocument()
   expect(nav.getByRole('button', { name: /^오늘 할 일/ })).toHaveTextContent('0')
 })
+test('issue #51 3: hiring without an accepted offer asks for a reason, and the hired applicant can then record the acceptance and the start date', async () => {
+  const today = getLocalDateString()
+  saveApplicants([
+    {
+      ...loadApplicants()[0],
+      stage: 'OFFER',
+      evaluations: [],
+      offer: {
+        conditions: '연봉 6,200만 원',
+        proposedAt: today,
+        responseDueDate: today,
+        status: 'SENT',
+        reason: '',
+      },
+    },
+  ])
+  await start()
+  openDetail()
+  move()
+  const dialog = screen.getByRole('dialog', { name: '단계 변경 확인' })
+  expect(dialog).toHaveTextContent('오퍼 수락 기록이 없습니다.')
+  fireEvent.click(within(dialog).getByRole('button', { name: '확인' }))
+  expect(within(dialog).getByRole('alert')).toHaveTextContent('진행 사유')
+  expect(loadApplicants()[0].stage).toBe('OFFER')
+  change(dialog, '미완료 업무 확인 및 진행 사유', '유선으로 수락 확인, 서면 회신 대기')
+  fireEvent.click(within(dialog).getByRole('button', { name: '확인' }))
+  await waitFor(() => expect(loadApplicants()[0].stage).toBe('HIRED'))
+  expect(loadApplicants()[0].timeline?.at(-1)).toMatchObject({
+    reason: '유선으로 수락 확인, 서면 회신 대기',
+  })
+
+  // The start date cannot be saved yet, and the block has the form that records the acceptance.
+  expect(await screen.findByRole('button', { name: '오퍼 관리' })).toBeVisible()
+  expect(openForm('입사 관리')).toHaveTextContent('오퍼 수락(미완료)')
+  const offerForm = openForm('오퍼 관리')
+  change(offerForm, '오퍼 상태', 'ACCEPTED')
+  save(offerForm, '오퍼 관리')
+  await within(offerForm).findByRole('status')
+  await waitFor(() => expect(screen.queryByRole('button', { name: '오퍼 관리' })).toBeNull())
+  const startForm = openForm('입사 관리')
+  expect(startForm).toHaveTextContent('오퍼 수락(완료)')
+  change(startForm, '입사 예정일', today)
+  save(startForm, '입사 관리')
+  await within(startForm).findByRole('status')
+  expect(loadApplicants()[0].employment).toMatchObject({ plannedStartDate: today, active: true })
+})
 test('surfaces the shared API guard when withdrawing an actually employed applicant', async () => {
   const today = getLocalDateString()
   saveApplicants([

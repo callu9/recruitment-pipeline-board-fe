@@ -21,6 +21,7 @@ import {
   retireRecruitmentWork,
   getCurrentStageEvaluation,
   getLocalDateString,
+  hasAcceptedOffer,
   STAGE_EVALUATION_TYPES,
   isTerminalStage,
 } from './stages'
@@ -806,6 +807,8 @@ export function getTransitionIssues(
     !assignment.task?.done
   )
     warnings.push('과제 제출 확인이 완료되지 않았습니다.')
+  if (applicant.stage === 'OFFER' && target === 'HIRED' && !hasAcceptedOffer(applicant))
+    warnings.push('오퍼 수락 기록이 없습니다.')
   return { warnings, blockers }
 }
 

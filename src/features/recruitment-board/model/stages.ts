@@ -68,12 +68,12 @@ export function hasActiveOffer(applicant: Applicant) {
   )
 }
 
+/** An accepted offer that still stands: one ended by a withdrawal, a decline or a rejection does not count, even after the application is resumed. */
+export const hasAcceptedOffer = (applicant: Applicant) =>
+  hasActiveOffer(applicant) && applicant.offer?.status === 'ACCEPTED'
+
 export function canRecordEmployment(applicant: Applicant) {
-  return (
-    hasActiveOffer(applicant) &&
-    applicant.stage === 'HIRED' &&
-    applicant.offer?.status === 'ACCEPTED'
-  )
+  return hasAcceptedOffer(applicant) && applicant.stage === 'HIRED'
 }
 
 export function getStageTransitionBlockers(applicant: Applicant, target: ApplicantStage) {

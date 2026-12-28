@@ -1771,3 +1771,29 @@ test('the 처우협의 block shows the offer and the 최종합격 block the star
   // 최종합격 is the end of the line: nothing to move to.
   expect(within(screen.getByRole('dialog')).queryByLabelText('이동할 단계')).not.toBeInTheDocument()
 })
+
+test('issue #51 3-2, 3-3: in 최종합격 without a valid accepted offer the block offers 오퍼 관리 and 입사 관리 reads the acceptance as not done', () => {
+  const offer = {
+    conditions: '연봉 6,200만 원',
+    proposedAt: '2026-10-01',
+    responseDueDate: '2026-10-05',
+    status: 'ACCEPTED' as const,
+    reason: '',
+  }
+  const hired = { ...applicant, stage: 'HIRED' as const, evaluations: [], offer }
+  const buttons = () =>
+    within(screen.getByRole('dialog'))
+      .queryAllByRole('button')
+      .map((button) => button.textContent)
+      .filter((name) => STAGE_FORMS.includes(name!))
+  const note = () =>
+    screen.getByRole('dialog').querySelector('[data-operation-title="입사 관리"] p')?.textContent
+  const { unmount } = render(view(undefined, hired))
+  expect(buttons()).toEqual(['입사 관리', '후속 업무 관리'])
+  expect(note()).toBe('회사 최종 합격(완료) · 오퍼 수락(완료)')
+  unmount()
+  // The acceptance ended with a withdrawal; resumed, it no longer counts.
+  render(view(undefined, { ...hired, offer: { ...offer, active: false } }))
+  expect(buttons()).toEqual(['오퍼 관리', '입사 관리', '후속 업무 관리'])
+  expect(note()).toBe('회사 최종 합격(완료) · 오퍼 수락(미완료)')
+})

@@ -124,7 +124,8 @@ test('shows the forms each stage needs up front and always the work target, but 
   expect(titles('DOCUMENT_REVIEW')).toEqual(['평가 계획·재평가', '과제 관리', 'progress'])
   expect(titles('INTERVIEW')).toEqual(['면접 일정 관리', '평가 계획·재평가', 'progress'])
   expect(titles('OFFER')).toEqual(['오퍼 관리', '입사 관리', 'progress'])
-  expect(titles('HIRED')).toEqual(['입사 관리', '후속 업무 관리', 'progress'])
+  // The seed's first applicant has no offer: 최종합격 without an acceptance is covered by its own test.
+  expect(titles('HIRED')).toEqual(['오퍼 관리', '입사 관리', '후속 업무 관리', 'progress'])
   expect(titles('REJECTED')).toEqual(['progress'])
   expect(
     getPrimaryOperationTitles(
@@ -159,4 +160,27 @@ test('the status line is empty while the application is in progress and drops em
     '철회 · 개인 사정',
   )
   expect(getLifecycleLine({ ...quiet, stage: 'REJECTED', archivedAt: '2026-10-08' })).toBe('보관됨')
+})
+
+test('issue #51 3-2: 최종합격 offers 오퍼 관리 only while no valid accepted offer is on record', () => {
+  const offer = {
+    conditions: '연봉 6,200만 원',
+    proposedAt: '2026-10-01',
+    responseDueDate: '2026-10-08',
+    status: 'ACCEPTED' as const,
+    reason: '',
+  }
+  const hired = { ...base, stage: 'HIRED' as const, evaluations: [], followUps: [] }
+  const titles = (applicant: Applicant) => [...getPrimaryOperationTitles(applicant, null)]
+  // Accepted and still valid: the start date can be saved, so the stage's two forms as before.
+  expect(titles({ ...hired, offer })).toEqual(['입사 관리', '후속 업무 관리'])
+  // Hired with no offer, one not accepted yet, or an acceptance a withdrawal ended: the offer form first.
+  for (const none of [
+    undefined,
+    { ...offer, status: 'SENT' as const },
+    { ...offer, active: false },
+  ])
+    expect(titles({ ...hired, offer: none })).toEqual(['오퍼 관리', '입사 관리', '후속 업무 관리'])
+  // 불합격 has no offer to record.
+  expect(titles({ ...hired, stage: 'REJECTED', offer: undefined })).toEqual([])
 })

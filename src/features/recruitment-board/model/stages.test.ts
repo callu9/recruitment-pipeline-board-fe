@@ -6,6 +6,7 @@ import {
   getAllowedNextStages,
   getCurrentStageEvaluation,
   getLocalDateString,
+  hasAcceptedOffer,
   isHired,
   isInProgress,
   submitApplicantEvaluation,
@@ -355,4 +356,24 @@ test('issue #51 2: in progress is every stage before a result, on hold included;
   }
   for (const stage of ['HIRED', 'REJECTED'] as const)
     expect(isInProgress({ ...screening, stage })).toBe(false)
+})
+
+test('issue #51 3: an accepted offer is valid only while the application it was made in goes on', () => {
+  const offer = {
+    conditions: '연봉 6,200만 원',
+    proposedAt: '2026-12-20',
+    responseDueDate: '2026-12-27',
+    status: 'ACCEPTED' as const,
+    reason: '',
+  }
+  const offered = { ...createSeedApplicants(1, '2026-12-28')[0]!, stage: 'OFFER' as const, offer }
+  expect(hasAcceptedOffer(offered)).toBe(true)
+  expect(hasAcceptedOffer({ ...offered, stage: 'HIRED' })).toBe(true)
+  // Not accepted, not there, or ended with a withdrawal, a decline or a rejection.
+  expect(hasAcceptedOffer({ ...offered, offer: { ...offer, status: 'SENT' } })).toBe(false)
+  expect(hasAcceptedOffer({ ...offered, offer: undefined })).toBe(false)
+  expect(hasAcceptedOffer({ ...offered, offer: { ...offer, active: false } })).toBe(false)
+  expect(hasAcceptedOffer({ ...offered, lifecycle: 'WITHDRAWN' })).toBe(false)
+  expect(hasAcceptedOffer({ ...offered, stage: 'REJECTED' })).toBe(false)
+  expect(hasAcceptedOffer({ ...offered, archivedAt: '2026-12-28' })).toBe(false)
 })

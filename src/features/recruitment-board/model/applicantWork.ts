@@ -1,5 +1,5 @@
 import { LIFECYCLE_LABELS, type Applicant, type ApplicantStage } from './applicant.types'
-import { getLocalDateString } from './stages'
+import { getLocalDateString, hasAcceptedOffer } from './stages'
 import {
   isActiveEvaluation,
   isPendingFollowUp,
@@ -181,5 +181,10 @@ const STAGE_OPERATIONS: Record<ApplicantStage, readonly string[]> = {
 
 /** What the detail's block offers a button for: the stage's forms and the place of the work to do now, whatever the stage. */
 export function getPrimaryOperationTitles(applicant: Applicant, work: ApplicantWork | null) {
-  return new Set<string>([...STAGE_OPERATIONS[applicant.stage], ...(work ? [work.target] : [])])
+  return new Set<string>([
+    // 최종합격 cannot save a start date without an accepted offer, and only the offer form records one.
+    ...(applicant.stage === 'HIRED' && !hasAcceptedOffer(applicant) ? ['오퍼 관리'] : []),
+    ...STAGE_OPERATIONS[applicant.stage],
+    ...(work ? [work.target] : []),
+  ])
 }

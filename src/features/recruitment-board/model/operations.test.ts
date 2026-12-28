@@ -20,7 +20,7 @@ import {
   getMissingEvaluations,
   getTodayActionableApplicants,
 } from './workspaceSelectors'
-import type { Applicant } from './applicant.types'
+import type { Applicant, ApplicantStage } from './applicant.types'
 import { getApplicantWork } from './applicantWork'
 
 const source = () => createSeedApplicants(2, '2026-10-07')[1]!
@@ -2062,4 +2062,43 @@ test('issue #51 1-6: resuming in 면접 brings back an interview still planned f
   // Another stage has no interview to bring back.
   const offered = { ...planned, stage: 'OFFER' as const }
   expect(resume(leave(offered)).schedule?.active).toBe(false)
+})
+
+test('issue #51 3-1: hiring from 처우협의 without a valid accepted offer warns, and nothing else does', () => {
+  // 최현우: 처우협의 with the offer still a draft.
+  const draft = seeded('최현우')
+  const warned = (applicant: Applicant, target: ApplicantStage = 'HIRED') =>
+    getTransitionIssues(applicant, target, SEED_POSITIONS).warnings.includes(
+      '오퍼 수락 기록이 없습니다.',
+    )
+  expect(getTransitionIssues(draft, 'HIRED', SEED_POSITIONS)).toEqual({
+    warnings: ['오퍼 수락 기록이 없습니다.'],
+    blockers: [],
+  })
+  expect(warned({ ...draft, offer: undefined })).toBe(true)
+  expect(warned({ ...draft, offer: { ...draft.offer!, status: 'SENT' } })).toBe(true)
+  const accepted = applyApplicantOperation(
+    draft,
+    { ...draft.offer!, kind: 'offer', status: 'ACCEPTED' },
+    '박민지',
+    SEED_DAY,
+  )
+  expect(warned(accepted)).toBe(false)
+  // An acceptance that a withdrawal ended does not count after the resumption.
+  const resumed = applyApplicantOperation(
+    applyApplicantOperation(
+      accepted,
+      { kind: 'lifecycle', status: 'WITHDRAWN', reason: '다른 회사 입사 결정' },
+      '박민지',
+      SEED_DAY,
+    ),
+    { kind: 'lifecycle', status: 'ACTIVE', reason: '지원 의사 재확인' },
+    '박민지',
+    SEED_DAY,
+  )
+  expect(resumed.offer).toMatchObject({ status: 'ACCEPTED', active: false })
+  expect(warned(resumed)).toBe(true)
+  // Only this move: a rejection from 처우협의 and a move out of another stage say nothing of the offer.
+  expect(warned(draft, 'REJECTED')).toBe(false)
+  expect(warned(seeded('양혜진'), 'OFFER')).toBe(false)
 })

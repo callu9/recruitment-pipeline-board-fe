@@ -1,7 +1,7 @@
 import { formatWorkspaceDate } from '../model/workspaceSelectors'
 import { Input } from '@/components/ui/input'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
-import { EVALUATION_TYPE_LABELS, EVALUATION_STATUS_LABELS } from '../model/stages'
+import { EVALUATION_TYPE_LABELS, EVALUATION_STATUS_LABELS, hasAcceptedOffer } from '../model/stages'
 import { Button } from '@/components/ui/button'
 import { ChevronDownIcon } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
@@ -969,7 +969,7 @@ export function ApplicantOperations({
         <>
           <p>
             회사 최종 합격({applicant.stage === 'HIRED' ? '완료' : '미완료'}) · 오퍼 수락(
-            {applicant.offer?.status === 'ACCEPTED' ? '완료' : '미완료'})
+            {hasAcceptedOffer(applicant) ? '완료' : '미완료'})
           </p>
           <label>
             입사 예정일

@@ -996,6 +996,14 @@ test('requires confirmation only for terminal stage moves', async () => {
     ...createSeedApplicants(1)[0],
     stage: 'OFFER' as const,
     evaluations: [],
+    // Accepted, so the move has nothing to warn about: hiring without it asks for a reason.
+    offer: {
+      conditions: '연봉 5,800만 원',
+      proposedAt: '2026-10-01',
+      responseDueDate: '2026-10-08',
+      status: 'ACCEPTED' as const,
+      reason: '',
+    },
   }
   server.use(
     http.patch('*/api/applicants/:applicantId/stage', () =>
