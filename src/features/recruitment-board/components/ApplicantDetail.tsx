@@ -150,7 +150,7 @@ export function ApplicantDetail({
   const menuToggle = useRef<HTMLButtonElement>(null)
   const step = STEPS.findIndex(([code]) => code === applicant.stage)
   const rejection = getRejection(applicant)
-  const records = getRecordRows(applicant)
+  const records = getRecordRows(applicant, today)
   const related = applications.filter((item) => personKey(item) === personKey(applicant))
   const requirements = getRequirements(position)
   const latest = getLatestJudgements(applicant)

@@ -455,7 +455,10 @@ test('Form sync R8: a profile edit cannot take another person’s email', async 
     second!.id,
   )
   expect(response.status).toBeGreaterThanOrEqual(400)
-  expect(await response.json()).toMatchObject({ message: expect.stringContaining(first!.id) })
+  // issue #51 6-1: the refusal names no application ID.
+  expect(await response.json()).toMatchObject({
+    message: '동일 이메일 지원 건이 있습니다. 동일인이면 지원 접수에서 연결해 주세요.',
+  })
   expect(localStorage.getItem(STORAGE_KEY)).toBe(before)
   expect(
     (

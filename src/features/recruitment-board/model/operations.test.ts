@@ -3,12 +3,14 @@ import { createSeedApplicants, SEED_POSITIONS } from '../../../mocks/seedApplica
 import {
   applyApplicantOperation,
   contactVersion,
+  createApplication,
   getAssignmentStatus,
   withCurrentAssignmentChecks,
   getRequirements,
   getTransitionIssues,
   isValidEvaluation,
   parseIntakeList,
+  requiredText,
   toIntakeList,
 } from './operations'
 import {
@@ -2214,4 +2216,93 @@ test('issue #51 5-4: a day to contact again is set only in the talent pool, and 
   const stale = { ...archived, reconnectDate: '2026-12-20' }
   expect(archive(stale, {}).reconnectDate).toBe('')
   expect(recorded(stale, archive(stale, {}))).toEqual([])
+})
+
+test('issue #51 6-1: a position change and a re-application are recorded with position names, and a refusal names no application', () => {
+  // 김민지 applied for 프론트엔드 개발자.
+  const applicant = seeded('김민지')
+  expect(applicant.positionId).toBe('position-frontend')
+  const transfer = (from: Applicant) =>
+    applyApplicantOperation(
+      from,
+      { kind: 'transfer', positionId: 'position-backend', reason: '직무 재배정' },
+      '김하나',
+      SAVED_AT,
+      SEED_POSITIONS,
+    )
+  expect(recorded(applicant, transfer(applicant))).toEqual([
+    '포지션 변경 프론트엔드 개발자 → 백엔드 개발자 · 직무 재배정',
+  ])
+  // No position before, or one that is not there any more: there is no name to give.
+  for (const positionId of [undefined, 'position-removed'])
+    expect(recorded(applicant, transfer({ ...applicant, positionId }))).toEqual([
+      '포지션 변경 미지정 → 백엔드 개발자 · 직무 재배정',
+    ])
+
+  const apply = (input: { email?: string; linkedApplicationId?: string }) =>
+    createApplication(
+      {
+        name: '김민지',
+        email: applicant.email,
+        phone: '010-2345-6789',
+        source: '직접 지원',
+        positionId: 'position-backend',
+        ...input,
+      },
+      [applicant],
+      SEED_POSITIONS,
+      '김하나',
+      'application-2',
+      SAVED_AT,
+    )
+  // Linked to the earlier application: the record names the position that one was for.
+  expect(apply({ linkedApplicationId: applicant.id }).timeline![0]!.label).toBe(
+    '지원 · 직접 지원 · 이전 지원 프론트엔드 개발자',
+  )
+  expect(apply({ email: 'minji.kim2@example.com' }).timeline![0]!.label).toBe('지원 · 직접 지원')
+  // The same email without the link is refused in words that hold no ID.
+  expect(() => apply({})).toThrow(/^같은 이메일의 지원 내역을 확인하고 연결해 주세요\.$/)
+})
+
+test('issue #51 6-2: a missing value is asked for with 을 or 를 by the final consonant of its name', () => {
+  const asked = (label: string) => {
+    try {
+      requiredText(' ', label)
+    } catch (error) {
+      return (error as Error).message
+    }
+  }
+  // Every name the forms ask with.
+  const closed = [
+    '이름',
+    '이메일',
+    '연락 채널',
+    '연락 내용',
+    '오퍼 조건',
+    '면접관',
+    '포지션명',
+    '팀',
+  ]
+  const open = [
+    '연락처',
+    '접수 경로',
+    '평가 계획 변경 사유',
+    '거절 사유',
+    '상태 변경 사유',
+    '후속 업무',
+    '보관·복원 사유',
+    '삭제 사유',
+    '배정 변경 사유',
+  ]
+  expect(closed.map(asked)).toEqual(closed.map((label) => `${label}을 입력해 주세요.`))
+  expect(open.map(asked)).toEqual(open.map((label) => `${label}를 입력해 주세요.`))
+  // As a form meets it.
+  expect(() =>
+    applyApplicantOperation(
+      seeded('김민지'),
+      { kind: 'lifecycle', status: 'ON_HOLD', reason: '' },
+      '김하나',
+      SAVED_AT,
+    ),
+  ).toThrow('상태 변경 사유를 입력해 주세요.')
 })

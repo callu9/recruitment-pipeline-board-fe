@@ -469,7 +469,7 @@ test('surfaces the shared API guard when withdrawing an actually employed applic
   expect(loadApplicants()[0].lifecycle).not.toBe('WITHDRAWN')
   expect(loadApplicants()[0].employment?.actualStartDate).toBe(today)
   pickMenu('단계 정정')
-  expect(screen.queryByRole('dialog', { name: '단계 수정 확인' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('dialog', { name: '단계 정정 확인' })).not.toBeInTheDocument()
   expect(
     await screen.findByText('실제 입사 후에는 전형 단계를 변경할 수 없습니다.'),
   ).toBeInTheDocument()
@@ -1714,4 +1714,35 @@ test('issue #51 5-6: a today row that is a follow-up opens its form on that foll
   fireEvent.click(await screen.findByRole('button', { name: /^후속 업무 처리:/ }))
   const again = await screen.findByRole('form', { name: '후속 업무 관리' })
   expect(within(again).getByLabelText('편집할 업무')).toHaveValue('task-2')
+})
+
+test('issue #51 6-1, 6-4: 기록 of the detail gets one row for a saved contact, and a position change reads the names of the positions', async () => {
+  await start()
+  openDetail()
+  const rows = () =>
+    within(screen.getByText(/^기록 \d+$/, { selector: 'summary' }).closest('details')!)
+      .getAllByRole('listitem')
+      .map((row) => row.textContent)
+  const before = rows().length
+  const contact = openForm('연락 기록')
+  change(contact, '연락 채널', '전화')
+  change(contact, '연락 날짜', getLocalDateString())
+  change(contact, '연락 내용', '면접 일정 안내')
+  change(contact, '실행 여부', 'DONE')
+  change(contact, '응답', '10일 오후 가능')
+  save(contact, '연락 기록')
+  await waitFor(() => expect(loadApplicants()[0].contacts).toHaveLength(1))
+  await waitFor(() => expect(rows()).toHaveLength(before + 1))
+  expect(rows()[0]).toContain('전화 · 실행 완료 · 면접 일정 안내 · 응답 10일 오후 가능')
+  expect(rows().filter((text) => text!.includes('면접 일정 안내'))).toHaveLength(1)
+  expect(screen.getByText(`기록 ${before + 1}`, { selector: 'summary' })).toBeInTheDocument()
+
+  const transfer = openForm('포지션 배정 변경')
+  change(transfer, '배정 포지션', 'position-backend')
+  change(transfer, '배정 변경 사유', '직무 재배정')
+  save(transfer, '포지션 배정 변경')
+  await waitFor(() => expect(loadApplicants()[0].positionId).toBe('position-backend'))
+  await waitFor(() => expect(rows()).toHaveLength(before + 2))
+  expect(rows()[0]).toContain('포지션 변경 프론트엔드 개발자 → 백엔드 개발자 · 직무 재배정')
+  for (const text of rows()) expect(text).not.toMatch(/position-|applicant-/)
 })

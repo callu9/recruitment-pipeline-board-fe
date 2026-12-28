@@ -685,3 +685,33 @@ test('issue #51 5-8: 희망 연봉 names its unit', () => {
   expect(within(form).getByLabelText('희망 연봉 (만 원)')).toHaveValue(5400)
   expect(within(form).queryByLabelText('희망 연봉')).not.toBeInTheDocument()
 })
+
+test('issue #51 6-1: an evaluation to plan is named by its stage, round, state and due day, with no ID', () => {
+  const seed = createSeedApplicants(1, TODAY)[0]!
+  const screening = {
+    ...seed.evaluations![0]!,
+    status: 'SUBMITTED' as const,
+    dueDate: '2026-10-02',
+  }
+  const applicant = {
+    ...seed,
+    stage: 'INTERVIEW' as const,
+    evaluations: [
+      screening,
+      {
+        ...screening,
+        id: 'evaluation-interview-2',
+        type: 'INTERVIEW' as const,
+        round: 2,
+        status: 'PENDING' as const,
+        dueDate: '2026-10-12',
+      },
+    ],
+  }
+  render(forms(applicant, '평가 계획·재평가'))
+  expect(
+    within(within(formOf('평가 계획·재평가')).getByLabelText('대상 평가'))
+      .getAllByRole('option')
+      .map((option) => option.textContent),
+  ).toEqual(['서류검토 · 1회차 · 작성 완료 · 2026.10.02', '면접 · 2회차 · 작성 필요 · 2026.10.12'])
+})

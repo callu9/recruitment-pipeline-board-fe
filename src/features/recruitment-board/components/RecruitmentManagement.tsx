@@ -16,7 +16,7 @@ import { positionsQueryKey } from '../api/usePositionsQuery'
 import { OperationForm } from './ApplicantOperations'
 import { Segments } from './Segments'
 import { getLocalDateString } from '../model/stages'
-import { parseIntakeList, personKey } from '../model/operations'
+import { parseIntakeList, positionTitle } from '../model/operations'
 import { POSITION_STATUS_LABELS } from '../model/viewLabels'
 import styles from '../../../App.module.css'
 
@@ -156,7 +156,8 @@ export function RecruitmentManagement({
             <NativeSelectOption value="">새 지원자</NativeSelectOption>
             {applicants.map((applicant) => (
               <NativeSelectOption key={applicant.id} value={applicant.id}>
-                {applicant.name} · {applicant.email} · {applicant.id} · {personKey(applicant)}
+                {applicant.name} · {applicant.email} ·{' '}
+                {positionTitle(positions, applicant.positionId)}
               </NativeSelectOption>
             ))}
           </NativeSelect>

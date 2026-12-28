@@ -221,9 +221,7 @@ export function updateApplicantOperation(
       ? findEmailConflict(applicant, operation.email, applicants)
       : undefined
   if (conflict)
-    throw new Error(
-      `동일 이메일 지원 건 ${conflict.id}가 있습니다. 동일인이면 지원 접수에서 연결해 주세요.`,
-    )
+    throw new Error('동일 이메일 지원 건이 있습니다. 동일인이면 지원 접수에서 연결해 주세요.')
   const updated = applyApplicantOperation(
     applicant,
     operation,

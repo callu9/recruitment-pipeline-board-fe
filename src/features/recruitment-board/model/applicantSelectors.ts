@@ -451,16 +451,27 @@ const recordTime = (value: string) =>
 const sameText = (a: string, b: string) =>
   a.replace(/\s+/g, ' ').trim() === b.replace(/\s+/g, ' ').trim()
 
+const dotted = (text: string) => text.replace(/(\d{4})-(\d{2})-(\d{2})/g, '$1.$2.$3')
+/** A history line as 기록 reads it. The days its save wrote are stored as YYYY-MM-DD and read as every other day of the list. What someone typed stays as typed, so only where the words are the save's own: all of a start plan's or an interview's line, and the due day that ends an assignment's. */
+const lineText = (label: string) =>
+  /^(입사 예정|면접 \d+회차 일정) /.test(label)
+    ? dotted(label)
+    : /^과제 /.test(label)
+      ? label.replace(/\S+$/, dotted)
+      : label
+
 /** A record and what it was before each save, newest first. */
 const versions = <T>(record: T | null | undefined, history: T[] = []) =>
   record ? [record, ...history.toReversed()] : []
 
 /**
  * The one list of 기록: the history, the evaluations, the memos and the contacts, newest first. Of the same moment, the one written later comes first.
+ * A row sits where it was saved. A record no line was written for sits on its own day, but not after the save that replaced it, and one of a day to come is not above today.
+ * A contact is one row: the line of its last save, in the contact's own words. A line of an earlier save that said the same is left out.
  * A submitted evaluation is one row, whichever stage and round it belongs to and however often it was corrected: the history line of its last save becomes that row, the lines of its earlier saves are left out (the row unfolds to what they said), and one without a line (seeded) sits under the history of its day. A save names its evaluation on its line, so each row is where its own last save is.
  * An interview, an offer and a start plan as each save left them, and a follow-up that is over, are one row each unless the block shows it: the history line of that save, made to say what the line leaves out, or a row of its own when no line was written (seeded, or ended by a move). The line of the interview or the offer the block shows is left as written until the block shows it no more.
  */
-export function getRecordRows(applicant: Applicant): RecordRow[] {
+export function getRecordRows(applicant: Applicant, today = getLocalDateString()): RecordRow[] {
   const timeline = applicant.timeline ?? []
   // What a history line reads as, once the record it was written for is found. Null: no row, the record's own row says it.
   const lines = new Map<(typeof timeline)[number], Partial<RecordRow> | null>()
@@ -480,10 +491,38 @@ export function getRecordRows(applicant: Applicant): RecordRow[] {
         (!save || (event.at === save.at && (event.reason ?? '') === (save.reason ?? ''))),
     )
     if (line) lines.set(line, row)
-    return Boolean(line)
+    return line
   }
-  const add = (at: string, text: string) =>
-    loose.unshift({ id: `record-${loose.length}`, at, text })
+  /** A record without a line, on its own day. `replaced` is when the save that put another in its place was written, as far as a line tells: the record is not later than that. */
+  const add = (at: string, text: string, replaced?: string) =>
+    loose.unshift({
+      id: `record-${loose.length}`,
+      at: replaced && recordTime(at) > recordTime(replaced) ? replaced : at,
+      text,
+    })
+  const contacts = (applicant.contacts ?? []).toReversed().map((contact) => {
+    const done = contact.status === 'DONE'
+    return {
+      // What the save wrote in the history.
+      saved: `수동 연락 ${done ? '완료' : '예정'} · ${contact.channel} · ${contact.content} · 응답: ${contact.reply}`,
+      at: contact.date,
+      row: {
+        id: contact.id,
+        text: [
+          contact.channel,
+          done ? '실행 완료' : '예정',
+          contact.content,
+          `응답 ${contact.reply || '대기'}`,
+        ].join(' · '),
+        author: contact.actor,
+      },
+    }
+  })
+  for (const { saved, at, row } of contacts) if (!take(saved, row)) loose.unshift({ ...row, at })
+  // Each contact has its line by now: one left over is an earlier save that said the same, and no row.
+  for (const event of timeline)
+    if (!lines.has(event) && contacts.some(({ saved }) => sameText(event.label, saved)))
+      lines.set(event, null)
   // Records are walked from the last kind to the first and from the newest of each: a line goes to the latest record with its text, and a record without a line goes before those already there, so they end up in the order things happened.
   for (const evaluation of (applicant.evaluations ?? []).toReversed()) {
     if (evaluation.status !== 'SUBMITTED') continue
@@ -537,26 +576,29 @@ export function getRecordRows(applicant: Applicant): RecordRow[] {
     )
   }
   const { schedule, offer, employment } = applicant
+  // When the save that replaced the version being read was written: the line of the version read before it, a newer one.
+  let replaced: string | undefined
   for (const item of versions(employment, employment?.history)) {
     const day = (value: string, none = '') => (value ? formatWorkspaceDate(value) : none)
     // The plan the end of the application closed says so on its line too: the line was written while it stood.
     const ended = item === employment && item.active === false
     const listed = `${item !== employment ? '이전 입사 계획' : ended ? '종료된 입사 계획' : '입사 예정'} ${day(item.plannedStartDate)} · 실제 ${day(item.actualStartDate, '미입사')}`
-    if (
-      take(
-        `입사 예정 ${item.plannedStartDate} · 실제 ${item.actualStartDate || '미입사'}`,
-        ended ? { text: listed } : {},
-      ) ||
-      item === shown.employment
+    const line = take(
+      `입사 예정 ${item.plannedStartDate} · 실제 ${item.actualStartDate || '미입사'}`,
+      ended ? { text: listed } : {},
     )
-      continue
-    add(item.plannedStartDate, listed)
+    replaced = line?.at ?? replaced
+    if (line || item === shown.employment) continue
+    add(item.plannedStartDate, listed, replaced)
   }
+  replaced = undefined
   for (const item of versions(offer, offer?.history)) {
     const status =
       OFFER_STATUS_LABELS[item.status as keyof typeof OFFER_STATUS_LABELS] ?? item.status
     const said = (...first: string[]) =>
-      [...first, `응답 기한 ${item.responseDueDate}`, item.reason].filter(Boolean).join(' · ')
+      [...first, `응답 기한 ${formatWorkspaceDate(item.responseDueDate)}`, item.reason]
+        .filter(Boolean)
+        .join(' · ')
     // So does the offer it closed.
     const ended = item === offer && item.active === false
     const listed = said(
@@ -565,16 +607,15 @@ export function getRecordRows(applicant: Applicant): RecordRow[] {
     )
     // The offer the block shows keeps the line as it was written: the block has its deadline.
     const inBlock = item === shown.offer
-    if (
-      take(
-        `오퍼 ${status} · ${item.conditions} · ${item.reason}`,
-        inBlock ? {} : { text: ended ? listed : said(`오퍼 ${status}`, item.conditions) },
-      ) ||
-      inBlock
+    const line = take(
+      `오퍼 ${status} · ${item.conditions} · ${item.reason}`,
+      inBlock ? {} : { text: ended ? listed : said(`오퍼 ${status}`, item.conditions) },
     )
-      continue
-    add(item.proposedAt, listed)
+    replaced = line?.at ?? replaced
+    if (line || inBlock) continue
+    add(item.proposedAt, listed, replaced)
   }
+  replaced = undefined
   for (const item of versions(schedule, schedule?.history)) {
     const round = `${item.round ?? 1}회차`
     const status = SCHEDULE_STATUS_LABELS[item.status ?? 'PLANNED']
@@ -583,7 +624,9 @@ export function getRecordRows(applicant: Applicant): RecordRow[] {
     const saved = `면접 ${round} 일정 ${status} · ${item.date} ${time}`
     // So does the interview it shows: the block has how and with whom.
     const inBlock = item === shown.schedule
-    if (take(saved, inBlock ? {} : { text: [saved, ...how].join(' · ') }) || inBlock) continue
+    const line = take(saved, inBlock ? {} : { text: [lineText(saved), ...how].join(' · ') })
+    replaced = line?.at ?? replaced
+    if (line || inBlock) continue
     add(
       item.date,
       [
@@ -592,6 +635,7 @@ export function getRecordRows(applicant: Applicant): RecordRow[] {
         ...how,
         status,
       ].join(' · '),
+      replaced,
     )
   }
   return [
@@ -601,7 +645,7 @@ export function getRecordRows(applicant: Applicant): RecordRow[] {
       .map((event) => ({
         id: event.id,
         at: event.at,
-        text: [event.label, event.rejectionReason, event.rejectionMemo, event.reason]
+        text: [lineText(event.label), event.rejectionReason, event.rejectionMemo, event.reason]
           .filter(Boolean)
           .join(' · '),
         author: event.actor,
@@ -613,19 +657,13 @@ export function getRecordRows(applicant: Applicant): RecordRow[] {
       text: `메모 · ${note.text}`,
       author: note.author,
     })),
-    ...(applicant.contacts ?? []).map((contact) => ({
-      id: contact.id,
-      at: contact.date,
-      text: [
-        contact.channel,
-        contact.status === 'DONE' ? '실행 완료' : '예정',
-        contact.content,
-        `응답 ${contact.reply || '대기'}`,
-      ].join(' · '),
-      author: contact.actor,
-    })),
   ]
-    .map((row, order) => ({ row, order, time: recordTime(row.at) }))
+    .map((row, order) => ({
+      row,
+      order,
+      // A day to come is the day of no save: such a row waits at the start of today.
+      time: recordTime(getLocalDateString(row.at) > today ? today : row.at),
+    }))
     .sort((a, b) => b.time - a.time || b.order - a.order)
     .map(({ row }) => row)
 }

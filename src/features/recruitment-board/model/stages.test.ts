@@ -377,3 +377,16 @@ test('issue #51 3: an accepted offer is valid only while the application it was 
   expect(hasAcceptedOffer({ ...offered, stage: 'REJECTED' })).toBe(false)
   expect(hasAcceptedOffer({ ...offered, archivedAt: '2026-12-28' })).toBe(false)
 })
+
+test('issue #51 6-3: a correction is recorded as 단계 정정, the word of its menu', () => {
+  const applicant = { ...createSeedApplicants(1, '2026-12-28')[0]!, stage: 'INTERVIEW' as const }
+  const label = (correction?: boolean) =>
+    applyStageTransition(applicant, 'DOCUMENT_REVIEW', '2026-12-28', {
+      actor: '김하나',
+      correction,
+    }).timeline!.at(-1)!.label
+  expect(label(true)).toBe('면접 → 서류검토 (단계 정정)')
+  expect(applyStageTransition(applicant, 'OFFER', '2026-12-28').timeline!.at(-1)!.label).toBe(
+    '면접 → 처우협의',
+  )
+})

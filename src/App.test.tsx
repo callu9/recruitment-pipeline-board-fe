@@ -1711,8 +1711,8 @@ test('PR #40 R1: the stage correction notice names the 기록 section of the pan
   expect(within(detail).getByText(/^기록 \d+$/, { selector: 'summary' })).toBeInTheDocument()
   fireEvent.click(within(detail).getByRole('button', { name: '다른 작업' }))
   fireEvent.click(within(detail).getByRole('button', { name: '단계 정정' }))
-  expect(await screen.findByRole('dialog', { name: '단계 수정 확인' })).toHaveTextContent(
-    '수정 내역은 기록에 남습니다.',
+  expect(await screen.findByRole('dialog', { name: '단계 정정 확인' })).toHaveTextContent(
+    '정정 내역은 기록에 남습니다.',
   )
 })
 

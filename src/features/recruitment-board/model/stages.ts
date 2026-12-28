@@ -262,7 +262,7 @@ export function applyStageTransition(
       rejectionReason:
         targetStage === 'REJECTED' ? options.rejectionReason : applicant.rejectionReason,
       rejectionMemo: targetStage === 'REJECTED' ? options.rejectionMemo : applicant.rejectionMemo,
-      label: `${stageLabel(applicant.stage)} → ${stageLabel(targetStage)}${options.correction ? ' (단계 수정)' : ''}`,
+      label: `${stageLabel(applicant.stage)} → ${stageLabel(targetStage)}${options.correction ? ' (단계 정정)' : ''}`,
     },
   ]
   const nextAction =

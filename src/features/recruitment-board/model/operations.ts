@@ -103,8 +103,14 @@ export function validDate(value: unknown): value is string {
     new Date(`${value}T00:00:00Z`).toISOString().slice(0, 10) === value
   )
 }
+/** A position as a record or a list names it: by its title, never its ID. One that is not there has no name. */
+export const positionTitle = (positions: Position[], id?: string) =>
+  positions.find((position) => position.id === id)?.title ?? '미지정'
 export function requiredText(value: unknown, label: string): asserts value is string {
-  if (typeof value !== 'string' || !value.trim()) throw new Error(`${label}을 입력해 주세요.`)
+  if (typeof value === 'string' && value.trim()) return
+  // 을/를: 을 after a final consonant.
+  const closed = (label.charCodeAt(label.length - 1) - 0xac00) % 28 > 0
+  throw new Error(`${label}${closed ? '을' : '를'} 입력해 주세요.`)
 }
 export function applyApplicantOperation(
   applicant: Applicant,
@@ -594,7 +600,7 @@ export function applyApplicantOperation(
             : task,
         ),
       },
-      `포지션 변경 ${applicant.positionId ?? '미지정'} → ${position.id} · ${operation.reason}`,
+      `포지션 변경 ${positionTitle(positions, applicant.positionId)} → ${position.title} · ${operation.reason}`,
     )
   }
   if (operation.kind !== 'schedule') throw new Error('지원하지 않는 작업입니다.')
@@ -916,7 +922,7 @@ export function createApplication(
   )
   const linked = applicants.find((item) => item.id === input.linkedApplicationId)
   if (duplicate && (!linked || personKey(duplicate) !== personKey(linked)))
-    throw new Error(`같은 이메일의 지원 내역 ${duplicate.id}를 확인하고 연결해 주세요.`)
+    throw new Error('같은 이메일의 지원 내역을 확인하고 연결해 주세요.')
   if (input.linkedApplicationId && !linked) throw new Error('연결할 지원 건을 찾을 수 없습니다.')
   if (linked && linked.email.trim().toLowerCase() !== input.email.trim().toLowerCase())
     throw new Error('연결한 사람의 이메일을 사용해 주세요.')
@@ -956,7 +962,7 @@ export function createApplication(
         at,
         actor,
         toStage: 'DOCUMENT_REVIEW',
-        label: `지원 · ${input.source.trim()}${linked ? ` · 이전 지원 ${linked.id}` : ''}`,
+        label: `지원 · ${input.source.trim()}${linked ? ` · 이전 지원 ${positionTitle(positions, linked.positionId)}` : ''}`,
       },
     ],
   }

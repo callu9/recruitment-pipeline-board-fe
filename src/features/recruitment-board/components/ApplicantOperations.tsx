@@ -798,7 +798,8 @@ export function ApplicantOperations({
               {applicant.evaluations?.map((evaluation) => (
                 <NativeSelectOption key={evaluation.id} value={evaluation.id}>
                   {EVALUATION_TYPE_LABELS[evaluation.type]} · {evaluation.round ?? 1}회차 ·{' '}
-                  {EVALUATION_STATUS_LABELS[evaluation.status]} · {evaluation.id}
+                  {EVALUATION_STATUS_LABELS[evaluation.status]} ·{' '}
+                  {formatWorkspaceDate(evaluation.dueDate)}
                 </NativeSelectOption>
               ))}
             </NativeSelect>
