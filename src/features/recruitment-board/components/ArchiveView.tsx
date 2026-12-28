@@ -191,7 +191,7 @@ export function ArchiveView({
                           {position && <small>{position.department}</small>}
                         </td>
                         <td>
-                          {stage}
+                          {stage || <span className={styles.faint}>–</span>}
                           {reason && <small>{reason}</small>}
                         </td>
                         <td className={styles.wideOnly}>{applicant.owner ?? '미지정'}</td>

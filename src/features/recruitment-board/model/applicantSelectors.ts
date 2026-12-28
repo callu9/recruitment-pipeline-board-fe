@@ -181,7 +181,7 @@ export interface ArchiveRow {
   applicant: Applicant
   /** In the talent pool; otherwise archived only. */
   pool: boolean
-  /** The stage the application ended in: the one a rejected applicant was rejected from, as far as recorded. */
+  /** The stage the application ended in: the one a rejected applicant was rejected from, as far as recorded. Empty in the talent pool while the process is still going. */
   stage: string
   /** Why it ended: the rejection reason, or 철회 · or 오퍼 거절 · and its reason. Empty when nothing ended it. */
   reason: string
@@ -210,7 +210,7 @@ export function getArchiveRows(applicants: Applicant[]): ArchiveRow[] {
       return {
         applicant,
         pool: Boolean(applicant.talentPool),
-        stage: stageLabel(rejection?.fromStage ?? applicant.stage),
+        stage: isInProgress(applicant) ? '' : stageLabel(rejection?.fromStage ?? applicant.stage),
         reason: rejected ? (applicant.rejectionReason ?? rejection?.rejectionReason ?? '') : left,
         // Recording the re-contact clears the day set for the pool; its next date goes on as a follow-up of that contact.
         reconnectDate:

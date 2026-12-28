@@ -8,6 +8,8 @@ import {
   getRequirements,
   getTransitionIssues,
   isValidEvaluation,
+  parseIntakeList,
+  toIntakeList,
 } from './operations'
 import {
   applyStageTransition,
@@ -2101,4 +2103,115 @@ test('issue #51 3-1: hiring from 처우협의 without a valid accepted offer war
   // Only this move: a rejection from 처우협의 and a move out of another stage say nothing of the offer.
   expect(warned(draft, 'REJECTED')).toBe(false)
   expect(warned(seeded('양혜진'), 'OFFER')).toBe(false)
+})
+
+test('issue #51 5-2: a bulk import that is not a list of records is a format error, and what a record holds is not', () => {
+  const format = '지원자 데이터의 JSON 형식을 확인해 주세요.'
+  for (const text of [
+    '',
+    '이름,이메일',
+    '[{"name":"한지민"}',
+    '{}',
+    '{"name":"한지민"}',
+    '"한지민"',
+    '3',
+    'null',
+    '[null]',
+    '[1]',
+    '["한지민"]',
+    '[[]]',
+    '[{"name":"한지민"},null]',
+  ])
+    expect(() => parseIntakeList(text), text).toThrow(format)
+  // An empty list and a wrong value are for the checks that follow, with their own words.
+  expect(parseIntakeList('[]')).toEqual([])
+  expect(parseIntakeList('[{"name":1}]')).toEqual([{ name: 1 }])
+  // The mock server is sent the list already parsed.
+  for (const value of [undefined, null, {}, '한지민', 3, [null], [1], [[]]])
+    expect(() => toIntakeList(value), JSON.stringify(value)).toThrow(format)
+  expect(toIntakeList([{ name: '한지민' }])).toEqual([{ name: '한지민' }])
+})
+
+const SAVED_AT = '2026-12-28T09:00:00.000Z'
+/** Saves 보관·복원 as its form would: every field it did not change carries the stored value. */
+const archive = (
+  applicant: Applicant,
+  change: { archived?: boolean; talentPool?: boolean; reconnectDate?: string },
+) =>
+  applyApplicantOperation(
+    applicant,
+    {
+      kind: 'archive',
+      archived: Boolean(applicant.archivedAt),
+      talentPool: Boolean(applicant.talentPool),
+      reconnectDate: applicant.reconnectDate ?? '',
+      reason: '채용 마감',
+      ...change,
+    },
+    '김하나',
+    SAVED_AT,
+  )
+const recorded = (before: Applicant, after: Applicant) =>
+  after.timeline!.slice(before.timeline!.length).map(({ label }) => label)
+
+test('issue #51 5-3: 보관·복원 records only what it changed, joined with ·', () => {
+  // 신지훈: rejected and archived, outside the talent pool.
+  const archived = seeded('신지훈')
+  expect([archived.archivedAt !== undefined, Boolean(archived.talentPool)]).toEqual([true, false])
+  const pooled = archive(archived, { talentPool: true })
+  expect(recorded(archived, pooled)).toEqual(['인재풀 등록 · 채용 마감'])
+  // Nothing was archived again: the day it was archived stays.
+  expect(pooled.archivedAt).toBe(archived.archivedAt)
+  expect(
+    recorded(archived, archive(archived, { talentPool: true, reconnectDate: '2027-01-15' })),
+  ).toEqual(['인재풀 등록·재연락 예정일 변경 · 채용 마감'])
+  const restored = archive(archived, { archived: false })
+  expect(recorded(archived, restored)).toEqual(['복원 · 채용 마감'])
+  expect(restored.archivedAt).toBeUndefined()
+  expect(
+    recorded(
+      archived,
+      archive(archived, { archived: false, talentPool: true, reconnectDate: '2027-01-15' }),
+    ),
+  ).toEqual(['복원·인재풀 등록·재연락 예정일 변경 · 채용 마감'])
+  const again = archive(restored, { archived: true })
+  expect(recorded(restored, again)).toEqual(['보관 · 채용 마감'])
+  expect(again.archivedAt).toBe(SAVED_AT)
+  // Saved as it was: nothing happened, so nothing is recorded.
+  expect(archive(archived, {})).toEqual({ ...archived, talentPool: false, reconnectDate: '' })
+
+  // 강채원: archived, in the talent pool, to be contacted again on 12-27.
+  const pool = seeded('강채원')
+  expect([pool.talentPool, pool.reconnectDate]).toEqual([true, '2026-12-27'])
+  const moved = archive(pool, { reconnectDate: '2027-01-15' })
+  expect(recorded(pool, moved)).toEqual(['재연락 예정일 변경 · 채용 마감'])
+  expect(moved.reconnectDate).toBe('2027-01-15')
+  expect(recorded(pool, archive(pool, { reconnectDate: '' }))).toEqual([
+    '재연락 예정일 변경 · 채용 마감',
+  ])
+  expect(recorded(pool, archive(pool, { archived: false, talentPool: false }))).toEqual([
+    '복원·인재풀 해제 · 채용 마감',
+  ])
+})
+
+test('issue #51 5-4: a day to contact again is set only in the talent pool, and leaving the pool drops the one it had', () => {
+  const refused = '재연락 예정일은 인재풀에 등록해야 정할 수 있습니다.'
+  const archived = seeded('신지훈')
+  expect(() => archive(archived, { reconnectDate: '2027-01-15' })).toThrow(refused)
+  const pool = seeded('강채원')
+  // A new day while leaving the pool is refused too.
+  expect(() => archive(pool, { talentPool: false, reconnectDate: '2027-01-15' })).toThrow(refused)
+  // The day it already had, left in the form: the pool is left and the day goes with it.
+  const left = archive(pool, { talentPool: false })
+  expect(recorded(pool, left)).toEqual(['인재풀 해제 · 채용 마감'])
+  expect([left.talentPool, left.reconnectDate]).toEqual([false, ''])
+  // Registered with a day in one save.
+  expect(archive(archived, { talentPool: true, reconnectDate: '2027-01-15' })).toMatchObject({
+    talentPool: true,
+    reconnectDate: '2027-01-15',
+  })
+  // A day kept from before this rule, outside the pool: saving the form as it is clears it.
+  const stale = { ...archived, reconnectDate: '2026-12-20' }
+  expect(archive(stale, {}).reconnectDate).toBe('')
+  expect(recorded(stale, archive(stale, {}))).toEqual([])
 })

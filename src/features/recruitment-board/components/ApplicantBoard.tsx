@@ -251,7 +251,10 @@ function Card({
           <span className={styles.cardMeta}>
             <span>
               {positionSelected
-                ? `경력 ${applicant.experienceYears}년`
+                ? // Not asked at intake, as in the detail: nothing to say.
+                  applicant.experienceYears
+                  ? `경력 ${applicant.experienceYears}년`
+                  : ''
                 : [position?.department, position?.title ?? applicant.role]
                     .filter(Boolean)
                     .join(' · ')}

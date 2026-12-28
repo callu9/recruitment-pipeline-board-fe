@@ -685,7 +685,7 @@ test('archive rows: without a record of the rejection it reads 불합격 and the
   ).toEqual(['불합격', ''])
 })
 
-test('archive rows: a withdrawal or a declined offer reads the current stage and why; anyone else the current stage alone', () => {
+test('archive rows: a withdrawal or a declined offer reads the current stage and why; anyone else whose process ended the current stage alone', () => {
   const at = (extra: Partial<Applicant>) =>
     ending(person('left', { archivedAt: '2026-10-01', ...extra }))
   expect(at({ stage: 'INTERVIEW', lifecycle: 'WITHDRAWN', lifecycleReason: '타사 입사' })).toEqual([
@@ -697,17 +697,24 @@ test('archive rows: a withdrawal or a declined offer reads the current stage and
   ).toEqual(['처우협의', '오퍼 거절 · 처우 조건 불일치'])
   expect(at({ stage: 'INTERVIEW', lifecycle: 'WITHDRAWN' })).toEqual(['면접', '철회'])
   expect(at({ stage: 'HIRED' })).toEqual(['최종합격', ''])
-  // On hold and kept in the talent pool without being archived.
+})
+
+test('issue #51 5-5: a talent-pool applicant still in progress has no stage it ended in', () => {
+  const pool = (extra: Partial<Applicant>) => ending(person('pool', { talentPool: true, ...extra }))
+  expect(pool({ stage: 'DOCUMENT_REVIEW' })).toEqual(['', ''])
+  expect(pool({ stage: 'OFFER' })).toEqual(['', ''])
+  // On hold is in progress too.
   expect(
-    ending(
-      person('hold', {
-        stage: 'INTERVIEW',
-        lifecycle: 'ON_HOLD',
-        lifecycleReason: '채용 일정 조정',
-        talentPool: true,
-      }),
-    ),
-  ).toEqual(['면접', ''])
+    pool({ stage: 'INTERVIEW', lifecycle: 'ON_HOLD', lifecycleReason: '채용 일정 조정' }),
+  ).toEqual(['', ''])
+  // Ended without being archived: the stage it ended in.
+  expect(pool({ stage: 'HIRED' })).toEqual(['최종합격', ''])
+  expect(
+    pool({ stage: 'INTERVIEW', lifecycle: 'WITHDRAWN', lifecycleReason: '타사 입사' }),
+  ).toEqual(['면접', '철회 · 타사 입사'])
+  expect(
+    ending(rejectedAt('rejected', 'INTERVIEW', { archivedAt: undefined, talentPool: true })),
+  ).toEqual(['면접', '면접 평가 미흡'])
 })
 
 test('archive rows: the talent pool and the archived-only add up to everyone, and those in recruiting are left out', () => {

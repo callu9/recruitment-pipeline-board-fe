@@ -4,6 +4,7 @@ import {
   findEmailConflict,
   getRequirements,
   STORAGE_VERSION,
+  toIntakeList,
   validatePosition,
   type ApplicantOperation,
 } from '../features/recruitment-board/model/operations'
@@ -12,7 +13,6 @@ import {
   APPLICANT_ROLES,
   type Applicant,
   type ApplicantStage,
-  type ApplicantIntake,
   type Position,
   type SubmitApplicantFeedbackRequest,
 } from '../features/recruitment-board/model/applicant.types'
@@ -239,9 +239,10 @@ export function updateApplicantOperation(
   return updated
 }
 
-export function createApplicants(inputs: ApplicantIntake[], actor: Applicant['owner'] & string) {
-  if (!Array.isArray(inputs) || inputs.length < 1 || inputs.length > 500)
-    throw new Error('1–500건을 입력해 주세요.')
+export function createApplicants(body: unknown, actor: Applicant['owner'] & string) {
+  // Checked before any record is read: a request sent past the form can hold anything.
+  const inputs = toIntakeList(body)
+  if (inputs.length < 1 || inputs.length > 500) throw new Error('1–500건을 입력해 주세요.')
   const existing = loadApplicants()
   const all = [...existing]
   const created: Applicant[] = []

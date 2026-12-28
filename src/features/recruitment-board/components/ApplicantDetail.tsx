@@ -499,6 +499,7 @@ export function ApplicantDetail({
         save={onOperation}
         open={openForm}
         onOpen={setOpenForm}
+        today={today}
       >
         {(forms, contactForm) => (
           <>

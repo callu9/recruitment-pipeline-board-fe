@@ -682,3 +682,20 @@ test('issue #51 2: one on hold stays on the board, in the list and in the strip 
       .sort(),
   ).toEqual([active.id, held.id].sort())
 })
+
+test('issue #51 5-9: with a position picked, a card says nothing of experience the applicant was never asked for', async () => {
+  // A new intake is stored with 0 years: its form has no such field.
+  const applicants = renderBoard(
+    12,
+    '/?mine=0&role=Frontend%20Developer',
+    'DOCUMENT_REVIEW',
+    (index) => (index === 0 ? { experienceYears: 0 } : {}),
+  )
+  const [asked, other] = applicants.filter(({ positionId }) => positionId === 'position-frontend')
+  await screen.findByRole('region', { name: '서류검토 2명' })
+  const text = (applicant: Applicant) => card(applicant).closest('li')
+  expect(text(asked)).not.toHaveTextContent('경력')
+  // The rest of the card is as it was.
+  expect(text(asked)).toHaveTextContent(`${shortDate(asked.appliedAt)} 지원`)
+  expect(text(other)).toHaveTextContent(`경력 ${other.experienceYears}년`)
+})

@@ -1,7 +1,7 @@
 import { LIFECYCLE_LABELS, type Applicant, type ApplicantStage } from './applicant.types'
-import { getLocalDateString, hasAcceptedOffer } from './stages'
+import { getCurrentStageEvaluation, getLocalDateString, hasAcceptedOffer } from './stages'
 import {
-  isActiveEvaluation,
+  getCurrentPendingEvaluation,
   isPendingFollowUp,
   isPendingOfferResponse,
   isPendingStart,
@@ -26,6 +26,8 @@ export interface ApplicantWork {
   target: ApplicantWorkTarget
   reason: string
   dueDate?: string
+  /** The follow-up this work is: 후속 업무 관리 opens on it. */
+  taskId?: string
 }
 
 /** A view recommendation only: mutations still enforce existing domain policies. Null when nothing is pending. */
@@ -52,35 +54,25 @@ export function getApplicantWork(
         ),
     )
     .sort((a, b) => a.dueDate.localeCompare(b.dueDate))[0]
-  const followUpTarget = followUp?.id.startsWith('assignment-') ? '과제 관리' : '후속 업무 관리'
-  // An archived talent-pool record's due re-contact task comes before the archive review.
-  if (applicant.archivedAt && followUp && followUp.dueDate <= today)
-    return {
+  const followUpWork =
+    followUp &&
+    ({
       label: '후속 업무 처리',
-      target: followUpTarget,
+      target: followUp.id.startsWith('assignment-') ? '과제 관리' : '후속 업무 관리',
       dueDate: followUp.dueDate,
       reason: followUp.label,
-    }
+      taskId: followUp.id,
+    } satisfies ApplicantWork)
+  // An archived talent-pool record's due re-contact task comes before the archive review.
+  if (applicant.archivedAt && followUpWork && followUpWork.dueDate <= today) return followUpWork
   if (applicant.archivedAt)
     return {
       label: '보관 기록 확인',
       target: '보관·복원',
       reason: '보관된 지원자입니다. 복원 여부를 확인하세요.',
     }
-  if (followUp && followUp.dueDate <= today)
-    return {
-      label: '후속 업무 처리',
-      target: followUpTarget,
-      dueDate: followUp.dueDate,
-      reason: followUp.label,
-    }
-  if (followUp && applicant.lifecycle && applicant.lifecycle !== 'ACTIVE')
-    return {
-      label: '후속 업무 처리',
-      target: followUpTarget,
-      dueDate: followUp.dueDate,
-      reason: followUp.label,
-    }
+  if (followUpWork && followUpWork.dueDate <= today) return followUpWork
+  if (followUpWork && applicant.lifecycle && applicant.lifecycle !== 'ACTIVE') return followUpWork
   if (applicant.lifecycle && applicant.lifecycle !== 'ACTIVE')
     return {
       label: '지원 상태 확인',
@@ -94,9 +86,7 @@ export function getApplicantWork(
       dueDate: applicant.dueDate,
       reason: '현재 면접 단계의 진행 가능한 일정이 없습니다.',
     }
-  const evaluation = applicant.evaluations
-    ?.filter((item) => isActiveEvaluation(applicant, item) && item.status === 'PENDING')
-    .sort((a, b) => a.dueDate.localeCompare(b.dueDate))[0]
+  const evaluation = getCurrentPendingEvaluation(applicant)
   if (evaluation)
     return {
       label: '평가 작성',
@@ -140,13 +130,7 @@ export function getApplicantWork(
       dueDate: applicant.dueDate,
       reason: '오퍼 조건과 발송 상태를 기록해 주세요.',
     }
-  if (followUp)
-    return {
-      label: '후속 업무 처리',
-      target: followUpTarget,
-      dueDate: followUp.dueDate,
-      reason: followUp.label,
-    }
+  if (followUpWork) return followUpWork
   if (isRecruiting(applicant))
     return {
       label: '전형 진행 검토',
@@ -156,6 +140,12 @@ export function getApplicantWork(
     }
   return null
 }
+
+/** The evaluation 평가 계획·재평가 opens on: the one to write now, else the last of the current stage, else the first there is. */
+export const getPlanEvaluation = (applicant: Applicant) =>
+  getCurrentPendingEvaluation(applicant) ??
+  getCurrentStageEvaluation(applicant) ??
+  applicant.evaluations?.[0]
 
 /** The line under the detail's head for an application that is on hold, ended or archived: empty while it is in progress, no empty reason. */
 export function getLifecycleLine(applicant: Applicant) {

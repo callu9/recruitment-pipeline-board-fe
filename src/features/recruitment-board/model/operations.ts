@@ -532,6 +532,10 @@ export function applyApplicantOperation(
       (operation.reconnectDate && !validDate(operation.reconnectDate))
     )
       throw new Error('보관 입력을 확인해 주세요.')
+    const reconnected = applicant.reconnectDate ?? ''
+    // The day counts only in the talent pool: a new one is refused outside it, and the one it had goes when the pool is left.
+    if (!operation.talentPool && operation.reconnectDate && operation.reconnectDate !== reconnected)
+      throw new Error('재연락 예정일은 인재풀에 등록해야 정할 수 있습니다.')
     if (
       operation.archived &&
       !isTerminalStage(applicant.stage) &&
@@ -545,15 +549,23 @@ export function applyApplicantOperation(
       )
     )
       throw new Error('남은 결과 안내·인수인계 업무를 완료한 후 보관해 주세요.')
-    return log(
-      {
-        ...applicant,
-        archivedAt: operation.archived ? at : undefined,
-        talentPool: operation.talentPool,
-        reconnectDate: operation.reconnectDate,
-      },
-      `${operation.archived ? '보관' : '복원'} · ${operation.reason}`,
-    )
+    const reconnectDate = operation.talentPool ? operation.reconnectDate : ''
+    const changes = [
+      operation.archived !== Boolean(applicant.archivedAt) &&
+        (operation.archived ? '보관' : '복원'),
+      operation.talentPool !== Boolean(applicant.talentPool) &&
+        (operation.talentPool ? '인재풀 등록' : '인재풀 해제'),
+      operation.talentPool && reconnectDate !== reconnected && '재연락 예정일 변경',
+    ].filter(Boolean)
+    const updated = {
+      ...applicant,
+      // Archived already, it keeps the day it was archived.
+      archivedAt: operation.archived ? (applicant.archivedAt ?? at) : undefined,
+      talentPool: operation.talentPool,
+      reconnectDate,
+    }
+    // The record names what changed; a save that changed nothing leaves none.
+    return changes.length ? log(updated, `${changes.join('·')} · ${operation.reason}`) : updated
   }
   if (operation.kind === 'delete') {
     requiredText(operation.reason, '삭제 사유')
@@ -863,6 +875,27 @@ export function findEmailConflict(applicant: Applicant, email: string, applicant
       item.email.trim().toLowerCase() === normalized &&
       personKey(item) !== personKey(applicant),
   )
+}
+
+const INTAKE_FORMAT = '지원자 데이터의 JSON 형식을 확인해 주세요.'
+/** A bulk import is a list of applicant records, here and in the mock server. What a record holds is checked when its application is created. */
+export function toIntakeList(value: unknown): ApplicantIntake[] {
+  if (
+    !Array.isArray(value) ||
+    value.some((item) => !item || typeof item !== 'object' || Array.isArray(item))
+  )
+    throw new Error(INTAKE_FORMAT)
+  return value
+}
+/** The same list out of the text pasted into the import form. */
+export function parseIntakeList(json: string) {
+  let value: unknown
+  try {
+    value = JSON.parse(json)
+  } catch {
+    throw new Error(INTAKE_FORMAT)
+  }
+  return toIntakeList(value)
 }
 
 export function createApplication(

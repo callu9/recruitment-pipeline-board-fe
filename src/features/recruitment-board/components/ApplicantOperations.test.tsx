@@ -4,7 +4,8 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { expect, test } from 'vitest'
 import { ApplicantOperations } from './ApplicantOperations'
 import { createSeedApplicants, SEED_POSITIONS } from '../../../mocks/seedApplicants'
-import { contactVersion } from '../model/operations'
+import { contactVersion, type ApplicantOperation } from '../model/operations'
+import type { Applicant } from '../model/applicant.types'
 
 // Only the stage's own forms are shown; the others stay mounted for their drafts, so these tests reach them hidden.
 const formOf = (name: string) => screen.getByRole<HTMLFormElement>('form', { name, hidden: true })
@@ -269,7 +270,6 @@ test('Form sync R5: single-record forms follow stored changes but keep fields th
     </QueryClientProvider>,
   )
   expect(within(work).getByLabelText('업무 기한')).toHaveValue('')
-  expect(within(work).getByLabelText('다음 할 일')).toHaveValue('면접 일정 등록')
   expect(within(offer).getByLabelText('오퍼 조건')).toHaveValue('연봉 조정 중')
   expect(within(offer).getByLabelText('오퍼 상태')).toHaveValue('ACCEPTED')
 })
@@ -493,4 +493,195 @@ test('PR #40 R1: a draft saved before the reseed is not restored onto the applic
   expect(applicant).toMatchObject({ id: 'applicant-002', name: '이하은' })
   expect(within(formOf('지원 정보 편집')).getByLabelText('이름')).toHaveValue('이하은')
   sessionStorage.clear()
+})
+
+const TODAY = '2026-10-07'
+/** The forms of one applicant as the detail panel mounts them: `open` is the one shown. */
+const forms = (applicant: Applicant, open: string | null = null) => (
+  <QueryClientProvider client={new QueryClient()}>
+    <ApplicantOperations
+      actor="김하나"
+      pending={false}
+      save={async () => null}
+      positions={SEED_POSITIONS}
+      applicant={applicant}
+      today={TODAY}
+      open={open}
+    />
+  </QueryClientProvider>
+)
+const valueOf = (form: HTMLElement, label: string) =>
+  within(form).getByLabelText<HTMLSelectElement | HTMLInputElement>(label).value
+
+test('issue #51 5-3: 기록 보관 offers 보관 안 함 to an applicant who is not archived, and the restore to one who is', () => {
+  const applicant = { ...createSeedApplicants(1, TODAY)[0]!, stage: 'REJECTED' as const }
+  const options = () =>
+    Array.from(
+      within(formOf('보관·복원')).getByLabelText<HTMLSelectElement>('기록 보관').options,
+    ).map(({ value, textContent }) => [value, textContent])
+  const { rerender } = render(forms(applicant))
+  expect(options()).toEqual([
+    ['false', '보관 안 함'],
+    ['true', '종료 기록 보관'],
+  ])
+  rerender(forms({ ...applicant, archivedAt: '2026-10-01' }))
+  expect(options()).toEqual([
+    ['false', '활성 목록으로 복원'],
+    ['true', '종료 기록 보관'],
+  ])
+})
+
+test('issue #51 5-6: 후속 업무 관리 opens on the follow-up that is the work to do, unless something typed is waiting', () => {
+  const applicant = {
+    ...createSeedApplicants(1, TODAY)[0]!,
+    followUps: [
+      { id: 'task-next', label: '서류 보관', dueDate: '2026-10-20', done: false },
+      { id: 'task-late', label: '처우 안내 메일', dueDate: '2026-10-06', done: false },
+    ],
+  }
+  const title = '후속 업무 관리'
+  const opened = (draft?: Record<string, string>) => {
+    sessionStorage.clear()
+    if (draft)
+      sessionStorage.setItem(
+        `recruitment-operation-draft:v3:${applicant.id}:${title}`,
+        JSON.stringify(draft),
+      )
+    const view = render(forms(applicant, title))
+    const values = [valueOf(formOf(title), '편집할 업무'), valueOf(formOf(title), '후속 업무')]
+    view.unmount()
+    return values
+  }
+  expect(opened()).toEqual(['task-late', '처우 안내 메일'])
+  // A draft that holds only the record saved last is not unsaved input.
+  expect(opened({ id: 'task-next' })).toEqual(['task-late', '처우 안내 메일'])
+  expect(opened({ id: '' })).toEqual(['task-late', '처우 안내 메일'])
+  // Something typed comes first, on the record it was typed for.
+  expect(opened({ id: '', label: '입사 서류 안내' })).toEqual(['', '입사 서류 안내'])
+  expect(opened({ id: 'task-next', label: '서류 보관 (계약서 포함)' })).toEqual([
+    'task-next',
+    '서류 보관 (계약서 포함)',
+  ])
+  sessionStorage.clear()
+})
+
+test('issue #51 5-6: a form shown later opens on the work as it is by then, and a record the user picked stays', () => {
+  const applicant = { ...createSeedApplicants(1, TODAY)[0]!, followUps: [] }
+  const title = '후속 업무 관리'
+  const { rerender } = render(forms(applicant))
+  const form = formOf(title)
+  expect(valueOf(form, '편집할 업무')).toBe('')
+  // A follow-up became the work to do while another form was the open one.
+  const due = {
+    ...applicant,
+    followUps: [
+      { id: 'task-late', label: '처우 안내 메일', dueDate: '2026-10-06', done: false },
+      { id: 'task-next', label: '서류 보관', dueDate: '2026-10-20', done: false },
+    ],
+  }
+  rerender(forms(due, '담당 업무 편집'))
+  rerender(forms(due, title))
+  expect([valueOf(form, '편집할 업무'), valueOf(form, '후속 업무')]).toEqual([
+    'task-late',
+    '처우 안내 메일',
+  ])
+  fireEvent.change(within(form).getByLabelText('편집할 업무'), { target: { value: 'task-next' } })
+  rerender(forms(due, '담당 업무 편집'))
+  rerender(forms(due, title))
+  expect(valueOf(form, '편집할 업무')).toBe('task-next')
+  sessionStorage.clear()
+})
+
+test('issue #51 5-6: 평가 계획·재평가 opens on the evaluation to write in the current stage, not the first of the list', () => {
+  const seed = createSeedApplicants(1, TODAY)[0]!
+  const screening = { ...seed.evaluations![0]!, status: 'SUBMITTED' as const }
+  const interview = {
+    ...screening,
+    id: 'evaluation-interview',
+    type: 'INTERVIEW' as const,
+    status: 'PENDING' as const,
+    reviewer: '이서준' as const,
+    dueDate: '2026-10-12',
+  }
+  const applicant = {
+    ...seed,
+    stage: 'INTERVIEW' as const,
+    evaluations: [screening, interview],
+  }
+  const title = '평가 계획·재평가'
+  const { rerender, unmount } = render(forms(applicant, title))
+  const form = formOf(title)
+  expect([
+    valueOf(form, '대상 평가'),
+    valueOf(form, '계획 평가자'),
+    valueOf(form, '평가 기한'),
+  ]).toEqual(['evaluation-interview', '이서준', '2026-10-12'])
+  // Written: none waits, and the stage's last one is the one to plan again.
+  rerender(forms(applicant))
+  rerender(
+    forms({ ...applicant, evaluations: [screening, { ...interview, status: 'SUBMITTED' }] }, title),
+  )
+  expect(valueOf(form, '대상 평가')).toBe('evaluation-interview')
+  unmount()
+  // The plan saved last was the screening's: it is not unsaved input, so the form still opens on the interview's.
+  sessionStorage.setItem(
+    `recruitment-operation-draft:v3:${applicant.id}:${title}`,
+    JSON.stringify({ evaluationId: screening.id }),
+  )
+  render(forms(applicant, title))
+  expect(valueOf(formOf(title), '대상 평가')).toBe('evaluation-interview')
+  sessionStorage.clear()
+})
+
+test('issue #51 5-7: 담당 업무 편집 has no 다음 할 일 field and sends the stored one as it is', async () => {
+  const applicant = { ...createSeedApplicants(1, TODAY)[0]!, nextAction: '면접 준비' }
+  // A draft kept from before the field was removed.
+  sessionStorage.setItem(
+    `recruitment-operation-draft:v3:${applicant.id}:담당 업무 편집`,
+    JSON.stringify({ nextAction: '서류 보완' }),
+  )
+  const saved: ApplicantOperation[] = []
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <ApplicantOperations
+        actor="김하나"
+        pending={false}
+        save={async (operation) => {
+          saved.push(operation)
+          return null
+        }}
+        positions={SEED_POSITIONS}
+        applicant={applicant}
+        open="담당 업무 편집"
+      />
+    </QueryClientProvider>,
+  )
+  const form = formOf('담당 업무 편집')
+  expect(
+    Array.from(form.querySelectorAll('label')).map((label) =>
+      label.firstChild?.textContent?.trim(),
+    ),
+  ).toEqual(['담당자', '업무 기한', '새 메모'])
+  fireEvent.change(within(form).getByLabelText('업무 기한'), { target: { value: '2026-10-30' } })
+  fireEvent.submit(form)
+  await waitFor(() =>
+    expect(saved).toEqual([
+      {
+        kind: 'work',
+        owner: applicant.owner,
+        dueDate: '2026-10-30',
+        nextAction: '면접 준비',
+        note: '',
+      },
+    ]),
+  )
+  sessionStorage.clear()
+})
+
+test('issue #51 5-8: 희망 연봉 names its unit', () => {
+  const applicant = { ...createSeedApplicants(1, TODAY)[0]!, desiredSalary: 5400 }
+  render(forms(applicant, '지원 정보 편집'))
+  const form = formOf('지원 정보 편집')
+  expect(within(form).getByLabelText('희망 연봉 (만 원)')).toHaveValue(5400)
+  expect(within(form).queryByLabelText('희망 연봉')).not.toBeInTheDocument()
 })
