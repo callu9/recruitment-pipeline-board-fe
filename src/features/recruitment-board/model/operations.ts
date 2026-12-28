@@ -221,6 +221,11 @@ export function applyApplicantOperation(
     return log(
       {
         ...applicant,
+        // A new date for the stage's own work replaces the work due date entered before it.
+        dueDate:
+          evaluation.type === STAGE_EVALUATION_TYPES[applicant.stage]
+            ? undefined
+            : applicant.dueDate,
         evaluations: operation.reassess
           ? [
               ...(applicant.evaluations ?? []),
@@ -321,6 +326,8 @@ export function applyApplicantOperation(
     const declined = operation.status === 'DECLINED'
     const updated: Applicant = {
       ...applicant,
+      // The offer's own dates replace the work due date entered before it.
+      dueDate: applicant.stage === 'OFFER' ? undefined : applicant.dueDate,
       offer: {
         conditions: operation.conditions.trim(),
         proposedAt: operation.proposedAt,
@@ -399,13 +406,22 @@ export function applyApplicantOperation(
         task.id.startsWith('lifecycle-result-') ? { ...task, active: false } : task,
       ),
     }
-    if (operation.status === 'ACTIVE')
+    if (operation.status === 'ACTIVE') {
       updated.evaluations = previous.evaluations?.map(({ resumeOnReactivation, ...evaluation }) =>
         evaluation.type === STAGE_EVALUATION_TYPES[previous.stage] &&
         (evaluation.active !== false || resumeOnReactivation === true)
           ? { ...evaluation, active: true }
           : evaluation,
       )
+      // As a return to 면접 by a stage move does, resuming reopens an interview still planned. One already past needs a new registration.
+      if (
+        previous.stage === 'INTERVIEW' &&
+        previous.schedule?.active === false &&
+        ['PLANNED', 'CONFIRMED'].includes(previous.schedule.status ?? 'PLANNED') &&
+        previous.schedule.date >= getLocalDateString(at)
+      )
+        updated.schedule = { ...previous.schedule, active: true }
+    }
     return log(
       ['WITHDRAWN', 'OFFER_DECLINED'].includes(operation.status)
         ? retireRecruitmentWork(updated, at)
@@ -617,6 +633,8 @@ export function applyApplicantOperation(
   const closed = ['CANCELLED', 'POSTPONED', 'NO_SHOW'].includes(schedule.status ?? '')
   return {
     ...applicant,
+    // The interview's own date replaces the work due date entered before it.
+    dueDate: applicant.stage === 'INTERVIEW' ? undefined : applicant.dueDate,
     schedule: updatedSchedule,
     nextAction:
       applicant.stage === 'INTERVIEW'

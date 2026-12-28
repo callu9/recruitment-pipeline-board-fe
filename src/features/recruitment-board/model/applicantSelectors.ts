@@ -95,26 +95,33 @@ export function getApplicantStatus(
   const work =
     !includeEnded && isTerminalStage(applicant.stage) ? null : getApplicantWork(applicant, today)
   if (!work) return null
-  // A late applicant shows the oldest missed date, which need not be this work's own.
-  const oldest = getWorkDueDates(applicant)[0]
-  if (oldest && oldest < today) {
-    const days = dayNumber(today) - dayNumber(oldest)
-    return { label: work.label, when: `${days}일 지연`, tone: 'late', rank: days + 1 }
-  }
+  const date = getWorkDate(applicant, work, today)
+  if (!date) return { label: work.label, when: '', tone: 'plain', rank: 0 }
+  const { label, tone } = getDueTag(date, today)
   // 면접 일정 확인 is due on the interview day, so the band shows the interview time.
-  const interview =
-    work.label === '면접 일정 확인' && hasActiveSchedule(applicant) ? applicant.schedule : undefined
-  const due = interview?.date ?? work.dueDate ?? oldest
-  const isToday = (date?: string) => !!date && getLocalDateString(date) === today
-  // Like a delay, "today" follows the oldest open date, which need not be this work's own.
-  if (isToday(oldest) || isToday(due))
-    return {
-      label: work.label,
-      when: interview && isToday(interview.date) ? `오늘 ${interview.startTime}` : '오늘',
-      tone: 'today',
-      rank: 1,
-    }
-  return { label: work.label, when: due ? shortDate(due) : '', tone: 'plain', rank: 0 }
+  const time =
+    work.label === '면접 일정 확인' && applicant.schedule?.date === today
+      ? ` ${applicant.schedule.startTime}`
+      : ''
+  return {
+    label: work.label,
+    when: label + time,
+    tone,
+    rank: Math.max(dayNumber(today) - dayNumber(date) + 1, 0),
+  }
+}
+
+/** The date of an applicant's work: one for the card, the list row, the detail and the today tab. A missed date, or today's, is the oldest open one, which need not be the shown work's own; an interview held today counts as one. Otherwise it is the work's own date, or without one the oldest open date. */
+export function getWorkDate(
+  applicant: Applicant,
+  work: ApplicantWork | null,
+  today = getLocalDateString(),
+) {
+  const oldest = getWorkDueDates(applicant)[0]
+  if (oldest && oldest < today) return oldest
+  if (oldest === today || (hasActiveSchedule(applicant) && applicant.schedule?.date === today))
+    return today
+  return work?.dueDate ?? oldest
 }
 
 /** A date against today, as the today tab and the archive show it: 'N일 지연', '오늘' or MM.DD, whatever the year. */
@@ -129,7 +136,7 @@ export interface TodayRow {
   applicant: Applicant
   /** What to do now, as getApplicantWork names it. */
   work: ApplicantWork | null
-  /** The oldest missed date; without one, the earlier of the work's due date and an interview today. */
+  /** The date of the work, as getWorkDate gives it to the card, the list row and the detail. */
   date?: string
   /** The interview still ahead: '10:00 대면 면접', led by its date when that is not the row's. */
   interview: string
@@ -140,13 +147,7 @@ export function getTodayGroups(applicants: Applicant[], today = getLocalDateStri
   const rows = getTodayActionableApplicants(applicants, today).map((applicant): TodayRow => {
     const work = getApplicantWork(applicant, today)
     const schedule = (hasActiveSchedule(applicant) && applicant.schedule) || undefined
-    const oldest = getWorkDueDates(applicant)[0]
-    const date =
-      oldest && oldest < today
-        ? oldest
-        : [work?.dueDate, schedule?.date === today ? today : '']
-            .filter((value): value is string => Boolean(value))
-            .sort()[0]
+    const date = getWorkDate(applicant, work, today)
     return {
       applicant,
       work,

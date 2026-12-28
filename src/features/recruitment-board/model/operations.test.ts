@@ -21,6 +21,7 @@ import {
   getTodayActionableApplicants,
 } from './workspaceSelectors'
 import type { Applicant } from './applicant.types'
+import { getApplicantWork } from './applicantWork'
 
 const source = () => createSeedApplicants(2, '2026-10-07')[1]!
 test('saves schedule revisions and excludes cancelled work', () => {
@@ -1885,4 +1886,180 @@ test('Form sync R11: completing a talent-pool re-contact moves the reconnect dat
     '2026-10-05',
   )
   expect(early.reconnectDate).toBe('2026-10-10')
+})
+
+const SEED_DAY = '2026-12-28'
+const seeded = (name: string) =>
+  createSeedApplicants(30, SEED_DAY).find((applicant) => applicant.name === name)!
+const interviewOn = (date: string, status: NonNullable<Applicant['schedule']>['status']) => ({
+  date,
+  startTime: '15:00',
+  endTime: '16:00',
+  format: 'VIDEO' as const,
+  interviewer: '박민지',
+  status,
+  round: 1,
+})
+
+test('issue #51 1-2: saving a new date for the work of the stage clears the work due date entered before it', () => {
+  // 최현우: 처우협의, the offer to prepare was due two days before.
+  const offerLate = seeded('최현우')
+  expect(getWorkDueDates(offerLate)).toEqual(['2026-12-26'])
+  const offer = {
+    kind: 'offer' as const,
+    conditions: '연봉 6,200만 원 · 사이닝 보너스 300만 원',
+    proposedAt: SEED_DAY,
+    responseDueDate: '2027-01-05',
+    status: 'SENT' as const,
+    reason: '',
+  }
+  const sent = applyApplicantOperation(offerLate, offer, '박민지', SEED_DAY)
+  expect(sent.dueDate).toBeUndefined()
+  expect(getWorkDueDates(sent)).toEqual(['2027-01-05'])
+
+  // 김민지: 서류검토, the evaluation and the work were both due two days before.
+  const screenLate = seeded('김민지')
+  expect(getWorkDueDates(screenLate)).toEqual(['2026-12-26', '2026-12-26'])
+  const plan = {
+    kind: 'evaluation-plan' as const,
+    evaluationId: screenLate.evaluations![0]!.id,
+    reviewer: '김하나' as const,
+    dueDate: '2027-01-04',
+    reassess: false,
+    reason: '지원자 요청으로 포트폴리오 보완 후 검토',
+  }
+  const replanned = applyApplicantOperation(screenLate, plan, '김하나', SEED_DAY)
+  expect(replanned.dueDate).toBeUndefined()
+  expect(getWorkDueDates(replanned)).toEqual(['2027-01-04'])
+
+  // 윤도현: 면접 without an interview, the work due the next day.
+  const unscheduled = { ...seeded('윤도현'), dueDate: '2026-12-24' }
+  const schedule = { kind: 'schedule' as const, schedule: interviewOn('2027-01-06', 'PLANNED') }
+  const scheduled = applyApplicantOperation(unscheduled, schedule, '박민지', SEED_DAY)
+  expect(scheduled.dueDate).toBeUndefined()
+  expect(getWorkDueDates(scheduled)).toEqual(['2027-01-06'])
+
+  // A re-evaluation registered for the stage's evaluation is a new date for the stage's work too.
+  const written = seeded('조상우')
+  const reassessed = applyApplicantOperation(
+    written,
+    {
+      ...plan,
+      evaluationId: written.evaluations![0]!.id,
+      reviewer: '이서준',
+      reassess: true,
+      reason: '경력 기술서 보완본 접수',
+    },
+    '이서준',
+    SEED_DAY,
+  )
+  expect(reassessed.dueDate).toBeUndefined()
+  expect(getWorkDueDates(reassessed)).toEqual(['2027-01-04'])
+
+  // What is saved for another stage leaves the date of this stage's work alone.
+  const interviewing = seeded('양혜진')
+  expect(interviewing.dueDate).toBe('2026-12-30')
+  expect(applyApplicantOperation(interviewing, offer, '박민지', SEED_DAY).dueDate).toBe(
+    '2026-12-30',
+  )
+  expect(
+    applyApplicantOperation(
+      interviewing,
+      {
+        ...plan,
+        evaluationId: interviewing.evaluations![0]!.id,
+        reviewer: '박민지',
+        reassess: true,
+      },
+      '박민지',
+      SEED_DAY,
+    ).dueDate,
+  ).toBe('2026-12-30')
+  expect(applyApplicantOperation(offerLate, schedule, '박민지', SEED_DAY).dueDate).toBe(
+    '2026-12-26',
+  )
+
+  // A work due date entered afterwards counts as before.
+  const reentered = applyApplicantOperation(
+    sent,
+    { kind: 'work', owner: '박민지', dueDate: '2026-12-27', nextAction: '', note: '' },
+    '박민지',
+    SEED_DAY,
+  )
+  expect(getWorkDueDates(reentered)).toEqual(['2026-12-27', '2027-01-05'])
+})
+
+test('issue #51 1-6: resuming in 면접 brings back an interview still planned for that day or later, and no other', () => {
+  // 양혜진: 면접, a video interview planned two days ahead.
+  const planned = seeded('양혜진')
+  const leave = (applicant: Applicant) =>
+    applyApplicantOperation(
+      applicant,
+      { kind: 'lifecycle', status: 'WITHDRAWN', reason: '다른 회사 입사 결정' },
+      '박민지',
+      SEED_DAY,
+    )
+  const resume = (applicant: Applicant, at = SEED_DAY) =>
+    applyApplicantOperation(
+      applicant,
+      { kind: 'lifecycle', status: 'ACTIVE', reason: '지원 의사 재확인' },
+      '박민지',
+      at,
+    )
+  const calendar = (applicant: Applicant) =>
+    getCalendarEvents([applicant]).map(({ date, label }) => `${date} ${label}`)
+  const withdrawn = leave(planned)
+  expect(withdrawn.schedule).toMatchObject({ date: '2026-12-30', active: false })
+  expect(calendar(withdrawn)).toEqual(['2026-12-28 종료 확인 통보'])
+
+  const resumed = resume(withdrawn)
+  expect(resumed.schedule).toEqual({ ...planned.schedule, active: true })
+  expect(calendar(resumed)).toEqual(['2026-12-30 평가 마감', '2026-12-30 화상 면접'])
+  expect(getApplicantWork(resumed, SEED_DAY)).toMatchObject({
+    label: '평가 작성',
+    dueDate: '2026-12-30',
+  })
+  // On the interview day itself, and a confirmed interview as well.
+  expect(resume(withdrawn, '2026-12-30').schedule?.active).toBe(true)
+  const confirmed = applyApplicantOperation(
+    planned,
+    { kind: 'schedule', schedule: interviewOn('2026-12-30', 'CONFIRMED') },
+    '박민지',
+    SEED_DAY,
+  )
+  expect(resume(leave(confirmed)).schedule).toMatchObject({ status: 'CONFIRMED', active: true })
+
+  // An interview already past is not brought back: a new one is to be registered, and its old date is not late work.
+  const late = resume(withdrawn, '2026-12-31')
+  expect(late.schedule?.active).toBe(false)
+  expect(getApplicantWork(late, '2026-12-31')).toMatchObject({ label: '면접 일정 등록' })
+  expect(getWorkDueDates(late)).toEqual([])
+  expect(calendar(late)).toEqual([])
+
+  // Cancelled, postponed, a no-show or held: closed before the withdrawal, closed after the resumption.
+  for (const status of ['CANCELLED', 'POSTPONED', 'NO_SHOW', 'COMPLETED'] as const) {
+    const closed = applyApplicantOperation(
+      planned,
+      { kind: 'schedule', schedule: interviewOn('2026-12-30', status) },
+      '박민지',
+      SEED_DAY,
+    )
+    const reopened = resume(leave(closed))
+    expect([status, reopened.schedule?.active]).toEqual([status, false])
+    expect(calendar(reopened).filter((line) => line.endsWith('면접'))).toEqual([])
+    if (status !== 'COMPLETED')
+      expect(getApplicantWork(reopened, SEED_DAY)).toMatchObject({ label: '면접 일정 등록' })
+  }
+
+  // On hold never closed the interview, so resuming changes nothing of it.
+  const held = applyApplicantOperation(
+    planned,
+    { kind: 'lifecycle', status: 'ON_HOLD', reason: '지원자 요청으로 2주 보류' },
+    '박민지',
+    SEED_DAY,
+  )
+  expect(resume(held).schedule).toEqual(planned.schedule)
+  // Another stage has no interview to bring back.
+  const offered = { ...planned, stage: 'OFFER' as const }
+  expect(resume(leave(offered)).schedule?.active).toBe(false)
 })

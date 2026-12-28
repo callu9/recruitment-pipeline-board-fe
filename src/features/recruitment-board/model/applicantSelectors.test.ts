@@ -1756,3 +1756,158 @@ test('latest judgements: the newest submitted verdict on each requirement, which
   })
   expect(getLatestJudgements(applicants[0]!)).toEqual({})
 })
+
+test('issue #51 1-5: the today tab reads the date the card, the list row and the detail read', () => {
+  // Every row of the today tab against the status band of the same applicant.
+  const agree = (people: Applicant[], today: string) =>
+    getTodayGroups(people, today).flatMap(({ label, rows }) =>
+      rows.map(({ applicant, work, date }) => {
+        const status = getApplicantStatus(applicant, today, true)
+        const tag = date ? getDueTag(date, today) : { label: '', tone: 'plain' }
+        // The band adds the time of an interview held today; the today tab has it in a column of its own.
+        expect([
+          applicant.id,
+          status?.label,
+          status?.when.replace(/ \d\d:\d\d$/, ''),
+          status?.tone,
+        ]).toEqual([applicant.id, work?.label, tag.label, tag.tone])
+        expect([applicant.id, label]).toEqual([
+          applicant.id,
+          tag.tone === 'late' ? '지연' : tag.tone === 'today' ? '오늘' : '예정',
+        ])
+        return `${applicant.name} ${work?.label} ${tag.label || '–'}`
+      }),
+    )
+  // The whole seed, whatever the day it is opened.
+  for (const today of ['2026-12-24', '2026-12-28', '2027-03-02']) {
+    expect(agree(createSeedApplicants(30, today), today)).toHaveLength(14)
+    expect(agree(createSeedApplicants(1000, today), today).length).toBeGreaterThan(400)
+  }
+
+  const today = '2026-12-28'
+  const seeded = (name: string) =>
+    createSeedApplicants(30, today).find((applicant) => applicant.name === name)!
+  const operate = (applicant: Applicant, operation: ApplicantOperation, at = today) =>
+    applyApplicantOperation(applicant, operation, '김하나', at)
+  const interview = (date: string) => ({
+    date,
+    startTime: '15:00',
+    endTime: '16:00',
+    format: 'VIDEO' as const,
+    interviewer: '박민지',
+    status: 'PLANNED' as const,
+    round: 1,
+  })
+  const recontacted = operate(seeded('강채원'), {
+    kind: 'contact',
+    channel: '전화',
+    content: '데이터 분석가 포지션 재오픈 안내',
+    date: today,
+    status: 'DONE',
+    reply: '1월 중순 이후 다시 통화하기로 함',
+    followUpDate: '2027-01-11',
+  })
+  const withdrawn = operate(seeded('양혜진'), {
+    kind: 'lifecycle',
+    status: 'WITHDRAWN',
+    reason: '다른 회사 입사 결정',
+  })
+  const resume = { kind: 'lifecycle', status: 'ACTIVE', reason: '지원 의사 재확인' } as const
+  const sent = operate(seeded('최현우'), {
+    kind: 'offer',
+    conditions: '연봉 6,200만 원 · 사이닝 보너스 300만 원',
+    proposedAt: today,
+    responseDueDate: '2027-01-05',
+    status: 'SENT',
+    reason: '',
+  })
+  const resumedLate = operate(withdrawn, resume, '2026-12-31')
+  const cases = [
+    // 1-1: re-contacted for a later day. 1-2: the offer sent after its preparation was missed. 1-3: an offer still to prepare.
+    recontacted,
+    sent,
+    seeded('홍나연'),
+    // 1-2: the evaluation re-planned and the interview set after a missed work date.
+    operate(seeded('김민지'), {
+      kind: 'evaluation-plan',
+      evaluationId: seeded('김민지').evaluations![0]!.id,
+      reviewer: '김하나',
+      dueDate: '2027-01-04',
+      reassess: false,
+      reason: '지원자 요청으로 포트폴리오 보완 후 검토',
+    }),
+    operate(
+      { ...seeded('윤도현'), dueDate: '2026-12-24' },
+      { kind: 'schedule', schedule: interview('2027-01-06') },
+    ),
+    // 1-4: moved to 면접 with no interview set.
+    applyStageTransition(seeded('조상우'), 'INTERVIEW', today, { actor: '이서준' }),
+    // 1-6: resumed with the interview still ahead.
+    operate(withdrawn, resume),
+    // Today by another open date than the shown work's own, and by an interview held today.
+    {
+      ...seeded('전지호'),
+      id: 'work-date-today',
+      dueDate: today,
+    },
+    operate(
+      { ...seeded('이하은'), id: 'interview-today' },
+      {
+        kind: 'evaluation-plan',
+        evaluationId: seeded('이하은').evaluations![1]!.id,
+        reviewer: '이서준',
+        dueDate: '2026-12-30',
+        reassess: false,
+        reason: '면접관 일정으로 평가 작성 기한 조정',
+      },
+    ),
+    // The work has no date of its own: on hold with an assignment check still open.
+    {
+      ...seeded('고민재'),
+      lifecycle: 'ON_HOLD' as const,
+      lifecycleReason: '지원자 요청으로 2주 보류',
+      followUps: [
+        {
+          id: 'assignment-applicant-021-position-design',
+          label: '과제 제출 확인 · 포트폴리오 리뷰 과제',
+          dueDate: '2027-01-08',
+          done: false,
+        },
+      ],
+    },
+  ]
+  expect(agree(cases, today)).toEqual([
+    '이하은 평가 작성 오늘',
+    '전지호 평가 작성 오늘',
+    '양혜진 평가 작성 12.30',
+    '김민지 평가 작성 01.04',
+    '윤도현 평가 작성 01.06',
+    '고민재 지원 상태 확인 01.08',
+    '조상우 면접 일정 등록 –',
+  ])
+  // Nothing of the other three is due yet, so the today tab leaves them out. The band reads their dates the same way.
+  const band = (applicant: Applicant, day = today) => {
+    const status = getApplicantStatus(applicant, day, true)
+    return `${status?.label} ${status?.when}`
+  }
+  expect([sent, seeded('홍나연'), recontacted].map((applicant) => band(applicant))).toEqual([
+    '오퍼 응답 확인 01.05',
+    '오퍼 준비 01.05',
+    '보관 기록 확인 01.11',
+  ])
+  // On the day of the re-contact the archived applicant is back in both, and so is the offer on its response date.
+  expect(agree([recontacted, sent], '2027-01-05')).toEqual(['최현우 오퍼 응답 확인 오늘'])
+  expect(agree([recontacted, sent], '2027-01-11')).toEqual([
+    '최현우 오퍼 응답 확인 6일 지연',
+    '강채원 후속 업무 처리 오늘',
+  ])
+  // 1-6: resumed after the interview day, the interview is to be registered anew and its old date is not late.
+  expect(agree([resumedLate], '2026-12-31')).toEqual(['양혜진 면접 일정 등록 –'])
+  // An interview whose day has passed without its result recorded is late in both, the evaluation already written.
+  const unconfirmed = {
+    ...seeded('권수아'),
+    schedule: { ...seeded('권수아').schedule!, status: 'PLANNED' as const },
+    followUps: [{ id: 'task-1', label: '레퍼런스 체크 요청', dueDate: '2027-01-04', done: false }],
+  }
+  expect(agree([unconfirmed], today)).toEqual(['권수아 면접 일정 확인 2일 지연'])
+})
