@@ -18,6 +18,7 @@ import { ApplicantsView } from './features/recruitment-board/components/Applican
 import { ArchiveView } from './features/recruitment-board/components/ArchiveView'
 import {
   filterPipelineApplicants,
+  getBoardApplicants,
   getListApplicants,
   getPositionStrip,
   getSelectedPositionId,
@@ -68,6 +69,8 @@ function App() {
     data: storedApplicants = [],
     isPending: applicantsPending,
     isError: applicantsError,
+    // No list to show, as with the positions below.
+    isLoadingError: applicantsMissing,
     refetch: refetchApplicants,
   } = useApplicantsQuery()
   const {
@@ -191,8 +194,9 @@ function App() {
     pageSize,
   )
   useLayoutEffect(() => {
-    if (!applicantsPending && !applicantsError && page !== pagination.page) setPage(pagination.page)
-  }, [applicantsPending, applicantsError, page, pagination.page, setPage])
+    if (!applicantsPending && !applicantsMissing && page !== pagination.page)
+      setPage(pagination.page)
+  }, [applicantsPending, applicantsMissing, page, pagination.page, setPage])
   const previousSelection = useRef(selectedId)
   const latestSelectedId = useRef(selectedId)
   latestSelectedId.current = selectedId
@@ -283,7 +287,8 @@ function App() {
     const trigger = detailTrigger.current
     detailTrigger.current = null
     restoreTrigger.current = { trigger, applicantId: selectedId }
-    setSelectedId(null)
+    // The closed panel takes the place of the open one in the history: back must not open it again, least of all a deleted applicant's.
+    navigate({ selectedId: null }, 'replace')
   }
   async function operateSelected(operation: ApplicantOperation, selectedActor: ApplicantOwner) {
     if (!selectedApplicant) return '지원자를 찾을 수 없습니다.'
@@ -345,14 +350,37 @@ function App() {
     },
   ]
   const applicantsLoading = applicantsPending && !retryingApplicants
-  const applicantsFailed = !applicantsLoading && (applicantsError || retryingApplicants)
+  // The first load failed, or its retry is on the way: only then is there no list.
+  const applicantsFailed =
+    !applicantsLoading && (applicantsMissing || (retryingApplicants && applicantsPending))
   const applicantsReady = !applicantsLoading && !applicantsFailed
   const readyView = applicantsReady ? view : null
-  // On a narrow screen the tab row scrolls sideways; keep the current tab in sight, also after the badges widen it.
+  const retry = (
+    <Button
+      className={styles.retry}
+      variant="outline"
+      type="button"
+      disabled={retryingApplicants}
+      onClick={() => {
+        setRetryingApplicants(true)
+        void retryApplicants()
+      }}
+    >
+      다시 시도
+    </Button>
+  )
+  // On a narrow screen the tab row scrolls sideways; keep the current tab in sight, also when a count or the web font arrives late and widens a tab.
   useEffect(() => {
-    tabsRef.current
-      ?.querySelector('[aria-current="page"]')
-      ?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
+    const row = tabsRef.current
+    const show = () =>
+      row
+        ?.querySelector('[aria-current="page"]')
+        ?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
+    show()
+    if (!row || !window.ResizeObserver) return
+    const observer = new ResizeObserver(show)
+    for (const tab of row.children) observer.observe(tab)
+    return () => observer.disconnect()
   }, [view, applicantsReady])
   return (
     <main className={styles.shell}>
@@ -413,17 +441,18 @@ function App() {
         {applicantsFailed && (
           <div className={styles.loadError} role="alert" aria-busy={retryingApplicants}>
             <h2>불러오기 실패</h2>
-            <Button
-              variant="outline"
-              type="button"
-              disabled={retryingApplicants}
-              onClick={() => {
-                setRetryingApplicants(true)
-                void retryApplicants()
-              }}
-            >
-              다시 시도
-            </Button>
+            {retry}
+          </div>
+        )}
+        {/* A refetch failed: the list it had stays on the screen under this notice. */}
+        {applicantsReady && applicantsError && (
+          <div
+            className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-destructive bg-background p-3 text-sm text-destructive"
+            role="alert"
+            aria-busy={retryingApplicants}
+          >
+            <span>불러오기 실패</span>
+            {retry}
           </div>
         )}
         {readyView === 'applicants' && (
@@ -433,7 +462,7 @@ function App() {
               setIntakeOpen(true)
             }}
             applicants={openApplicants}
-            boardApplicants={pipelineApplicants}
+            boardApplicants={getBoardApplicants(pipelineApplicants, filters)}
             pagination={pagination}
             layout={layout}
             onLayoutChange={setLayout}

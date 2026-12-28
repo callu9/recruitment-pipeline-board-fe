@@ -14,6 +14,7 @@ import { createSeedApplicants, SEED_POSITIONS } from './mocks/seedApplicants'
 import { resetMockApiTestConfig, setMockApiTestConfig } from './mocks/mockConfig'
 import { getLocalDateString } from './features/recruitment-board/model/stages'
 import { positionsQueryKey } from './features/recruitment-board/api/usePositionsQuery'
+import { applicantsQueryKey } from './features/recruitment-board/api/useApplicantsQuery'
 
 if (!HTMLDialogElement.prototype.showModal)
   HTMLDialogElement.prototype.showModal = function () {
@@ -293,7 +294,7 @@ test('moves the calendar a week at a time beyond today plus seven days, and back
     'date',
   )
 })
-test('excludes paused applications from workspace active counts', async () => {
+test('issue #51 2: counts a paused application as in progress in the position strip', async () => {
   saveApplicants([{ ...loadApplicants()[0], lifecycle: 'ON_HOLD', lifecycleReason: '검토 보류' }])
   await start()
   openDetail()
@@ -303,7 +304,7 @@ test('excludes paused applications from workspace active counts', async () => {
     within(screen.getByRole('group', { name: '포지션' })).getByRole('button', {
       name: /^전체 포지션/,
     }),
-  ).toHaveTextContent('진행 0')
+  ).toHaveTextContent('진행 1')
 })
 test('counts as 합격 in the position strip only those who have not withdrawn or declined the offer', async () => {
   const [first, second, third] = createSeedApplicants(3, '2026-10-07')
@@ -394,6 +395,52 @@ test('lists due offer responses and starts on the today tab and removes complete
   expect(screen.getByText('할 일이 없습니다.')).toBeInTheDocument()
   expect(nav.getByRole('button', { name: /^오늘 할 일/ })).toHaveTextContent('0')
 })
+test('issue #51 3: hiring without an accepted offer asks for a reason, and the hired applicant can then record the acceptance and the start date', async () => {
+  const today = getLocalDateString()
+  saveApplicants([
+    {
+      ...loadApplicants()[0],
+      stage: 'OFFER',
+      evaluations: [],
+      offer: {
+        conditions: '연봉 6,200만 원',
+        proposedAt: today,
+        responseDueDate: today,
+        status: 'SENT',
+        reason: '',
+      },
+    },
+  ])
+  await start()
+  openDetail()
+  move()
+  const dialog = screen.getByRole('dialog', { name: '단계 변경 확인' })
+  expect(dialog).toHaveTextContent('오퍼 수락 기록이 없습니다.')
+  fireEvent.click(within(dialog).getByRole('button', { name: '확인' }))
+  expect(within(dialog).getByRole('alert')).toHaveTextContent('진행 사유')
+  expect(loadApplicants()[0].stage).toBe('OFFER')
+  change(dialog, '미완료 업무 확인 및 진행 사유', '유선으로 수락 확인, 서면 회신 대기')
+  fireEvent.click(within(dialog).getByRole('button', { name: '확인' }))
+  await waitFor(() => expect(loadApplicants()[0].stage).toBe('HIRED'))
+  expect(loadApplicants()[0].timeline?.at(-1)).toMatchObject({
+    reason: '유선으로 수락 확인, 서면 회신 대기',
+  })
+
+  // The start date cannot be saved yet, and the block has the form that records the acceptance.
+  expect(await screen.findByRole('button', { name: '오퍼 관리' })).toBeVisible()
+  expect(openForm('입사 관리')).toHaveTextContent('오퍼 수락(미완료)')
+  const offerForm = openForm('오퍼 관리')
+  change(offerForm, '오퍼 상태', 'ACCEPTED')
+  save(offerForm, '오퍼 관리')
+  await within(offerForm).findByRole('status')
+  await waitFor(() => expect(screen.queryByRole('button', { name: '오퍼 관리' })).toBeNull())
+  const startForm = openForm('입사 관리')
+  expect(startForm).toHaveTextContent('오퍼 수락(완료)')
+  change(startForm, '입사 예정일', today)
+  save(startForm, '입사 관리')
+  await within(startForm).findByRole('status')
+  expect(loadApplicants()[0].employment).toMatchObject({ plannedStartDate: today, active: true })
+})
 test('surfaces the shared API guard when withdrawing an actually employed applicant', async () => {
   const today = getLocalDateString()
   saveApplicants([
@@ -422,7 +469,7 @@ test('surfaces the shared API guard when withdrawing an actually employed applic
   expect(loadApplicants()[0].lifecycle).not.toBe('WITHDRAWN')
   expect(loadApplicants()[0].employment?.actualStartDate).toBe(today)
   pickMenu('단계 정정')
-  expect(screen.queryByRole('dialog', { name: '단계 수정 확인' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('dialog', { name: '단계 정정 확인' })).not.toBeInTheDocument()
   expect(
     await screen.findByText('실제 입사 후에는 전형 단계를 변경할 수 없습니다.'),
   ).toBeInTheDocument()
@@ -491,11 +538,11 @@ test('clears only the appended note after save and avoids a duplicate on repeat 
   openDetail()
   const form = openForm('담당 업무 편집')
   change(form, '새 메모', '한 번만 기록할 메모')
-  change(form, '다음 할 일', '유지할 업무')
+  change(form, '업무 기한', '2026-10-30')
   save(form, '담당 업무 편집')
   await within(form).findByText('저장했습니다.')
   expect(within(form).getByLabelText('새 메모')).toHaveValue('')
-  expect(within(form).getByLabelText('다음 할 일')).toHaveValue('유지할 업무')
+  expect(within(form).getByLabelText('업무 기한')).toHaveValue('2026-10-30')
   save(form, '담당 업무 편집')
   await within(form).findByText('저장했습니다.')
   expect(
@@ -1289,13 +1336,8 @@ test('Form sync R5: a memo saved after a stage change does not restore the previ
   openDetail()
   let form = openForm('담당 업무 편집')
   change(form, '업무 기한', '2026-10-30')
-  change(form, '다음 할 일', '서류 보완')
   save(form, '담당 업무 편집')
-  await waitFor(
-    () =>
-      expect(loadApplicants()[0]).toMatchObject({ dueDate: '2026-10-30', nextAction: '서류 보완' }),
-    { timeout: 4000 },
-  )
+  await waitFor(() => expect(loadApplicants()[0].dueDate).toBe('2026-10-30'), { timeout: 4000 })
   move()
   const dialog = screen.getByRole('dialog', { name: '단계 변경 확인' })
   change(dialog, '미완료 업무 확인 및 진행 사유', '면접에서 확인')
@@ -1319,13 +1361,8 @@ test('Form sync R6: a reopened memo draft does not restore work fields changed b
   openDetail()
   let form = openForm('담당 업무 편집')
   change(form, '업무 기한', '2026-10-30')
-  change(form, '다음 할 일', '서류 보완')
   save(form, '담당 업무 편집')
-  await waitFor(
-    () =>
-      expect(loadApplicants()[0]).toMatchObject({ dueDate: '2026-10-30', nextAction: '서류 보완' }),
-    { timeout: 4000 },
-  )
+  await waitFor(() => expect(loadApplicants()[0].dueDate).toBe('2026-10-30'), { timeout: 4000 })
   change(form, '새 메모', '메모 초안')
   // The move starts in the panel; the draft is reopened after it.
   move()
@@ -1338,7 +1375,6 @@ test('Form sync R6: a reopened memo draft does not restore work fields changed b
   openDetail()
   form = openForm('담당 업무 편집')
   expect(within(form).getByLabelText('새 메모')).toHaveValue('메모 초안')
-  expect(within(form).getByLabelText('다음 할 일')).toHaveValue(stored.nextAction)
   expect(within(form).getByLabelText('업무 기한')).toHaveValue(stored.dueDate ?? '')
 })
 test('Form sync R9: a today row names the work to do and keeps the interview under it', async () => {
@@ -1462,4 +1498,251 @@ test('Form sync R11: a today row with a missed date shows how late the oldest on
   expect(table.getByRole('rowheader', { name: /^지연/ })).toHaveTextContent('지연1')
   expect(table.getByRole('row', { name: /김민지/ })).toHaveTextContent(`${days}일 지연`)
   expect(table.queryByRole('rowheader', { name: /^오늘/ })).toBeNull()
+})
+// The applicants are in the cache; from here on their refetch fails until the handlers are reset.
+const failApplicantsRefetch = async (queryClient: QueryClient) => {
+  server.use(
+    http.get('*/api/applicants', () => HttpResponse.json({ message: 'fail' }, { status: 503 })),
+  )
+  await act(async () => {
+    await queryClient.refetchQueries({ queryKey: applicantsQueryKey })
+    await new Promise((resolve) => setTimeout(resolve))
+  })
+  expect(queryClient.getQueryState(applicantsQueryKey)?.status).toBe('error')
+}
+test('issue #51 4-1: a failed refetch of applicants keeps the screen and the open position panel under a notice, and its retry keeps them too', async () => {
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  render(
+    <QueryClientProvider client={queryClient}>
+      <App />
+    </QueryClientProvider>,
+  )
+  await screen.findByRole('heading', { name: /^지원자 \d/ })
+  const nav = within(screen.getByRole('navigation', { name: '주 메뉴' }))
+  fireEvent.click(nav.getByRole('button', { name: /^포지션/ }))
+  const { title } = SEED_POSITIONS[0]!
+  fireEvent.click(await screen.findByRole('button', { name: `${title} 수정` }))
+  change(screen.getByRole('dialog', { name: title }), '목표 인원', '5')
+  await failApplicantsRefetch(queryClient)
+  // The list it already has stays: the table, the counts of the tabs and the panel with what was typed.
+  const typed = () =>
+    within(screen.getByRole('dialog', { name: title })).getByLabelText('목표 인원')
+  const kept = () => {
+    expect(screen.getByRole('table', { name: '포지션 목록' })).toBeInTheDocument()
+    expect(nav.getByRole('button', { name: /^지원자/ })).toHaveTextContent('1명')
+    expect(typed()).toHaveValue(5)
+  }
+  expect(screen.getByRole('alert')).toHaveTextContent(/^불러오기 실패다시 시도$/)
+  kept()
+  // The retry runs over the same screen; a success takes the notice away.
+  server.resetHandlers()
+  setMockApiTestConfig({ delayMs: 60, failureRate: 0 })
+  const retry = within(screen.getByRole('alert')).getByRole('button', { name: '다시 시도' })
+  fireEvent.click(retry)
+  await waitFor(() => expect(retry).toBeDisabled())
+  expect(screen.getByRole('alert')).toHaveAttribute('aria-busy', 'true')
+  kept()
+  await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument())
+  kept()
+})
+test('issue #51 4-1: every tab keeps its screen after a failed refetch of applicants, and the open detail stays', async () => {
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  render(
+    <QueryClientProvider client={queryClient}>
+      <App />
+    </QueryClientProvider>,
+  )
+  await screen.findByRole('heading', { name: /^지원자 \d/ })
+  openDetail()
+  await failApplicantsRefetch(queryClient)
+  expect(screen.getByRole('dialog', { name: '김민지' })).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: '상세 패널 닫기' }))
+  const nav = within(screen.getByRole('navigation', { name: '주 메뉴' }))
+  // The tab and the heading its screen is under.
+  for (const [tab, heading] of [
+    [/^지원자/, 'applicants-heading'],
+    [/^오늘 할 일/, 'today-heading'],
+    [/^캘린더/, 'calendar-heading'],
+    [/^포지션/, 'positions-heading'],
+    [/^리포트/, 'insights-heading'],
+    [/^보관·인재풀/, 'archive-heading'],
+  ] as const) {
+    fireEvent.click(nav.getByRole('button', { name: tab }))
+    await waitFor(() => expect(document.getElementById(heading)).toBeInTheDocument())
+    expect(screen.getByRole('alert')).toHaveTextContent(/^불러오기 실패다시 시도$/)
+  }
+})
+const goBack = async () => {
+  const popped = new Promise((resolve) =>
+    window.addEventListener('popstate', resolve, { once: true }),
+  )
+  window.history.back()
+  await popped
+}
+test('issue #51 4-2: closing the detail takes its place in the history, so back does not open it again', async () => {
+  window.history.replaceState(null, '', '?e2eHistory=anchor')
+  await start()
+  openDetail()
+  expect(new URLSearchParams(window.location.search).get('applicant')).toBe('applicant-001')
+  fireEvent.click(screen.getByRole('button', { name: '상세 패널 닫기' }))
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+  expect(new URLSearchParams(window.location.search).has('applicant')).toBe(false)
+  await goBack()
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  expect(new URLSearchParams(window.location.search).has('applicant')).toBe(false)
+  // Open, back closes it and forward opens it again, as before.
+  openDetail()
+  await goBack()
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+  const forward = new Promise((resolve) =>
+    window.addEventListener('popstate', resolve, { once: true }),
+  )
+  window.history.forward()
+  await forward
+  expect(await screen.findByRole('dialog', { name: '김민지' })).toBeInTheDocument()
+})
+test('issue #51 4-2: a detail closed by deleting its applicant leaves no way back to the deleted one', async () => {
+  const [a, b] = createSeedApplicants(2, '2026-10-07')
+  saveApplicants([
+    { ...a!, stage: 'REJECTED', archivedAt: '2026-10-07T00:00:00.000Z', followUps: [] },
+    b!,
+  ])
+  await start()
+  fireEvent.click(
+    within(screen.getByRole('navigation', { name: '주 메뉴' })).getByRole('button', {
+      name: /^보관·인재풀/,
+    }),
+  )
+  fireEvent.click(
+    within(screen.getByRole('table', { name: '보관·인재풀' })).getByRole('row', {
+      name: new RegExp(a!.name),
+    }),
+  )
+  expect(new URLSearchParams(window.location.search).get('applicant')).toBe(a!.id)
+  const form = openForm('지원 건 삭제')
+  change(form, '삭제할 지원 건 ID 확인', a!.id)
+  change(form, '삭제 사유', '보존 기한 만료')
+  save(form, '지원 건 삭제')
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+  expect(loadApplicants().some(({ id }) => id === a!.id)).toBe(false)
+  await goBack()
+  expect(new URLSearchParams(window.location.search).has('applicant')).toBe(false)
+})
+
+test('issue #51 5-1: a saved intake leaves every field and its draft empty, the window opens again without the word of that save, and what was not saved stays', async () => {
+  await start()
+  const draft = 'recruitment-operation-draft:v3:intake:지원 접수'
+  const form = openForm('지원 접수')
+  // 김민지 applies again, to another position, linked to the application there is.
+  change(form, '지원자 이름', '김민지')
+  change(form, '지원자 이메일', 'applicant1@example.com')
+  change(form, '지원자 연락처', '010-2345-6789')
+  change(form, '접수 경로', '사내 추천')
+  change(form, '접수 포지션', 'position-backend')
+  change(form, '기존 지원 내역 연결', 'applicant-001')
+  expect(sessionStorage.getItem(draft)).not.toBeNull()
+  save(form, '지원 접수')
+  await within(form).findByText('저장했습니다.')
+  expect(loadApplicants()).toHaveLength(2)
+  for (const label of [
+    '지원자 이름',
+    '지원자 이메일',
+    '지원자 연락처',
+    '접수 경로',
+    '접수 포지션',
+    '기존 지원 내역 연결',
+  ])
+    expect(within(form).getByLabelText(label), label).toHaveValue('')
+  expect(sessionStorage.getItem(draft)).toBeNull()
+  const close = () => fireEvent.click(screen.getByRole('button', { name: '접수 창 닫기' }))
+  close()
+  expect(within(openForm('지원 접수')).queryByText('저장했습니다.')).not.toBeInTheDocument()
+  // Typed and not saved: still there the next time, as before.
+  change(form, '지원자 이름', '오세훈')
+  close()
+  expect(within(openForm('지원 접수')).getByLabelText('지원자 이름')).toHaveValue('오세훈')
+})
+
+test('issue #51 5-5: the archive table leaves 종료 단계 empty for a talent-pool applicant still in progress', async () => {
+  const [applicant] = createSeedApplicants(1, '2026-10-07')
+  saveApplicants([{ ...applicant, talentPool: true }])
+  await start()
+  fireEvent.click(screen.getByRole('button', { name: /^보관·인재풀/ }))
+  const row = within(screen.getByRole('table', { name: '보관·인재풀' }))
+    .getByText(applicant.name)
+    .closest('tr')!
+  // 지원자, 포지션, 종료 단계, 담당자, 재연락: the empty ones read as the table's own dash.
+  const cells = within(row).getAllByRole('cell')
+  expect(cells).toHaveLength(5)
+  expect(cells[2]).toHaveTextContent(/^–$/)
+  expect(cells[4]).toHaveTextContent(/^–$/)
+})
+
+test('issue #51 5-6: a today row that is a follow-up opens its form on that follow-up, ready to be completed', async () => {
+  const base = createSeedApplicants(1, '2026-10-07')[0]!
+  saveApplicants([
+    {
+      ...base,
+      followUps: [
+        { id: 'task-0', label: '결과 통보', dueDate: '2026-09-20', done: true },
+        { id: 'task-2', label: '서류 보관', dueDate: '2026-10-03', done: false },
+        { id: 'task-1', label: '서류 보완 요청', dueDate: '2026-10-01', done: false },
+      ],
+    },
+  ])
+  await start()
+  fireEvent.click(
+    within(screen.getByRole('navigation', { name: '주 메뉴' })).getByRole('button', {
+      name: /^오늘 할 일/,
+    }),
+  )
+  fireEvent.click(screen.getByRole('button', { name: /^후속 업무 처리:/ }))
+  const form = await screen.findByRole('form', { name: '후속 업무 관리' })
+  expect(within(form).getByLabelText('편집할 업무')).toHaveValue('task-1')
+  expect(within(form).getByLabelText('후속 업무')).toHaveValue('서류 보완 요청')
+  change(form, '완료 상태', 'true')
+  save(form, '후속 업무 관리')
+  await waitFor(() =>
+    expect(loadApplicants()[0].followUps!.map(({ id, done }) => [id, done])).toEqual([
+      ['task-0', true],
+      ['task-2', false],
+      ['task-1', true],
+    ]),
+  )
+  // Closed and opened again from the row, which now names the next one: the form follows, not the one it saved last.
+  fireEvent.click(screen.getByRole('button', { name: '상세 패널 닫기' }))
+  fireEvent.click(await screen.findByRole('button', { name: /^후속 업무 처리:/ }))
+  const again = await screen.findByRole('form', { name: '후속 업무 관리' })
+  expect(within(again).getByLabelText('편집할 업무')).toHaveValue('task-2')
+})
+
+test('issue #51 6-1, 6-4: 기록 of the detail gets one row for a saved contact, and a position change reads the names of the positions', async () => {
+  await start()
+  openDetail()
+  const rows = () =>
+    within(screen.getByText(/^기록 \d+$/, { selector: 'summary' }).closest('details')!)
+      .getAllByRole('listitem')
+      .map((row) => row.textContent)
+  const before = rows().length
+  const contact = openForm('연락 기록')
+  change(contact, '연락 채널', '전화')
+  change(contact, '연락 날짜', getLocalDateString())
+  change(contact, '연락 내용', '면접 일정 안내')
+  change(contact, '실행 여부', 'DONE')
+  change(contact, '응답', '10일 오후 가능')
+  save(contact, '연락 기록')
+  await waitFor(() => expect(loadApplicants()[0].contacts).toHaveLength(1))
+  await waitFor(() => expect(rows()).toHaveLength(before + 1))
+  expect(rows()[0]).toContain('전화 · 실행 완료 · 면접 일정 안내 · 응답 10일 오후 가능')
+  expect(rows().filter((text) => text!.includes('면접 일정 안내'))).toHaveLength(1)
+  expect(screen.getByText(`기록 ${before + 1}`, { selector: 'summary' })).toBeInTheDocument()
+
+  const transfer = openForm('포지션 배정 변경')
+  change(transfer, '배정 포지션', 'position-backend')
+  change(transfer, '배정 변경 사유', '직무 재배정')
+  save(transfer, '포지션 배정 변경')
+  await waitFor(() => expect(loadApplicants()[0].positionId).toBe('position-backend'))
+  await waitFor(() => expect(rows()).toHaveLength(before + 2))
+  expect(rows()[0]).toContain('포지션 변경 프론트엔드 개발자 → 백엔드 개발자 · 직무 재배정')
+  for (const text of rows()) expect(text).not.toMatch(/position-|applicant-/)
 })

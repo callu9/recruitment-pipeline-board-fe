@@ -1,7 +1,7 @@
 import { formatWorkspaceDate } from '../model/workspaceSelectors'
 import { Input } from '@/components/ui/input'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
-import { EVALUATION_TYPE_LABELS, EVALUATION_STATUS_LABELS } from '../model/stages'
+import { EVALUATION_TYPE_LABELS, EVALUATION_STATUS_LABELS, hasAcceptedOffer } from '../model/stages'
 import { Button } from '@/components/ui/button'
 import { ChevronDownIcon } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
@@ -20,6 +20,7 @@ import {
   operationDraftKey,
   type ApplicantOperation,
 } from '../model/operations'
+import { getApplicantWork, getPlanEvaluation } from '../model/applicantWork'
 import styles from '../../../App.module.css'
 
 /** A form that edits one stored record chosen in a select; '' in that select means a new record. */
@@ -31,7 +32,7 @@ export interface RecordSelection<T> {
   savedId?: (operation: T) => string | undefined
   /** Whether the records' source has loaded; a missing record then means it was removed, not that it is still loading. Defaults to true. */
   loaded?: () => boolean
-  /** The record selected when there is no draft, if the select has no '' (new record) option. */
+  /** The record the form opens on while nothing typed is waiting: the one its work is about, '' for none. */
   initial?: () => string
   /** Fields that the selected record does not allow editing here. */
   locked?: (id: string) => string[]
@@ -91,7 +92,10 @@ export function OperationForm<T>({
   stored,
   onOpen,
   sheet,
+  shown = true,
 }: {
+  /** The form is on the screen; one kept mounted behind another form is not. */
+  shown?: boolean
   /** The form was unfolded, by its own title or from outside. */
   onOpen?: () => void
   /** The form is the body of a side panel, not a folding section: its fields scroll over a foot with the error and a button named `submit`. `onSaved` runs when a save of this record succeeded, also one sent by this panel before it was closed and opened again. */
@@ -191,6 +195,20 @@ export function OperationForm<T>({
         pendingSelects.current[name] = value
     }
   }, [key, fill])
+  // On the screen, the form is on the record its work is about, unless the user picked one or typed. A draft holding only the selection is the record saved last, not unsaved input.
+  useEffect(() => {
+    const opened =
+      shown && !waiting.current && !dirty.current.size && selectionRef.current?.initial?.()
+    if (opened && opened !== selected.current && !fill(opened, {}))
+      waiting.current = { id: opened, draft: {} }
+  }, [shown, fill])
+  // A window that keeps its forms while closed (intake) opens again without the word of the last save.
+  useEffect(() => {
+    const dialog = ref.current?.closest('dialog')
+    const closed = () => setSaved(false)
+    dialog?.addEventListener('close', closed)
+    return () => dialog?.removeEventListener('close', closed)
+  }, [])
   const storedKey = JSON.stringify(stored ?? null)
   useEffect(() => {
     syncStored()
@@ -210,10 +228,7 @@ export function OperationForm<T>({
     let cleared = false
     for (const name of result.clear) {
       const field = ref.current?.elements.namedItem(name)
-      if (
-        (field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement) &&
-        field.value
-      ) {
+      if (isField(field) && field.value) {
         field.value = ''
         cleared = true
       }
@@ -348,8 +363,7 @@ export function OperationForm<T>({
             } else {
               for (const name of clearAfterSave) {
                 const field = formElement.elements.namedItem(name)
-                if (field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement)
-                  field.value = ''
+                if (isField(field)) field.value = ''
               }
               // Only this form's own draft key changes: a late response never touches another applicant's or form's fields.
               const savedId = selection?.savedId?.(operation)
@@ -403,7 +417,10 @@ export function ApplicantOperations({
   open,
   onOpen,
   children,
+  today,
 }: {
+  /** The day the work to do is read for; the forms that open on that work use it. */
+  today?: string
   /** The one form shown: picked from the block, the ⋯ menu or a shortcut. The others stay mounted but hidden, so a draft or a save in flight survives. */
   open?: string | null
   /** A form unfolded by its own title: the contact form in 기록 becomes the one open form this way. */
@@ -440,6 +457,7 @@ export function ApplicantOperations({
           selection={selection}
           stored={stored}
           onOpen={() => onOpen?.(title)}
+          shown={contact || open === title}
         >
           {children}
         </OperationForm>
@@ -485,7 +503,7 @@ export function ApplicantOperations({
   }
   const evaluationSelection: RecordSelection<ApplicantOperation> = {
     field: 'evaluationId',
-    initial: () => latest().evaluations?.[0]?.id ?? '',
+    initial: () => getPlanEvaluation(latest())?.id ?? '',
     values: (id) => {
       if (!id) return { reviewer: actor, dueDate: '' }
       const evaluation = latest().evaluations?.find((item) => item.id === id)
@@ -496,6 +514,10 @@ export function ApplicantOperations({
   }
   const taskSelection: RecordSelection<ApplicantOperation> = {
     field: 'id',
+    initial: () => {
+      const work = getApplicantWork(latest(), today)
+      return (work?.target === '후속 업무 관리' && work.taskId) || ''
+    },
     values: (id) => {
       if (!id) return { label: '', dueDate: '', done: 'false', base: '' }
       const task = latest().followUps?.find((item) => item.id === id)
@@ -604,7 +626,7 @@ export function ApplicantOperations({
             <Input name="currentCompany" defaultValue={applicant.currentCompany} />
           </label>
           <label>
-            희망 연봉
+            희망 연봉 (만 원)
             <Input
               name="desiredSalary"
               type="number"
@@ -638,7 +660,8 @@ export function ApplicantOperations({
           kind: 'work',
           owner: text(data, 'owner') as ApplicantOwner,
           dueDate: text(data, 'dueDate'),
-          nextAction: text(data, 'nextAction'),
+          // The work to do follows the state of the process; what is stored travels as it is.
+          nextAction: applicant.nextAction ?? '',
           note: text(data, 'note'),
         }),
         <>
@@ -655,10 +678,6 @@ export function ApplicantOperations({
             <Input name="dueDate" type="date" defaultValue={applicant.dueDate} />
           </label>
           <label>
-            다음 할 일
-            <Input name="nextAction" defaultValue={applicant.nextAction} />
-          </label>
-          <label>
             새 메모
             <textarea name="note" />
           </label>
@@ -668,7 +687,6 @@ export function ApplicantOperations({
         {
           owner: applicant.owner ?? actor,
           dueDate: applicant.dueDate ?? '',
-          nextAction: applicant.nextAction ?? '',
         },
       )}
       {form(
@@ -780,7 +798,8 @@ export function ApplicantOperations({
               {applicant.evaluations?.map((evaluation) => (
                 <NativeSelectOption key={evaluation.id} value={evaluation.id}>
                   {EVALUATION_TYPE_LABELS[evaluation.type]} · {evaluation.round ?? 1}회차 ·{' '}
-                  {EVALUATION_STATUS_LABELS[evaluation.status]} · {evaluation.id}
+                  {EVALUATION_STATUS_LABELS[evaluation.status]} ·{' '}
+                  {formatWorkspaceDate(evaluation.dueDate)}
                 </NativeSelectOption>
               ))}
             </NativeSelect>
@@ -969,7 +988,7 @@ export function ApplicantOperations({
         <>
           <p>
             회사 최종 합격({applicant.stage === 'HIRED' ? '완료' : '미완료'}) · 오퍼 수락(
-            {applicant.offer?.status === 'ACCEPTED' ? '완료' : '미완료'})
+            {hasAcceptedOffer(applicant) ? '완료' : '미완료'})
           </p>
           <label>
             입사 예정일
@@ -1087,7 +1106,9 @@ export function ApplicantOperations({
           <label>
             기록 보관
             <NativeSelect name="archived" defaultValue={applicant.archivedAt ? 'true' : 'false'}>
-              <NativeSelectOption value="false">활성 목록으로 복원</NativeSelectOption>
+              <NativeSelectOption value="false">
+                {applicant.archivedAt ? '활성 목록으로 복원' : '보관 안 함'}
+              </NativeSelectOption>
               <NativeSelectOption value="true">종료 기록 보관</NativeSelectOption>
             </NativeSelect>
           </label>

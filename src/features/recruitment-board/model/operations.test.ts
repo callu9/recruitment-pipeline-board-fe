@@ -3,11 +3,15 @@ import { createSeedApplicants, SEED_POSITIONS } from '../../../mocks/seedApplica
 import {
   applyApplicantOperation,
   contactVersion,
+  createApplication,
   getAssignmentStatus,
   withCurrentAssignmentChecks,
   getRequirements,
   getTransitionIssues,
   isValidEvaluation,
+  parseIntakeList,
+  requiredText,
+  toIntakeList,
 } from './operations'
 import {
   applyStageTransition,
@@ -20,7 +24,8 @@ import {
   getMissingEvaluations,
   getTodayActionableApplicants,
 } from './workspaceSelectors'
-import type { Applicant } from './applicant.types'
+import type { Applicant, ApplicantStage } from './applicant.types'
+import { getApplicantWork } from './applicantWork'
 
 const source = () => createSeedApplicants(2, '2026-10-07')[1]!
 test('saves schedule revisions and excludes cancelled work', () => {
@@ -1885,4 +1890,419 @@ test('Form sync R11: completing a talent-pool re-contact moves the reconnect dat
     '2026-10-05',
   )
   expect(early.reconnectDate).toBe('2026-10-10')
+})
+
+const SEED_DAY = '2026-12-28'
+const seeded = (name: string) =>
+  createSeedApplicants(30, SEED_DAY).find((applicant) => applicant.name === name)!
+const interviewOn = (date: string, status: NonNullable<Applicant['schedule']>['status']) => ({
+  date,
+  startTime: '15:00',
+  endTime: '16:00',
+  format: 'VIDEO' as const,
+  interviewer: '박민지',
+  status,
+  round: 1,
+})
+
+test('issue #51 1-2: saving a new date for the work of the stage clears the work due date entered before it', () => {
+  // 최현우: 처우협의, the offer to prepare was due two days before.
+  const offerLate = seeded('최현우')
+  expect(getWorkDueDates(offerLate)).toEqual(['2026-12-26'])
+  const offer = {
+    kind: 'offer' as const,
+    conditions: '연봉 6,200만 원 · 사이닝 보너스 300만 원',
+    proposedAt: SEED_DAY,
+    responseDueDate: '2027-01-05',
+    status: 'SENT' as const,
+    reason: '',
+  }
+  const sent = applyApplicantOperation(offerLate, offer, '박민지', SEED_DAY)
+  expect(sent.dueDate).toBeUndefined()
+  expect(getWorkDueDates(sent)).toEqual(['2027-01-05'])
+
+  // 김민지: 서류검토, the evaluation and the work were both due two days before.
+  const screenLate = seeded('김민지')
+  expect(getWorkDueDates(screenLate)).toEqual(['2026-12-26', '2026-12-26'])
+  const plan = {
+    kind: 'evaluation-plan' as const,
+    evaluationId: screenLate.evaluations![0]!.id,
+    reviewer: '김하나' as const,
+    dueDate: '2027-01-04',
+    reassess: false,
+    reason: '지원자 요청으로 포트폴리오 보완 후 검토',
+  }
+  const replanned = applyApplicantOperation(screenLate, plan, '김하나', SEED_DAY)
+  expect(replanned.dueDate).toBeUndefined()
+  expect(getWorkDueDates(replanned)).toEqual(['2027-01-04'])
+
+  // 윤도현: 면접 without an interview, the work due the next day.
+  const unscheduled = { ...seeded('윤도현'), dueDate: '2026-12-24' }
+  const schedule = { kind: 'schedule' as const, schedule: interviewOn('2027-01-06', 'PLANNED') }
+  const scheduled = applyApplicantOperation(unscheduled, schedule, '박민지', SEED_DAY)
+  expect(scheduled.dueDate).toBeUndefined()
+  expect(getWorkDueDates(scheduled)).toEqual(['2027-01-06'])
+
+  // A re-evaluation registered for the stage's evaluation is a new date for the stage's work too.
+  const written = seeded('조상우')
+  const reassessed = applyApplicantOperation(
+    written,
+    {
+      ...plan,
+      evaluationId: written.evaluations![0]!.id,
+      reviewer: '이서준',
+      reassess: true,
+      reason: '경력 기술서 보완본 접수',
+    },
+    '이서준',
+    SEED_DAY,
+  )
+  expect(reassessed.dueDate).toBeUndefined()
+  expect(getWorkDueDates(reassessed)).toEqual(['2027-01-04'])
+
+  // What is saved for another stage leaves the date of this stage's work alone.
+  const interviewing = seeded('양혜진')
+  expect(interviewing.dueDate).toBe('2026-12-30')
+  expect(applyApplicantOperation(interviewing, offer, '박민지', SEED_DAY).dueDate).toBe(
+    '2026-12-30',
+  )
+  expect(
+    applyApplicantOperation(
+      interviewing,
+      {
+        ...plan,
+        evaluationId: interviewing.evaluations![0]!.id,
+        reviewer: '박민지',
+        reassess: true,
+      },
+      '박민지',
+      SEED_DAY,
+    ).dueDate,
+  ).toBe('2026-12-30')
+  expect(applyApplicantOperation(offerLate, schedule, '박민지', SEED_DAY).dueDate).toBe(
+    '2026-12-26',
+  )
+
+  // A work due date entered afterwards counts as before.
+  const reentered = applyApplicantOperation(
+    sent,
+    { kind: 'work', owner: '박민지', dueDate: '2026-12-27', nextAction: '', note: '' },
+    '박민지',
+    SEED_DAY,
+  )
+  expect(getWorkDueDates(reentered)).toEqual(['2026-12-27', '2027-01-05'])
+})
+
+test('issue #51 1-6: resuming in 면접 brings back an interview still planned for that day or later, and no other', () => {
+  // 양혜진: 면접, a video interview planned two days ahead.
+  const planned = seeded('양혜진')
+  const leave = (applicant: Applicant) =>
+    applyApplicantOperation(
+      applicant,
+      { kind: 'lifecycle', status: 'WITHDRAWN', reason: '다른 회사 입사 결정' },
+      '박민지',
+      SEED_DAY,
+    )
+  const resume = (applicant: Applicant, at = SEED_DAY) =>
+    applyApplicantOperation(
+      applicant,
+      { kind: 'lifecycle', status: 'ACTIVE', reason: '지원 의사 재확인' },
+      '박민지',
+      at,
+    )
+  const calendar = (applicant: Applicant) =>
+    getCalendarEvents([applicant]).map(({ date, label }) => `${date} ${label}`)
+  const withdrawn = leave(planned)
+  expect(withdrawn.schedule).toMatchObject({ date: '2026-12-30', active: false })
+  expect(calendar(withdrawn)).toEqual(['2026-12-28 종료 확인 통보'])
+
+  const resumed = resume(withdrawn)
+  expect(resumed.schedule).toEqual({ ...planned.schedule, active: true })
+  expect(calendar(resumed)).toEqual(['2026-12-30 평가 마감', '2026-12-30 화상 면접'])
+  expect(getApplicantWork(resumed, SEED_DAY)).toMatchObject({
+    label: '평가 작성',
+    dueDate: '2026-12-30',
+  })
+  // On the interview day itself, and a confirmed interview as well.
+  expect(resume(withdrawn, '2026-12-30').schedule?.active).toBe(true)
+  const confirmed = applyApplicantOperation(
+    planned,
+    { kind: 'schedule', schedule: interviewOn('2026-12-30', 'CONFIRMED') },
+    '박민지',
+    SEED_DAY,
+  )
+  expect(resume(leave(confirmed)).schedule).toMatchObject({ status: 'CONFIRMED', active: true })
+
+  // An interview already past is not brought back: a new one is to be registered, and its old date is not late work.
+  const late = resume(withdrawn, '2026-12-31')
+  expect(late.schedule?.active).toBe(false)
+  expect(getApplicantWork(late, '2026-12-31')).toMatchObject({ label: '면접 일정 등록' })
+  expect(getWorkDueDates(late)).toEqual([])
+  expect(calendar(late)).toEqual([])
+
+  // Cancelled, postponed, a no-show or held: closed before the withdrawal, closed after the resumption.
+  for (const status of ['CANCELLED', 'POSTPONED', 'NO_SHOW', 'COMPLETED'] as const) {
+    const closed = applyApplicantOperation(
+      planned,
+      { kind: 'schedule', schedule: interviewOn('2026-12-30', status) },
+      '박민지',
+      SEED_DAY,
+    )
+    const reopened = resume(leave(closed))
+    expect([status, reopened.schedule?.active]).toEqual([status, false])
+    expect(calendar(reopened).filter((line) => line.endsWith('면접'))).toEqual([])
+    if (status !== 'COMPLETED')
+      expect(getApplicantWork(reopened, SEED_DAY)).toMatchObject({ label: '면접 일정 등록' })
+  }
+
+  // On hold never closed the interview, so resuming changes nothing of it.
+  const held = applyApplicantOperation(
+    planned,
+    { kind: 'lifecycle', status: 'ON_HOLD', reason: '지원자 요청으로 2주 보류' },
+    '박민지',
+    SEED_DAY,
+  )
+  expect(resume(held).schedule).toEqual(planned.schedule)
+  // Another stage has no interview to bring back.
+  const offered = { ...planned, stage: 'OFFER' as const }
+  expect(resume(leave(offered)).schedule?.active).toBe(false)
+})
+
+test('issue #51 3-1: hiring from 처우협의 without a valid accepted offer warns, and nothing else does', () => {
+  // 최현우: 처우협의 with the offer still a draft.
+  const draft = seeded('최현우')
+  const warned = (applicant: Applicant, target: ApplicantStage = 'HIRED') =>
+    getTransitionIssues(applicant, target, SEED_POSITIONS).warnings.includes(
+      '오퍼 수락 기록이 없습니다.',
+    )
+  expect(getTransitionIssues(draft, 'HIRED', SEED_POSITIONS)).toEqual({
+    warnings: ['오퍼 수락 기록이 없습니다.'],
+    blockers: [],
+  })
+  expect(warned({ ...draft, offer: undefined })).toBe(true)
+  expect(warned({ ...draft, offer: { ...draft.offer!, status: 'SENT' } })).toBe(true)
+  const accepted = applyApplicantOperation(
+    draft,
+    { ...draft.offer!, kind: 'offer', status: 'ACCEPTED' },
+    '박민지',
+    SEED_DAY,
+  )
+  expect(warned(accepted)).toBe(false)
+  // An acceptance that a withdrawal ended does not count after the resumption.
+  const resumed = applyApplicantOperation(
+    applyApplicantOperation(
+      accepted,
+      { kind: 'lifecycle', status: 'WITHDRAWN', reason: '다른 회사 입사 결정' },
+      '박민지',
+      SEED_DAY,
+    ),
+    { kind: 'lifecycle', status: 'ACTIVE', reason: '지원 의사 재확인' },
+    '박민지',
+    SEED_DAY,
+  )
+  expect(resumed.offer).toMatchObject({ status: 'ACCEPTED', active: false })
+  expect(warned(resumed)).toBe(true)
+  // Only this move: a rejection from 처우협의 and a move out of another stage say nothing of the offer.
+  expect(warned(draft, 'REJECTED')).toBe(false)
+  expect(warned(seeded('양혜진'), 'OFFER')).toBe(false)
+})
+
+test('issue #51 5-2: a bulk import that is not a list of records is a format error, and what a record holds is not', () => {
+  const format = '지원자 데이터의 JSON 형식을 확인해 주세요.'
+  for (const text of [
+    '',
+    '이름,이메일',
+    '[{"name":"한지민"}',
+    '{}',
+    '{"name":"한지민"}',
+    '"한지민"',
+    '3',
+    'null',
+    '[null]',
+    '[1]',
+    '["한지민"]',
+    '[[]]',
+    '[{"name":"한지민"},null]',
+  ])
+    expect(() => parseIntakeList(text), text).toThrow(format)
+  // An empty list and a wrong value are for the checks that follow, with their own words.
+  expect(parseIntakeList('[]')).toEqual([])
+  expect(parseIntakeList('[{"name":1}]')).toEqual([{ name: 1 }])
+  // The mock server is sent the list already parsed.
+  for (const value of [undefined, null, {}, '한지민', 3, [null], [1], [[]]])
+    expect(() => toIntakeList(value), JSON.stringify(value)).toThrow(format)
+  expect(toIntakeList([{ name: '한지민' }])).toEqual([{ name: '한지민' }])
+})
+
+const SAVED_AT = '2026-12-28T09:00:00.000Z'
+/** Saves 보관·복원 as its form would: every field it did not change carries the stored value. */
+const archive = (
+  applicant: Applicant,
+  change: { archived?: boolean; talentPool?: boolean; reconnectDate?: string },
+) =>
+  applyApplicantOperation(
+    applicant,
+    {
+      kind: 'archive',
+      archived: Boolean(applicant.archivedAt),
+      talentPool: Boolean(applicant.talentPool),
+      reconnectDate: applicant.reconnectDate ?? '',
+      reason: '채용 마감',
+      ...change,
+    },
+    '김하나',
+    SAVED_AT,
+  )
+const recorded = (before: Applicant, after: Applicant) =>
+  after.timeline!.slice(before.timeline!.length).map(({ label }) => label)
+
+test('issue #51 5-3: 보관·복원 records only what it changed, joined with ·', () => {
+  // 신지훈: rejected and archived, outside the talent pool.
+  const archived = seeded('신지훈')
+  expect([archived.archivedAt !== undefined, Boolean(archived.talentPool)]).toEqual([true, false])
+  const pooled = archive(archived, { talentPool: true })
+  expect(recorded(archived, pooled)).toEqual(['인재풀 등록 · 채용 마감'])
+  // Nothing was archived again: the day it was archived stays.
+  expect(pooled.archivedAt).toBe(archived.archivedAt)
+  expect(
+    recorded(archived, archive(archived, { talentPool: true, reconnectDate: '2027-01-15' })),
+  ).toEqual(['인재풀 등록·재연락 예정일 변경 · 채용 마감'])
+  const restored = archive(archived, { archived: false })
+  expect(recorded(archived, restored)).toEqual(['복원 · 채용 마감'])
+  expect(restored.archivedAt).toBeUndefined()
+  expect(
+    recorded(
+      archived,
+      archive(archived, { archived: false, talentPool: true, reconnectDate: '2027-01-15' }),
+    ),
+  ).toEqual(['복원·인재풀 등록·재연락 예정일 변경 · 채용 마감'])
+  const again = archive(restored, { archived: true })
+  expect(recorded(restored, again)).toEqual(['보관 · 채용 마감'])
+  expect(again.archivedAt).toBe(SAVED_AT)
+  // Saved as it was: nothing happened, so nothing is recorded.
+  expect(archive(archived, {})).toEqual({ ...archived, talentPool: false, reconnectDate: '' })
+
+  // 강채원: archived, in the talent pool, to be contacted again on 12-27.
+  const pool = seeded('강채원')
+  expect([pool.talentPool, pool.reconnectDate]).toEqual([true, '2026-12-27'])
+  const moved = archive(pool, { reconnectDate: '2027-01-15' })
+  expect(recorded(pool, moved)).toEqual(['재연락 예정일 변경 · 채용 마감'])
+  expect(moved.reconnectDate).toBe('2027-01-15')
+  expect(recorded(pool, archive(pool, { reconnectDate: '' }))).toEqual([
+    '재연락 예정일 변경 · 채용 마감',
+  ])
+  expect(recorded(pool, archive(pool, { archived: false, talentPool: false }))).toEqual([
+    '복원·인재풀 해제 · 채용 마감',
+  ])
+})
+
+test('issue #51 5-4: a day to contact again is set only in the talent pool, and leaving the pool drops the one it had', () => {
+  const refused = '재연락 예정일은 인재풀에 등록해야 정할 수 있습니다.'
+  const archived = seeded('신지훈')
+  expect(() => archive(archived, { reconnectDate: '2027-01-15' })).toThrow(refused)
+  const pool = seeded('강채원')
+  // A new day while leaving the pool is refused too.
+  expect(() => archive(pool, { talentPool: false, reconnectDate: '2027-01-15' })).toThrow(refused)
+  // The day it already had, left in the form: the pool is left and the day goes with it.
+  const left = archive(pool, { talentPool: false })
+  expect(recorded(pool, left)).toEqual(['인재풀 해제 · 채용 마감'])
+  expect([left.talentPool, left.reconnectDate]).toEqual([false, ''])
+  // Registered with a day in one save.
+  expect(archive(archived, { talentPool: true, reconnectDate: '2027-01-15' })).toMatchObject({
+    talentPool: true,
+    reconnectDate: '2027-01-15',
+  })
+  // A day kept from before this rule, outside the pool: saving the form as it is clears it.
+  const stale = { ...archived, reconnectDate: '2026-12-20' }
+  expect(archive(stale, {}).reconnectDate).toBe('')
+  expect(recorded(stale, archive(stale, {}))).toEqual([])
+})
+
+test('issue #51 6-1: a position change and a re-application are recorded with position names, and a refusal names no application', () => {
+  // 김민지 applied for 프론트엔드 개발자.
+  const applicant = seeded('김민지')
+  expect(applicant.positionId).toBe('position-frontend')
+  const transfer = (from: Applicant) =>
+    applyApplicantOperation(
+      from,
+      { kind: 'transfer', positionId: 'position-backend', reason: '직무 재배정' },
+      '김하나',
+      SAVED_AT,
+      SEED_POSITIONS,
+    )
+  expect(recorded(applicant, transfer(applicant))).toEqual([
+    '포지션 변경 프론트엔드 개발자 → 백엔드 개발자 · 직무 재배정',
+  ])
+  // No position before, or one that is not there any more: there is no name to give.
+  for (const positionId of [undefined, 'position-removed'])
+    expect(recorded(applicant, transfer({ ...applicant, positionId }))).toEqual([
+      '포지션 변경 미지정 → 백엔드 개발자 · 직무 재배정',
+    ])
+
+  const apply = (input: { email?: string; linkedApplicationId?: string }) =>
+    createApplication(
+      {
+        name: '김민지',
+        email: applicant.email,
+        phone: '010-2345-6789',
+        source: '직접 지원',
+        positionId: 'position-backend',
+        ...input,
+      },
+      [applicant],
+      SEED_POSITIONS,
+      '김하나',
+      'application-2',
+      SAVED_AT,
+    )
+  // Linked to the earlier application: the record names the position that one was for.
+  expect(apply({ linkedApplicationId: applicant.id }).timeline![0]!.label).toBe(
+    '지원 · 직접 지원 · 이전 지원 프론트엔드 개발자',
+  )
+  expect(apply({ email: 'minji.kim2@example.com' }).timeline![0]!.label).toBe('지원 · 직접 지원')
+  // The same email without the link is refused in words that hold no ID.
+  expect(() => apply({})).toThrow(/^같은 이메일의 지원 내역을 확인하고 연결해 주세요\.$/)
+})
+
+test('issue #51 6-2: a missing value is asked for with 을 or 를 by the final consonant of its name', () => {
+  const asked = (label: string) => {
+    try {
+      requiredText(' ', label)
+    } catch (error) {
+      return (error as Error).message
+    }
+  }
+  // Every name the forms ask with.
+  const closed = [
+    '이름',
+    '이메일',
+    '연락 채널',
+    '연락 내용',
+    '오퍼 조건',
+    '면접관',
+    '포지션명',
+    '팀',
+  ]
+  const open = [
+    '연락처',
+    '접수 경로',
+    '평가 계획 변경 사유',
+    '거절 사유',
+    '상태 변경 사유',
+    '후속 업무',
+    '보관·복원 사유',
+    '삭제 사유',
+    '배정 변경 사유',
+  ]
+  expect(closed.map(asked)).toEqual(closed.map((label) => `${label}을 입력해 주세요.`))
+  expect(open.map(asked)).toEqual(open.map((label) => `${label}를 입력해 주세요.`))
+  // As a form meets it.
+  expect(() =>
+    applyApplicantOperation(
+      seeded('김민지'),
+      { kind: 'lifecycle', status: 'ON_HOLD', reason: '' },
+      '김하나',
+      SAVED_AT,
+    ),
+  ).toThrow('상태 변경 사유를 입력해 주세요.')
 })

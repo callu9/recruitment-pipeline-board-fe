@@ -4,8 +4,13 @@ import { Button } from '@/components/ui/button'
 import { useEffect, useRef, useState } from 'react'
 import styles from '../../../App.module.css'
 import { type ApplicantStage } from '../model/applicant.types'
-import { STAGES } from '../model/stages'
-import { stageLabel, type MoveDetails, type PendingConfirmation } from '../model/viewLabels'
+import { isTerminalStage, STAGES } from '../model/stages'
+import {
+  stageLabel,
+  stageWithDirection,
+  type MoveDetails,
+  type PendingConfirmation,
+} from '../model/viewLabels'
 
 export function StageConfirmationDialog({
   confirmation,
@@ -75,11 +80,11 @@ export function StageConfirmationDialog({
       }}
     >
       <form onSubmit={submit} noValidate>
-        <h2 id={titleId}>{confirmation.correction ? '단계 수정 확인' : '단계 변경 확인'}</h2>
+        <h2 id={titleId}>{confirmation.correction ? '단계 정정 확인' : '단계 변경 확인'}</h2>
         <p>
           <strong>{confirmation.applicant.name}</strong>님을{' '}
-          {stageLabel(confirmation.applicant.stage)}에서 {stageLabel(targetStage)}으로{' '}
-          {confirmation.correction ? '수정' : '변경'}할까요?
+          {stageLabel(confirmation.applicant.stage)}에서 {stageWithDirection(targetStage)}{' '}
+          {confirmation.correction ? '정정' : '변경'}할까요?
         </p>
         {confirmation.correction && (
           <label>
@@ -148,11 +153,14 @@ export function StageConfirmationDialog({
             {validationError}
           </p>
         )}
-        <p className={styles.muted}>
-          {confirmation.correction
-            ? '수정 내역은 기록에 남습니다.'
-            : '최종합격·불합격은 단계 수정으로만 되돌릴 수 있습니다.'}
-        </p>
+        {confirmation.correction ? (
+          <p className={styles.muted}>정정 내역은 기록에 남습니다.</p>
+        ) : (
+          // Only an end is hard to take back: the other moves can simply be made again.
+          isTerminalStage(targetStage) && (
+            <p className={styles.muted}>최종합격·불합격은 단계 정정으로만 되돌릴 수 있습니다.</p>
+          )
+        )}
         <div className={styles.dialogActions}>
           <Button type="button" variant="outline" onClick={() => dialogRef.current?.close()}>
             취소

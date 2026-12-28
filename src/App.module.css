@@ -113,13 +113,13 @@
 .detailPanel [data-slot='button'][data-size='default'],
 .detailPanel [data-slot='native-select'][data-size='default'],
 .detailPanel [data-slot='input'],
-.loadError [data-slot='button'] {
+.retry {
   height: var(--height-md);
   border-radius: var(--radius-md);
 }
 .pipeline [data-slot='button'][data-size='default'],
 .detailPanel [data-slot='button'][data-size='default'],
-.loadError [data-slot='button'] {
+.retry {
   gap: var(--space-1);
   padding-inline: var(--space-3);
 }
@@ -129,7 +129,7 @@
 }
 .pipeline [data-slot='button'][data-variant='outline'],
 .detailPanel [data-slot='button'][data-variant='outline'],
-.loadError [data-slot='button'] {
+.retry {
   border-color: var(--color-border-strong);
 }
 .pipeline [data-slot='button'][data-variant='ghost'],
@@ -2433,11 +2433,12 @@ textarea:focus-visible {
   .tabView .toolbar {
     flex-wrap: wrap;
   }
-  /* The archive's search takes a line of its own with the filter button, whose box opens leftwards from there. */
+  /* The archive's search takes a line of its own with the filter button. */
   .tabView .search {
     flex-basis: 200px;
   }
-  .tabView .filter .floating {
+  /* A filter button is in the right half of its bar here: its box opens leftwards, inside the page. */
+  .filter .floating {
     right: 0;
     left: auto;
   }

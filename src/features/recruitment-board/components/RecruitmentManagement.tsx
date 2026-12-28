@@ -16,7 +16,7 @@ import { positionsQueryKey } from '../api/usePositionsQuery'
 import { OperationForm } from './ApplicantOperations'
 import { Segments } from './Segments'
 import { getLocalDateString } from '../model/stages'
-import { personKey } from '../model/operations'
+import { parseIntakeList, positionTitle } from '../model/operations'
 import { POSITION_STATUS_LABELS } from '../model/viewLabels'
 import styles from '../../../App.module.css'
 
@@ -107,6 +107,8 @@ export function RecruitmentManagement({
         id="intake"
         title="지원 접수"
         pending={pending}
+        // The next applicant starts from an empty form.
+        clearAfterSave={['name', 'email', 'phone', 'source', 'positionId', 'linkedApplicationId']}
         save={(inputs: ApplicantIntake[]) => post({ inputs, actor })}
         build={(data) => [
           {
@@ -154,7 +156,8 @@ export function RecruitmentManagement({
             <NativeSelectOption value="">새 지원자</NativeSelectOption>
             {applicants.map((applicant) => (
               <NativeSelectOption key={applicant.id} value={applicant.id}>
-                {applicant.name} · {applicant.email} · {applicant.id} · {personKey(applicant)}
+                {applicant.name} · {applicant.email} ·{' '}
+                {positionTitle(positions, applicant.positionId)}
               </NativeSelectOption>
             ))}
           </NativeSelect>
@@ -169,7 +172,7 @@ export function RecruitmentManagement({
         title="지원 일괄 가져오기"
         pending={pending}
         save={(inputs: ApplicantIntake[]) => post({ inputs, actor })}
-        build={(data) => JSON.parse(text(data, 'json')) as ApplicantIntake[]}
+        build={(data) => parseIntakeList(text(data, 'json'))}
       >
         <label>
           지원자 데이터 (JSON)

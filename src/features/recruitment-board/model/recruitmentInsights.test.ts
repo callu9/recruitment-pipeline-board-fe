@@ -455,6 +455,62 @@ describe('position table', () => {
       ])
   })
 
+  test('issue #51 2: 진행 중 of the positions tab is the sum of the stage cells of the report, on hold counted and withdrawn or declined left out', () => {
+    const today = '2026-12-28'
+    const positions = createSeedPositions(today)
+    const seed = createSeedApplicants(30, today)
+    const change = (
+      name: string,
+      status: 'ON_HOLD' | 'WITHDRAWN' | 'OFFER_DECLINED',
+      reason: string,
+    ) =>
+      applyApplicantOperation(
+        seed.find((applicant) => applicant.name === name)!,
+        { kind: 'lifecycle', status, reason },
+        '김하나',
+        today,
+      )
+    const numbers = (applicants: Applicant[]) => {
+      const report = getPositionInsights(positions, applicants, today)
+      return getPositionRows(positions, applicants, today).map(({ id, title, activeCount }) => {
+        const cells = report.find((row) => row.id === id)!.stages.map(({ count }) => count)
+        expect([title, activeCount]).toEqual([title, cells[0]! + cells[1]! + cells[2]!])
+        return `${title} ${activeCount}`
+      })
+    }
+    expect(numbers(seed)).toEqual([
+      '데이터 분석가 3',
+      '프로덕트 디자이너 5',
+      '백엔드 개발자 4',
+      '프론트엔드 개발자 3',
+      '프로덕트 매니저 1',
+      'QA 엔지니어 4',
+    ])
+    // 임우진 (프로덕트 디자이너) on hold stays; 고민재 (프로덕트 디자이너) withdrawn and 홍나연 (백엔드 개발자) declining the offer leave.
+    const changed = seed.map((applicant) =>
+      applicant.name === '임우진'
+        ? change('임우진', 'ON_HOLD', '지원자 요청으로 2주 보류')
+        : applicant.name === '고민재'
+          ? change('고민재', 'WITHDRAWN', '다른 회사 입사 결정')
+          : applicant.name === '홍나연'
+            ? change('홍나연', 'OFFER_DECLINED', '처우 조건 불일치')
+            : applicant,
+    )
+    expect(numbers(changed)).toEqual([
+      '데이터 분석가 3',
+      '프로덕트 디자이너 4',
+      '백엔드 개발자 3',
+      '프론트엔드 개발자 3',
+      '프로덕트 매니저 1',
+      'QA 엔지니어 4',
+    ])
+    // Archived and then resumed is in neither count.
+    const archived = seed.map((applicant) =>
+      applicant.name === '임우진' ? { ...applicant, archivedAt: today } : applicant,
+    )
+    expect(numbers(archived)[1]).toBe('프로덕트 디자이너 4')
+  })
+
   test('fills a seat for each one hired, and every seat when more are hired than the goal', () => {
     const hired = (id: string): Applicant => ({ ...base, id, stage: 'HIRED' })
     const seats = (applicants: Applicant[]) => {

@@ -6,7 +6,9 @@ import {
   getAllowedNextStages,
   getCurrentStageEvaluation,
   getLocalDateString,
+  hasAcceptedOffer,
   isHired,
+  isInProgress,
   submitApplicantEvaluation,
 } from './stages'
 
@@ -339,4 +341,52 @@ test('counts as hired only an applicant in 최종합격 who has not withdrawn or
   // Another stage is not hired, whatever the lifecycle.
   for (const stage of ['DOCUMENT_REVIEW', 'INTERVIEW', 'OFFER', 'REJECTED'] as const)
     expect(isHired({ ...hired, stage })).toBe(false)
+})
+
+test('issue #51 2: in progress is every stage before a result, on hold included; withdrawn, declined, ended or archived is not', () => {
+  const screening = createSeedApplicants(1, '2026-12-28')[0]!
+  for (const stage of ['DOCUMENT_REVIEW', 'INTERVIEW', 'OFFER'] as const) {
+    expect(isInProgress({ ...screening, stage })).toBe(true)
+    expect(isInProgress({ ...screening, stage, lifecycle: 'ACTIVE' })).toBe(true)
+    // On hold is still in progress, as hasLeft says.
+    expect(isInProgress({ ...screening, stage, lifecycle: 'ON_HOLD' })).toBe(true)
+    expect(isInProgress({ ...screening, stage, lifecycle: 'WITHDRAWN' })).toBe(false)
+    expect(isInProgress({ ...screening, stage, lifecycle: 'OFFER_DECLINED' })).toBe(false)
+    expect(isInProgress({ ...screening, stage, archivedAt: '2026-12-20' })).toBe(false)
+  }
+  for (const stage of ['HIRED', 'REJECTED'] as const)
+    expect(isInProgress({ ...screening, stage })).toBe(false)
+})
+
+test('issue #51 3: an accepted offer is valid only while the application it was made in goes on', () => {
+  const offer = {
+    conditions: '연봉 6,200만 원',
+    proposedAt: '2026-12-20',
+    responseDueDate: '2026-12-27',
+    status: 'ACCEPTED' as const,
+    reason: '',
+  }
+  const offered = { ...createSeedApplicants(1, '2026-12-28')[0]!, stage: 'OFFER' as const, offer }
+  expect(hasAcceptedOffer(offered)).toBe(true)
+  expect(hasAcceptedOffer({ ...offered, stage: 'HIRED' })).toBe(true)
+  // Not accepted, not there, or ended with a withdrawal, a decline or a rejection.
+  expect(hasAcceptedOffer({ ...offered, offer: { ...offer, status: 'SENT' } })).toBe(false)
+  expect(hasAcceptedOffer({ ...offered, offer: undefined })).toBe(false)
+  expect(hasAcceptedOffer({ ...offered, offer: { ...offer, active: false } })).toBe(false)
+  expect(hasAcceptedOffer({ ...offered, lifecycle: 'WITHDRAWN' })).toBe(false)
+  expect(hasAcceptedOffer({ ...offered, stage: 'REJECTED' })).toBe(false)
+  expect(hasAcceptedOffer({ ...offered, archivedAt: '2026-12-28' })).toBe(false)
+})
+
+test('issue #51 6-3: a correction is recorded as 단계 정정, the word of its menu', () => {
+  const applicant = { ...createSeedApplicants(1, '2026-12-28')[0]!, stage: 'INTERVIEW' as const }
+  const label = (correction?: boolean) =>
+    applyStageTransition(applicant, 'DOCUMENT_REVIEW', '2026-12-28', {
+      actor: '김하나',
+      correction,
+    }).timeline!.at(-1)!.label
+  expect(label(true)).toBe('면접 → 서류검토 (단계 정정)')
+  expect(applyStageTransition(applicant, 'OFFER', '2026-12-28').timeline!.at(-1)!.label).toBe(
+    '면접 → 처우협의',
+  )
 })

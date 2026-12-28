@@ -15,10 +15,10 @@ import styles from '../../../App.module.css'
 import type { Applicant, ApplicantStage, Position } from '../model/applicant.types'
 import { getApplicantStatus, shortDate, type getPositionStrip } from '../model/applicantSelectors'
 import type { ApplicantLayout } from '../model/useWorkspaceNavigation'
+import { isInProgress } from '../model/stages'
 import { stageLabel } from '../model/viewLabels'
 import {
   EMPTY_FILTERS,
-  isRecruiting,
   type ApplicantPageSize,
   type paginateApplicants,
   type WorkspaceFilters,
@@ -196,7 +196,7 @@ export function ApplicantsView({
                 {
                   applicants.filter(
                     (applicant) =>
-                      isRecruiting(applicant) && (!filters.mine || applicant.owner === actor),
+                      isInProgress(applicant) && (!filters.mine || applicant.owner === actor),
                   ).length
                 }
               </span>

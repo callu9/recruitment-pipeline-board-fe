@@ -55,6 +55,10 @@ export const hasLeft = ({ lifecycle }: Applicant) =>
 /** Hired: in 최종합격 and not withdrawn or declined since. On hold still counts. Every count of the hired uses this. */
 export const isHired = (applicant: Applicant) => applicant.stage === 'HIRED' && !hasLeft(applicant)
 
+/** In progress: in a stage before a result, not withdrawn, declined or archived. On hold still counts. Every count and default listing of those in progress uses this; what can be done with an applicant is isRecruiting's to say. */
+export const isInProgress = (applicant: Applicant) =>
+  !applicant.archivedAt && !isTerminalStage(applicant.stage) && !hasLeft(applicant)
+
 export function hasActiveOffer(applicant: Applicant) {
   return (
     !applicant.archivedAt &&
@@ -64,12 +68,12 @@ export function hasActiveOffer(applicant: Applicant) {
   )
 }
 
+/** An accepted offer that still stands: one ended by a withdrawal, a decline or a rejection does not count, even after the application is resumed. */
+export const hasAcceptedOffer = (applicant: Applicant) =>
+  hasActiveOffer(applicant) && applicant.offer?.status === 'ACCEPTED'
+
 export function canRecordEmployment(applicant: Applicant) {
-  return (
-    hasActiveOffer(applicant) &&
-    applicant.stage === 'HIRED' &&
-    applicant.offer?.status === 'ACCEPTED'
-  )
+  return hasAcceptedOffer(applicant) && applicant.stage === 'HIRED'
 }
 
 export function getStageTransitionBlockers(applicant: Applicant, target: ApplicantStage) {
@@ -258,7 +262,7 @@ export function applyStageTransition(
       rejectionReason:
         targetStage === 'REJECTED' ? options.rejectionReason : applicant.rejectionReason,
       rejectionMemo: targetStage === 'REJECTED' ? options.rejectionMemo : applicant.rejectionMemo,
-      label: `${stageLabel(applicant.stage)} → ${stageLabel(targetStage)}${options.correction ? ' (단계 수정)' : ''}`,
+      label: `${stageLabel(applicant.stage)} → ${stageLabel(targetStage)}${options.correction ? ' (단계 정정)' : ''}`,
     },
   ]
   const nextAction =

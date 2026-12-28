@@ -21,6 +21,7 @@ import {
   retireRecruitmentWork,
   getCurrentStageEvaluation,
   getLocalDateString,
+  hasAcceptedOffer,
   STAGE_EVALUATION_TYPES,
   isTerminalStage,
 } from './stages'
@@ -102,8 +103,14 @@ export function validDate(value: unknown): value is string {
     new Date(`${value}T00:00:00Z`).toISOString().slice(0, 10) === value
   )
 }
+/** A position as a record or a list names it: by its title, never its ID. One that is not there has no name. */
+export const positionTitle = (positions: Position[], id?: string) =>
+  positions.find((position) => position.id === id)?.title ?? '미지정'
 export function requiredText(value: unknown, label: string): asserts value is string {
-  if (typeof value !== 'string' || !value.trim()) throw new Error(`${label}을 입력해 주세요.`)
+  if (typeof value === 'string' && value.trim()) return
+  // 을/를: 을 after a final consonant.
+  const closed = (label.charCodeAt(label.length - 1) - 0xac00) % 28 > 0
+  throw new Error(`${label}${closed ? '을' : '를'} 입력해 주세요.`)
 }
 export function applyApplicantOperation(
   applicant: Applicant,
@@ -221,6 +228,11 @@ export function applyApplicantOperation(
     return log(
       {
         ...applicant,
+        // A new date for the stage's own work replaces the work due date entered before it.
+        dueDate:
+          evaluation.type === STAGE_EVALUATION_TYPES[applicant.stage]
+            ? undefined
+            : applicant.dueDate,
         evaluations: operation.reassess
           ? [
               ...(applicant.evaluations ?? []),
@@ -321,6 +333,8 @@ export function applyApplicantOperation(
     const declined = operation.status === 'DECLINED'
     const updated: Applicant = {
       ...applicant,
+      // The offer's own dates replace the work due date entered before it.
+      dueDate: applicant.stage === 'OFFER' ? undefined : applicant.dueDate,
       offer: {
         conditions: operation.conditions.trim(),
         proposedAt: operation.proposedAt,
@@ -399,13 +413,22 @@ export function applyApplicantOperation(
         task.id.startsWith('lifecycle-result-') ? { ...task, active: false } : task,
       ),
     }
-    if (operation.status === 'ACTIVE')
+    if (operation.status === 'ACTIVE') {
       updated.evaluations = previous.evaluations?.map(({ resumeOnReactivation, ...evaluation }) =>
         evaluation.type === STAGE_EVALUATION_TYPES[previous.stage] &&
         (evaluation.active !== false || resumeOnReactivation === true)
           ? { ...evaluation, active: true }
           : evaluation,
       )
+      // As a return to 면접 by a stage move does, resuming reopens an interview still planned. One already past needs a new registration.
+      if (
+        previous.stage === 'INTERVIEW' &&
+        previous.schedule?.active === false &&
+        ['PLANNED', 'CONFIRMED'].includes(previous.schedule.status ?? 'PLANNED') &&
+        previous.schedule.date >= getLocalDateString(at)
+      )
+        updated.schedule = { ...previous.schedule, active: true }
+    }
     return log(
       ['WITHDRAWN', 'OFFER_DECLINED'].includes(operation.status)
         ? retireRecruitmentWork(updated, at)
@@ -515,6 +538,10 @@ export function applyApplicantOperation(
       (operation.reconnectDate && !validDate(operation.reconnectDate))
     )
       throw new Error('보관 입력을 확인해 주세요.')
+    const reconnected = applicant.reconnectDate ?? ''
+    // The day counts only in the talent pool: a new one is refused outside it, and the one it had goes when the pool is left.
+    if (!operation.talentPool && operation.reconnectDate && operation.reconnectDate !== reconnected)
+      throw new Error('재연락 예정일은 인재풀에 등록해야 정할 수 있습니다.')
     if (
       operation.archived &&
       !isTerminalStage(applicant.stage) &&
@@ -528,15 +555,23 @@ export function applyApplicantOperation(
       )
     )
       throw new Error('남은 결과 안내·인수인계 업무를 완료한 후 보관해 주세요.')
-    return log(
-      {
-        ...applicant,
-        archivedAt: operation.archived ? at : undefined,
-        talentPool: operation.talentPool,
-        reconnectDate: operation.reconnectDate,
-      },
-      `${operation.archived ? '보관' : '복원'} · ${operation.reason}`,
-    )
+    const reconnectDate = operation.talentPool ? operation.reconnectDate : ''
+    const changes = [
+      operation.archived !== Boolean(applicant.archivedAt) &&
+        (operation.archived ? '보관' : '복원'),
+      operation.talentPool !== Boolean(applicant.talentPool) &&
+        (operation.talentPool ? '인재풀 등록' : '인재풀 해제'),
+      operation.talentPool && reconnectDate !== reconnected && '재연락 예정일 변경',
+    ].filter(Boolean)
+    const updated = {
+      ...applicant,
+      // Archived already, it keeps the day it was archived.
+      archivedAt: operation.archived ? (applicant.archivedAt ?? at) : undefined,
+      talentPool: operation.talentPool,
+      reconnectDate,
+    }
+    // The record names what changed; a save that changed nothing leaves none.
+    return changes.length ? log(updated, `${changes.join('·')} · ${operation.reason}`) : updated
   }
   if (operation.kind === 'delete') {
     requiredText(operation.reason, '삭제 사유')
@@ -565,7 +600,7 @@ export function applyApplicantOperation(
             : task,
         ),
       },
-      `포지션 변경 ${applicant.positionId ?? '미지정'} → ${position.id} · ${operation.reason}`,
+      `포지션 변경 ${positionTitle(positions, applicant.positionId)} → ${position.title} · ${operation.reason}`,
     )
   }
   if (operation.kind !== 'schedule') throw new Error('지원하지 않는 작업입니다.')
@@ -617,6 +652,8 @@ export function applyApplicantOperation(
   const closed = ['CANCELLED', 'POSTPONED', 'NO_SHOW'].includes(schedule.status ?? '')
   return {
     ...applicant,
+    // The interview's own date replaces the work due date entered before it.
+    dueDate: applicant.stage === 'INTERVIEW' ? undefined : applicant.dueDate,
     schedule: updatedSchedule,
     nextAction:
       applicant.stage === 'INTERVIEW'
@@ -788,6 +825,8 @@ export function getTransitionIssues(
     !assignment.task?.done
   )
     warnings.push('과제 제출 확인이 완료되지 않았습니다.')
+  if (applicant.stage === 'OFFER' && target === 'HIRED' && !hasAcceptedOffer(applicant))
+    warnings.push('오퍼 수락 기록이 없습니다.')
   return { warnings, blockers }
 }
 
@@ -844,6 +883,27 @@ export function findEmailConflict(applicant: Applicant, email: string, applicant
   )
 }
 
+const INTAKE_FORMAT = '지원자 데이터의 JSON 형식을 확인해 주세요.'
+/** A bulk import is a list of applicant records, here and in the mock server. What a record holds is checked when its application is created. */
+export function toIntakeList(value: unknown): ApplicantIntake[] {
+  if (
+    !Array.isArray(value) ||
+    value.some((item) => !item || typeof item !== 'object' || Array.isArray(item))
+  )
+    throw new Error(INTAKE_FORMAT)
+  return value
+}
+/** The same list out of the text pasted into the import form. */
+export function parseIntakeList(json: string) {
+  let value: unknown
+  try {
+    value = JSON.parse(json)
+  } catch {
+    throw new Error(INTAKE_FORMAT)
+  }
+  return toIntakeList(value)
+}
+
 export function createApplication(
   input: ApplicantIntake,
   applicants: Applicant[],
@@ -862,7 +922,7 @@ export function createApplication(
   )
   const linked = applicants.find((item) => item.id === input.linkedApplicationId)
   if (duplicate && (!linked || personKey(duplicate) !== personKey(linked)))
-    throw new Error(`같은 이메일의 지원 내역 ${duplicate.id}를 확인하고 연결해 주세요.`)
+    throw new Error('같은 이메일의 지원 내역을 확인하고 연결해 주세요.')
   if (input.linkedApplicationId && !linked) throw new Error('연결할 지원 건을 찾을 수 없습니다.')
   if (linked && linked.email.trim().toLowerCase() !== input.email.trim().toLowerCase())
     throw new Error('연결한 사람의 이메일을 사용해 주세요.')
@@ -902,7 +962,7 @@ export function createApplication(
         at,
         actor,
         toStage: 'DOCUMENT_REVIEW',
-        label: `지원 · ${input.source.trim()}${linked ? ` · 이전 지원 ${linked.id}` : ''}`,
+        label: `지원 · ${input.source.trim()}${linked ? ` · 이전 지원 ${positionTitle(positions, linked.positionId)}` : ''}`,
       },
     ],
   }

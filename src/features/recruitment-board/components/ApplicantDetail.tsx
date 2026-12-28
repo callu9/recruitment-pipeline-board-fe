@@ -138,9 +138,11 @@ export function ApplicantDetail({
   // Only an applicant still in recruiting moves on.
   const nextStages = isRecruiting(applicant) ? getAllowedNextStages(applicant.stage) : []
   const [chosen, setChosen] = useState<{ stage: ApplicantStage; version: string } | null>(null)
-  // Opened on the contact form, the panel starts with it as the open one: otherwise the effect that folds it for another form closes it again on the first pass.
+  // Opened on a form, the panel starts with it as the open one. A form shown only on a later pass is still hidden when the focus is sent to it, and the effect that folds the contact form for another one would close it again on the first pass.
   const [openForm, setOpenForm] = useState<string | null>(
-    initialTarget === CONTACT ? CONTACT : null,
+    initialTarget && initialTarget !== 'evaluation' && initialTarget !== 'progress'
+      ? initialTarget
+      : null,
   )
   const [menuOpen, setMenuOpen] = useState(false)
   const [memoError, setMemoError] = useState('')
@@ -148,7 +150,7 @@ export function ApplicantDetail({
   const menuToggle = useRef<HTMLButtonElement>(null)
   const step = STEPS.findIndex(([code]) => code === applicant.stage)
   const rejection = getRejection(applicant)
-  const records = getRecordRows(applicant)
+  const records = getRecordRows(applicant, today)
   const related = applications.filter((item) => personKey(item) === personKey(applicant))
   const requirements = getRequirements(position)
   const latest = getLatestJudgements(applicant)
@@ -497,6 +499,7 @@ export function ApplicantDetail({
         save={onOperation}
         open={openForm}
         onOpen={setOpenForm}
+        today={today}
       >
         {(forms, contactForm) => (
           <>

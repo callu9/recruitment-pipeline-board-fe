@@ -6,7 +6,7 @@ import { positionsQueryKey } from '../api/usePositionsQuery'
 import type { Position } from '../model/applicant.types'
 import { getLocalDateString } from '../model/stages'
 import { resetMockApiTestConfig, setMockApiTestConfig } from '../../../mocks/mockConfig'
-import { SEED_POSITIONS } from '../../../mocks/seedApplicants'
+import { createSeedApplicants, SEED_POSITIONS } from '../../../mocks/seedApplicants'
 
 if (!HTMLDialogElement.prototype.showModal)
   HTMLDialogElement.prototype.showModal = function () {
@@ -285,4 +285,51 @@ test('Form sync R10: an intake draft keeps its position until the position list 
     expect(within(form).getByLabelText('접수 포지션')).toHaveValue(SEED_POSITIONS[0]!.id),
   )
   expect(within(form).getByLabelText('지원자 이름')).toHaveValue('초안 지원자')
+})
+
+test('issue #51 5-2: an import that is not a list of applicant records says so in Korean and is not sent', async () => {
+  const fetched = vi.spyOn(globalThis, 'fetch')
+  for (const text of ['이름,이메일,연락처', '{"name":"한지민"}', '[null]']) {
+    const view = render(
+      <QueryClientProvider client={new QueryClient()}>
+        <RecruitmentManagement positions={SEED_POSITIONS} applicants={[]} actor="김하나" />
+      </QueryClientProvider>,
+    )
+    const form = screen.getByRole('form', { name: '지원 일괄 가져오기' })
+    change(form, '지원자 데이터 (JSON)', text)
+    fireEvent.submit(form)
+    expect(await within(form).findByRole('alert'), text).toHaveTextContent(
+      /^지원자 데이터의 JSON 형식을 확인해 주세요\.$/,
+    )
+    view.unmount()
+    sessionStorage.clear()
+  }
+  expect(fetched).not.toHaveBeenCalled()
+  fetched.mockRestore()
+})
+
+test('issue #51 6-1: an application to link is named by its name, email and position, with no ID', () => {
+  const [applicant, other] = createSeedApplicants(2, '2026-12-28')
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <RecruitmentManagement
+        positions={SEED_POSITIONS}
+        applicants={[applicant!, { ...other!, positionId: undefined }]}
+        actor="김하나"
+      />
+    </QueryClientProvider>,
+  )
+  const options = within(
+    within(screen.getByRole('form', { name: '지원 접수' })).getByLabelText('기존 지원 내역 연결'),
+  )
+    .getAllByRole('option')
+    .map((option) => option.textContent)
+  const title = SEED_POSITIONS.find(({ id }) => id === applicant!.positionId)!.title
+  expect(options).toEqual([
+    '새 지원자',
+    `${applicant!.name} · ${applicant!.email} · ${title}`,
+    // An application without a position has none to name.
+    `${other!.name} · ${other!.email} · 미지정`,
+  ])
+  for (const text of options.slice(1)) expect(text).not.toMatch(/applicant-|person-|email:/)
 })

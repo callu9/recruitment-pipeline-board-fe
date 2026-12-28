@@ -3,6 +3,7 @@ import {
   canRecordEmployment,
   hasActiveOffer,
   isHired,
+  isInProgress,
   getLocalDateString,
   STAGE_EVALUATION_TYPES,
   isTerminalStage,
@@ -146,15 +147,20 @@ export function isPendingFollowUp(
   )
 }
 
-export function getWorkDueDates(applicant: Applicant) {
-  return [
-    ...(isRecruiting(applicant) && applicant.dueDate ? [applicant.dueDate] : []),
-    ...(applicant.evaluations ?? [])
-      .filter(
+/** The evaluations to write whose date is a deadline. An interview evaluation is due on the interview day, so it has none while the interview is still to be scheduled. */
+function getDueEvaluations(applicant: Applicant) {
+  return needsInterviewSchedule(applicant)
+    ? []
+    : (applicant.evaluations ?? []).filter(
         (evaluation) =>
           isActiveEvaluation(applicant, evaluation) && evaluation.status === 'PENDING',
       )
-      .map((evaluation) => evaluation.dueDate),
+}
+
+export function getWorkDueDates(applicant: Applicant) {
+  return [
+    ...(isRecruiting(applicant) && applicant.dueDate ? [applicant.dueDate] : []),
+    ...getDueEvaluations(applicant).map((evaluation) => evaluation.dueDate),
     ...(applicant.followUps ?? [])
       .filter((task) => isPendingFollowUp(applicant, task))
       .map((task) => task.dueDate),
@@ -221,8 +227,12 @@ export function getTodayActionableApplicants(
     ...getUnscheduledApplicants(applicants),
     ...getDueOfferResponses(applicants, today),
     ...getDueStartConfirmations(applicants, today),
+    // An archived applicant is worked on again only once a follow-up has come due, as with the day to be contacted again.
     ...applicants.filter((applicant) =>
-      applicant.followUps?.some((task) => isPendingFollowUp(applicant, task)),
+      applicant.followUps?.some(
+        (task) =>
+          isPendingFollowUp(applicant, task) && (!applicant.archivedAt || task.dueDate <= today),
+      ),
     ),
     ...applicants.filter(
       (applicant) =>
@@ -310,9 +320,7 @@ export function getCalendarEvents(applicants: Applicant[]): CalendarEvent[] {
         label: `${applicant.schedule.format === 'VIDEO' ? '화상' : '대면'} 면접`,
       })
     }
-    for (const evaluation of (applicant.evaluations ?? []).filter(
-      (item) => isActiveEvaluation(applicant, item) && item.status === 'PENDING',
-    )) {
+    for (const evaluation of getDueEvaluations(applicant)) {
       events.push({
         id: evaluation.id,
         applicantId: applicant.id,
@@ -325,8 +333,13 @@ export function getCalendarEvents(applicants: Applicant[]): CalendarEvent[] {
         label: '평가 마감',
       })
     }
-    // A sent offer is already on the calendar by its own response date.
-    if (applicant.stage === 'OFFER' && applicant.dueDate && !isPendingOfferResponse(applicant)) {
+    // Until the offer is sent, the stage's due date is when to prepare it. A sent offer is already on the calendar by its own response date, and an accepted one has nothing left.
+    if (
+      applicant.stage === 'OFFER' &&
+      applicant.dueDate &&
+      !isPendingOfferResponse(applicant) &&
+      applicant.offer?.status !== 'ACCEPTED'
+    ) {
       events.push({
         id: `${applicant.id}-offer`,
         applicantId: applicant.id,
@@ -335,7 +348,7 @@ export function getCalendarEvents(applicants: Applicant[]): CalendarEvent[] {
         owner,
         date: applicant.dueDate,
         type: 'OFFER',
-        label: '오퍼 응답 기한',
+        label: '오퍼 준비',
       })
     }
   }
@@ -356,7 +369,7 @@ export function getPositionSummaries(positions: Position[], applicants: Applican
         (applicant) =>
           applicant.employment?.active !== false && applicant.employment?.actualStartDate,
       ).length,
-      activeCount: matching.filter((applicant) => isRecruiting(applicant)).length,
+      activeCount: matching.filter(isInProgress).length,
     }
   })
 }

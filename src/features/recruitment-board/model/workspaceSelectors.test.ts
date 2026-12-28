@@ -1,6 +1,9 @@
 import { expect, test } from 'vitest'
 import type { Applicant } from './applicant.types'
+import { getArchiveRows } from './applicantSelectors'
 import { getApplicantWork } from './applicantWork'
+import { applyApplicantOperation } from './operations'
+import { applyStageTransition } from './stages'
 import { createSeedApplicants, SEED_POSITIONS } from '../../../mocks/seedApplicants'
 import {
   paginateApplicants,
@@ -9,6 +12,7 @@ import {
   getTodayActionableApplicants,
   getTodayInterviews,
   getUnscheduledApplicants,
+  getWorkDueDates,
   getWorkspaceWeekDays,
   getLocalDateString,
 } from './workspaceSelectors'
@@ -250,7 +254,8 @@ test('calendar events of the 30 seed: the week from the seed day reads the same 
   }
   expect(week('2026-12-24')).toEqual([
     ['이하은 평가 마감', '이하은 10:00 대면 면접'],
-    ['윤도현 평가 마감', '이지우 평가 마감', '이지우 11:00 화상 면접'],
+    // 윤도현's interview is still to be scheduled, so his evaluation has no day yet.
+    ['이지우 평가 마감', '이지우 11:00 화상 면접'],
     ['양혜진 평가 마감', '김서연 오퍼 응답 기한', '양혜진 15:00 화상 면접'],
     ['황승민 평가 마감'],
     [],
@@ -350,4 +355,119 @@ test('Form sync R10: an archived talent-pool re-contact task stays in the work q
       { ...applicant, followUps: [{ ...applicant.followUps[0]!, done: true }] },
     ]).some(({ id }) => id === contact.id),
   ).toBe(false)
+})
+
+const SEED_DAY = '2026-12-28'
+const seeded = (name: string) =>
+  createSeedApplicants(30, SEED_DAY).find((applicant) => applicant.name === name)!
+const dated = (applicants: Applicant[]) =>
+  getCalendarEvents(applicants).map(({ date, time, label }) =>
+    [date, time, label].filter(Boolean).join(' '),
+  )
+
+test('issue #51 1-1: an archived applicant re-contacted for a later day leaves the today queue until that day', () => {
+  // 강채원: rejected, archived and in the talent pool, to be contacted again the day before.
+  const pool = seeded('강채원')
+  expect(getTodayActionableApplicants([pool], SEED_DAY)).toEqual([pool])
+  const contacted = applyApplicantOperation(
+    pool,
+    {
+      kind: 'contact',
+      channel: '전화',
+      content: '데이터 분석가 포지션 재오픈 안내',
+      date: SEED_DAY,
+      status: 'DONE',
+      reply: '1월 중순 이후 다시 통화하기로 함',
+      followUpDate: '2027-01-11',
+    },
+    '김하나',
+    SEED_DAY,
+  )
+  expect(contacted).toMatchObject({ reconnectDate: '', talentPool: true })
+  expect(getTodayActionableApplicants([contacted], SEED_DAY)).toEqual([])
+  expect(getTodayActionableApplicants([contacted], '2027-01-10')).toEqual([])
+  // The calendar and the archive keep the day ahead.
+  expect(dated([contacted])).toEqual(['2027-01-11 재연락: 데이터 분석가 포지션 재오픈 안내'])
+  expect(getArchiveRows([contacted])[0]?.reconnectDate).toBe('2027-01-11')
+  // On that day and after it the applicant is back, with the follow-up as the work.
+  for (const day of ['2027-01-11', '2027-01-12']) {
+    expect(getTodayActionableApplicants([contacted], day)).toEqual([contacted])
+    expect(getApplicantWork(contacted, day)).toMatchObject({
+      label: '후속 업무 처리',
+      dueDate: '2027-01-11',
+    })
+  }
+  // An applicant still in recruiting keeps a follow-up ahead in the queue, as before.
+  const recruiting = {
+    ...seeded('조상우'),
+    followUps: [
+      { id: 'task-1', label: '포트폴리오 보완 요청', dueDate: '2027-01-11', done: false },
+    ],
+  }
+  expect(getTodayActionableApplicants([recruiting], SEED_DAY)).toEqual([recruiting])
+})
+
+test('issue #51 1-3: the stage due date of an offer not yet sent reads 오퍼 준비 on the calendar, and an accepted offer leaves none', () => {
+  // 최현우: 처우협의, the offer still a draft, its preparation due two days before.
+  const draft = seeded('최현우')
+  const offers = (applicant: Applicant) =>
+    getCalendarEvents([applicant])
+      .filter(({ type }) => type === 'OFFER')
+      .map(({ date, label }) => `${date} ${label}`)
+  expect(offers(draft)).toEqual(['2026-12-26 오퍼 준비'])
+  // The words the board and the today tab name the same work with.
+  expect(getApplicantWork(draft, SEED_DAY)).toMatchObject({
+    label: '오퍼 준비',
+    dueDate: '2026-12-26',
+  })
+  // With no offer written yet it reads the same.
+  expect(offers({ ...draft, offer: undefined })).toEqual(['2026-12-26 오퍼 준비'])
+  // Sent: by its own response date, as before.
+  expect(offers({ ...draft, offer: { ...draft.offer!, status: 'SENT' } })).toEqual([
+    '2027-01-02 오퍼 응답 기한',
+  ])
+  // Accepted: nothing is left to prepare or to wait for.
+  expect(offers({ ...draft, offer: { ...draft.offer!, status: 'ACCEPTED' } })).toEqual([])
+})
+
+test('issue #51 1-4: an interview evaluation has no due date while the interview is still to be scheduled', () => {
+  // 조상우: 서류검토 with the evaluation written, moved to 면접 before any interview is set.
+  const moved = applyStageTransition(seeded('조상우'), 'INTERVIEW', SEED_DAY, { actor: '이서준' })
+  // What is stored is unchanged: the new evaluation still carries the day of the move.
+  expect(moved.evaluations?.at(-1)).toMatchObject({
+    type: 'INTERVIEW',
+    status: 'PENDING',
+    dueDate: SEED_DAY,
+  })
+  expect(getWorkDueDates(moved)).toEqual([])
+  expect(dated([moved])).toEqual([])
+  expect(getApplicantWork(moved, SEED_DAY)).toMatchObject({ label: '면접 일정 등록' })
+  expect(getApplicantWork(moved, SEED_DAY)?.dueDate).toBeUndefined()
+  // The seed's 윤도현 waits for an interview too: only the work date entered for him counts.
+  const waiting = seeded('윤도현')
+  expect(waiting.evaluations?.at(-1)).toMatchObject({ status: 'PENDING', dueDate: '2026-12-29' })
+  expect(getWorkDueDates({ ...waiting, dueDate: undefined })).toEqual([])
+  expect(dated([waiting])).toEqual([])
+  // Once the interview is set the evaluation is due on its day, on the calendar too.
+  const scheduled = applyApplicantOperation(
+    moved,
+    {
+      kind: 'schedule',
+      schedule: {
+        date: '2027-01-04',
+        startTime: '14:00',
+        endTime: '15:00',
+        format: 'VIDEO',
+        interviewer: '이서준',
+        status: 'PLANNED',
+        round: 1,
+      },
+    },
+    '이서준',
+    SEED_DAY,
+  )
+  expect(getWorkDueDates(scheduled)).toEqual(['2027-01-04'])
+  expect(dated([scheduled])).toEqual(['2027-01-04 평가 마감', '2027-01-04 14:00 화상 면접'])
+  // 서류검토 has no interview to wait for: its evaluation counts as before.
+  expect(getWorkDueDates({ ...seeded('임우진'), dueDate: undefined })).toEqual(['2027-01-06'])
 })

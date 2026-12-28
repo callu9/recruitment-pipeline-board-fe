@@ -455,7 +455,10 @@ test('Form sync R8: a profile edit cannot take another person’s email', async 
     second!.id,
   )
   expect(response.status).toBeGreaterThanOrEqual(400)
-  expect(await response.json()).toMatchObject({ message: expect.stringContaining(first!.id) })
+  // issue #51 6-1: the refusal names no application ID.
+  expect(await response.json()).toMatchObject({
+    message: '동일 이메일 지원 건이 있습니다. 동일인이면 지원 접수에서 연결해 주세요.',
+  })
   expect(localStorage.getItem(STORAGE_KEY)).toBe(before)
   expect(
     (
@@ -473,4 +476,20 @@ test('Form sync R8: a profile edit cannot take another person’s email', async 
       )
     ).status,
   ).toBe(200)
+})
+
+test('issue #51 5-2: a malformed import sent straight to the mock server is answered in Korean and stores nothing', async () => {
+  const before = localStorage.getItem(STORAGE_KEY)
+  const answer = async (inputs: unknown) => {
+    const response = await create(inputs as ApplicantIntake[])
+    return [response.status, ((await response.json()) as { message: string }).message]
+  }
+  const format = '지원자 데이터의 JSON 형식을 확인해 주세요.'
+  for (const inputs of [null, {}, '한지민', [null], [1], [[]], [intake, null]])
+    expect(await answer(inputs), JSON.stringify(inputs)).toEqual([400, format])
+  // A wrong value in a record, and an empty list, keep the words of their own checks.
+  expect(await answer([{ name: 1 }])).toEqual([400, '이름을 입력해 주세요.'])
+  expect(await answer([{ ...intake, email: 1 }])).toEqual([400, '이메일을 입력해 주세요.'])
+  expect(await answer([])).toEqual([400, '1–500건을 입력해 주세요.'])
+  expect(localStorage.getItem(STORAGE_KEY)).toBe(before)
 })

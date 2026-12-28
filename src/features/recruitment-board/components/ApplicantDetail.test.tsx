@@ -4,7 +4,7 @@ import type { ComponentProps } from 'react'
 import { beforeEach, expect, test, vi } from 'vitest'
 import { ApplicantDetail } from './ApplicantDetail'
 import type { Applicant } from '../model/applicant.types'
-import { getApplicantWork } from '../model/applicantWork'
+import { getApplicantWork, type ApplicantWorkTarget } from '../model/applicantWork'
 import { createSeedApplicants, SEED_POSITIONS } from '../../../mocks/seedApplicants'
 
 if (!HTMLDialogElement.prototype.showModal)
@@ -26,7 +26,7 @@ const base = {
 }
 const applicant = base
 const view = (
-  initialTarget?: '입사 관리' | '보관·복원' | '연락 기록',
+  initialTarget?: ApplicantWorkTarget,
   item: Applicant = applicant,
   today = '2026-10-07',
   onClose = () => {},
@@ -586,6 +586,35 @@ test('opened on 연락 기록, the panel has the form open inside 기록 with th
   const contact = form.closest('details')!
   expect(contact).toHaveAttribute('open')
   expect(contact.parentElement!.closest('details')).toHaveAttribute('open')
+})
+
+test('issue #51 4-3: opened on a form, the panel shows that form from its first pass with the focus on its first field', () => {
+  const assignment = '포트폴리오 리뷰 과제'
+  const positions = SEED_POSITIONS.map((position) =>
+    position.id === applicant.positionId ? { ...position, assignment } : position,
+  )
+  const cases: Array<[ApplicantWorkTarget, Applicant]> = [
+    ['후속 업무 관리', applicant],
+    ['과제 관리', applicant],
+    ['면접 일정 관리', { ...applicant, stage: 'INTERVIEW' }],
+    ['오퍼 관리', { ...applicant, stage: 'OFFER' }],
+    ['입사 관리', { ...applicant, stage: 'HIRED' }],
+    ['지원 상태 관리', { ...applicant, lifecycle: 'ON_HOLD' }],
+    ['담당 업무 편집', applicant],
+    ['보관·복원', { ...applicant, stage: 'REJECTED' }],
+  ]
+  for (const [target, item] of cases) {
+    const { unmount } = render(view(target, item, '2026-10-07', () => {}, { positions }))
+    const form = within(screen.getByRole('dialog')).getByRole('form', { name: target })
+    // No frame has passed since the render: a form shown only on a later pass is still hidden when the focus is sent to it, and a browser refuses that.
+    expect(form.closest('[hidden]')).toBeNull()
+    expect(form.closest('details')).toHaveAttribute('open')
+    expect(
+      form.querySelector('input:not([type="hidden"]), select, textarea'),
+      `the first field of ${target}`,
+    ).toHaveFocus()
+    unmount()
+  }
 })
 
 test('the title of the block follows the screen date', () => {
@@ -1770,4 +1799,30 @@ test('the 처우협의 block shows the offer and the 최종합격 block the star
   expect(rows()).toEqual([['입사 예정일', '2026.11.02']])
   // 최종합격 is the end of the line: nothing to move to.
   expect(within(screen.getByRole('dialog')).queryByLabelText('이동할 단계')).not.toBeInTheDocument()
+})
+
+test('issue #51 3-2, 3-3: in 최종합격 without a valid accepted offer the block offers 오퍼 관리 and 입사 관리 reads the acceptance as not done', () => {
+  const offer = {
+    conditions: '연봉 6,200만 원',
+    proposedAt: '2026-10-01',
+    responseDueDate: '2026-10-05',
+    status: 'ACCEPTED' as const,
+    reason: '',
+  }
+  const hired = { ...applicant, stage: 'HIRED' as const, evaluations: [], offer }
+  const buttons = () =>
+    within(screen.getByRole('dialog'))
+      .queryAllByRole('button')
+      .map((button) => button.textContent)
+      .filter((name) => STAGE_FORMS.includes(name!))
+  const note = () =>
+    screen.getByRole('dialog').querySelector('[data-operation-title="입사 관리"] p')?.textContent
+  const { unmount } = render(view(undefined, hired))
+  expect(buttons()).toEqual(['입사 관리', '후속 업무 관리'])
+  expect(note()).toBe('회사 최종 합격(완료) · 오퍼 수락(완료)')
+  unmount()
+  // The acceptance ended with a withdrawal; resumed, it no longer counts.
+  render(view(undefined, { ...hired, offer: { ...offer, active: false } }))
+  expect(buttons()).toEqual(['오퍼 관리', '입사 관리', '후속 업무 관리'])
+  expect(note()).toBe('회사 최종 합격(완료) · 오퍼 수락(미완료)')
 })

@@ -135,7 +135,7 @@ describe('mock applicants API', () => {
     expect(await response.json()).toMatchObject({
       stage: 'OFFER',
       timeline: expect.arrayContaining([
-        expect.objectContaining({ label: '서류검토 → 처우협의 (단계 수정)' }),
+        expect.objectContaining({ label: '서류검토 → 처우협의 (단계 정정)' }),
       ]),
     })
   })
